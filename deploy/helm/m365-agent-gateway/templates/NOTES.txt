@@ -1,0 +1,16 @@
+m365-agent-gateway {{ .Chart.AppVersion }} was rendered for release {{ .Release.Name }}.
+
+This chart targets a SINGLE gateway replica with SQLite on a ReadWriteOnce volume.
+Do not increase replicaCount: rate limiting and approval coordination are process-local.
+
+Next steps:
+1. Build and publish the image {{ .Values.image.repository }}:{{ .Values.image.tag }} from this repository's Dockerfile.
+2. Configure Entra token validation and Graph connection credentials through an existing Secret
+   (existingSecret) or extraEnv with valueFrom.secretKeyRef. Bootstrap admin keys are disabled
+   by default in Production; use Entra administrator role tokens instead.
+3. Terminate TLS at an ingress/load balancer, then port-forward for a local smoke check:
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "m365-agent-gateway.fullname" . }} 8080:{{ .Values.service.port }}
+4. Check /health/ready and open /admin/.
+
+Status: the chart has been statically validated only (no Helm/Kubernetes runtime was available
+in the build environment). See DEPLOYMENT.md and QUALITY_SCORECARD.md.

@@ -1,0 +1,18 @@
+# Architecture Decision Records
+
+These ADRs capture decisions for the `0.1.0-alpha` gateway slice. They describe what is implemented
+and what remains deliberately unverified; the [quality scorecard](../../QUALITY_SCORECARD.md) records
+the current evidence state.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-modular-monolith-dotnet.md) | Modular monolith on ASP.NET Core 10 with a capability-only pipeline | Accepted for alpha |
+| [0002](0002-stateless-mcp-sdk.md) | Stateless MCP Streamable HTTP through the official C# SDK | Accepted for alpha |
+| [0003](0003-explicit-authentication-modes-no-fallback.md) | Explicit authentication modes with deny-by-default context binding and no fallback | Accepted for alpha |
+| [0004](0004-deny-by-default-policy-builtin-opa.md) | Deny-by-default policy with built-in and OPA decision points | Accepted for alpha |
+| [0005](0005-approval-binding-and-single-consumption.md) | Approval bound to the exact invocation and consumed once | Accepted for alpha |
+| [0006](0006-sqlite-single-node-persistence.md) | SQLite, EF Core, and single-node process-local coordination | Accepted for alpha; revisit for scale-out |
+| [0007](0007-fluent-react-admin-console.md) | Fluent UI React v9 admin console with labelled evidence states | Accepted for alpha |
+| [0008](0008-offline-verification-and-live-unverified.md) | Offline fixture verification is distinct from live Microsoft verification | Accepted |
+| [0009](0009-apache-2-license-and-dependency-licensing.md) | Apache-2.0 project license and reviewed dependency exclusions | Accepted |
+| [0010](0010-audit-hash-chain-and-limits.md) | Append-only hash-chained audit in the application database, with explicit limits | Accepted for alpha; WORM external sink proposed |

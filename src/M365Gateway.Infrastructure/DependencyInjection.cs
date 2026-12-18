@@ -1,0 +1,82 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using M365Gateway.Core.Providers;
+using M365Gateway.Infrastructure.Admin;
+using M365Gateway.Infrastructure.Approvals;
+using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Policy;
+using M365Gateway.Infrastructure.Providers;
+using M365Gateway.Infrastructure.RateLimiting;
+using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
+
+namespace M365Gateway.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddGatewayInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string contentRootPath)
+    {
+        services.AddOptions<GatewaySettings>()
+            .Bind(configuration.GetSection(GatewaySettings.SectionName))
+            .PostConfigure(s =>
+            {
+                if (string.IsNullOrWhiteSpace(s.DataDirectory)) s.DataDirectory = "data";
+                if (!Path.IsPathRooted(s.DataDirectory))
+                {
+                    s.DataDirectory = Path.GetFullPath(Path.Combine(contentRootPath, s.DataDirectory));
+                }
+            });
+
+        var dataDirectory = configuration[$"{GatewaySettings.SectionName}:DataDirectory"] ?? "data";
+        if (!Path.IsPathRooted(dataDirectory)) dataDirectory = Path.GetFullPath(Path.Combine(contentRootPath, dataDirectory));
+        Directory.CreateDirectory(dataDirectory);
+
+        var connectionString = configuration.GetConnectionString("Gateway");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            connectionString = $"Data Source={Path.Combine(dataDirectory, "gateway.db")};Cache=Shared";
+        }
+        services.AddDbContext<GatewayDbContext>(options => options.UseSqlite(connectionString));
+
+        services.AddDataProtection()
+            .SetApplicationName("M365Gateway")
+            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IPayloadProtector, DataProtectionPayloadProtector>();
+        services.AddSingleton<AuditChainGate>();
+        services.AddScoped<IAuditService, AuditService>();
+        services.AddScoped<ApprovalService>();
+        services.AddHostedService<ApprovalExpiryWorker>();
+        services.AddSingleton<IRateLimiter, InMemoryRateLimiter>();
+
+        services.AddHttpClient(OpaPolicyEvaluator.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddSingleton<IEntraConfigurationSource, EntraConfigurationSource>();
+        services.AddSingleton<EntraTokenValidator>();
+        services.AddSingleton<BootstrapAdminProvider>();
+        services.AddScoped<MsalConnectionTokenService>();
+        services.AddScoped<IOnBehalfOfTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
+        services.AddScoped<IApplicationTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
+
+        services.AddSingleton<BuiltInPolicyEvaluator>();
+        services.AddSingleton<OpaPolicyEvaluator>();
+        services.AddSingleton<IPolicyEngine, PolicyEngine>();
+        services.AddSingleton<MockMicrosoft365Provider>();
+        services.AddSingleton<GraphMicrosoft365Provider>();
+        services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<MockMicrosoft365Provider>());
+        services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<GraphMicrosoft365Provider>());
+        services.AddSingleton<IProviderRegistry, ProviderRegistry>();
+        services.AddScoped<IToolExecutionPipeline, ToolExecutionPipeline>();
+        services.AddScoped<RegistryService>();
+        services.AddScoped<PolicySimulationService>();
+
+        return services;
+    }
+}

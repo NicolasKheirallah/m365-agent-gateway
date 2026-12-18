@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "description": "Internal-only discovery: user profile, site discovery, and drive listing. No mail, calendar, or file search.",
+  "allowedTools": [
+    "m365_user_profile",
+    "m365_list_sites",
+    "m365_get_site",
+    "m365_list_drives"
+  ],
+  "deniedTools": [],
+  "allowedTenants": [
+    "11111111-1111-1111-1111-111111111111"
+  ],
+  "allowedAuthModes": [
+    "mockDelegated"
+  ],
+  "rules": [
+    {
+      "id": "allow-internal-discovery",
+      "effect": "allow",
+      "tools": [
+        "*"
+      ],
+      "operations": [
+        "read"
+      ],
+      "authModes": [],
+      "riskLevels": [
+        "low"
+      ],
+      "dataSensitivities": [
+        "public",
+        "internal"
+      ],
+      "tenants": [],
+      "users": [],
+      "resourcePrefixes": [],
+      "timeWindowsUtc": []
+    }
+  ],
+  "rateLimits": {
+    "read": 30,
+    "search": 10,
+    "write": 1
+  },
+  "approvalTtlMinutes": 15
+}

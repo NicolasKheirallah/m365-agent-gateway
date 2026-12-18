@@ -1,0 +1,431 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using M365Gateway.Core.Auth;
+using M365Gateway.Core.Providers;
+using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Security;
+using M365Gateway.Tests.TestSupport;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Xunit;
+
+namespace M365Gateway.Tests;
+
+[Trait("Category", "Security")]
+public sealed class OboAndApplicationModeTests
+{
+    private const string TenantA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    private const string TenantC = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    private const string GatewayClient = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    private const string MockTenant = "11111111-1111-1111-1111-111111111111";
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private sealed record Fixture(
+        TestGatewayFactory Factory,
+        TestSigningAuthority Authority,
+        RecordingOnBehalfOfTokenProvider Obo,
+        RecordingApplicationTokenProvider App,
+        FixtureGraphProvider Graph);
+
+    private static Fixture CreateFixture()
+    {
+        var authority = new TestSigningAuthority();
+        var configSource = new TestEntraConfigurationSource(authority);
+        var obo = new RecordingOnBehalfOfTokenProvider();
+        var app = new RecordingApplicationTokenProvider();
+        var graph = new FixtureGraphProvider();
+        var factory = new TestGatewayFactory(services =>
+        {
+            services.RemoveAll<IEntraConfigurationSource>();
+            services.AddSingleton<IEntraConfigurationSource>(configSource);
+            services.RemoveAll<IOnBehalfOfTokenProvider>();
+            services.AddSingleton<IOnBehalfOfTokenProvider>(obo);
+            services.RemoveAll<IApplicationTokenProvider>();
+            services.AddSingleton<IApplicationTokenProvider>(app);
+            services.RemoveAll<IProviderRegistry>();
+            services.AddSingleton<IProviderRegistry>(new FixtureProviderRegistry(graph));
+        });
+        // Token fixture generation uses the real wall clock; align the deterministic gateway clock
+        // so lifetime tests exercise expiry, not a clock mismatch.
+        factory.Clock.Set(DateTimeOffset.UtcNow);
+        return new Fixture(factory, authority, obo, app, graph);
+    }
+
+    private static string UserToken(Fixture f, string tenantId, string? clientId = null, string? audience = null,
+        DateTimeOffset? notBefore = null, DateTimeOffset? expires = null, string? scope = "access_as_user", RSAKey? attackerKey = null)
+    {
+        return f.Authority.CreateToken(
+            tenantId,
+            audience ?? TestGatewayFactory.TestAudience,
+            clientId ?? TestGatewayFactory.TestClientId,
+            objectId: "user-obo-1",
+            scope: scope,
+            notBefore: notBefore,
+            expires: expires,
+            signingKey: attackerKey?.Rsa);
+    }
+
+    private sealed class RSAKey : IDisposable
+    {
+        public System.Security.Cryptography.RSA Rsa { get; } = System.Security.Cryptography.RSA.Create(2048);
+        public void Dispose() => Rsa.Dispose();
+    }
+
+    private static async Task<(string ConnectionId, string PolicyId, string AgentId, string ApiKey)> CreateGraphRegistrationAsync(
+        TestGatewayFactory factory,
+        string tenantId,
+        AuthenticationMode authMode,
+        string[] tools,
+        string? entraClientId,
+        string connectionClientId = GatewayClient,
+        string? policyName = null)
+    {
+        using var admin = factory.CreateAdminClient();
+        using var connectionResponse = await admin.PostAsJsonAsync("/api/admin/connections", new
+        {
+            name = $"Test {authMode} {tenantId[..8]}",
+            description = "Offline security fixture; no live tenant.",
+            provider = "graph",
+            tenantId,
+            tenantName = "Test tenant (fixture)",
+            clientId = connectionClientId,
+            authenticationMode = authMode.ToString(),
+        });
+        var connectionText = await connectionResponse.Content.ReadAsStringAsync();
+        Assert.True(connectionResponse.StatusCode == HttpStatusCode.Created, connectionText);
+        var connectionDoc = JsonDocument.Parse(connectionText);
+        var connectionId = connectionDoc.RootElement.GetProperty("id").GetString()!;
+
+        var modes = new[] { authMode.ToString() };
+        var document = new
+        {
+            schemaVersion = 1,
+            description = "Fixture policy",
+            allowedTools = tools,
+            deniedTools = Array.Empty<string>(),
+            allowedTenants = new[] { tenantId },
+            allowedAuthModes = modes,
+            rules = new[]
+            {
+                new
+                {
+                    id = "allow-fixture-reads",
+                    effect = "allow",
+                    tools = new[] { "*" },
+                    operations = new[] { "read" },
+                    authModes = Array.Empty<string>(),
+                    riskLevels = new[] { "low", "medium" },
+                    dataSensitivities = new[] { "public", "internal", "confidential" },
+                    tenants = Array.Empty<string>(),
+                    users = Array.Empty<string>(),
+                    resourcePrefixes = Array.Empty<string>(),
+                    timeWindowsUtc = Array.Empty<object>(),
+                },
+                new
+                {
+                    id = "allow-fixture-writes",
+                    effect = "allow",
+                    tools = new[] { "m365_send_email", "m365_post_teams_message" },
+                    operations = new[] { "write" },
+                    authModes = Array.Empty<string>(),
+                    riskLevels = new[] { "low", "medium", "high" },
+                    dataSensitivities = new[] { "public", "internal", "confidential" },
+                    tenants = Array.Empty<string>(),
+                    users = Array.Empty<string>(),
+                    resourcePrefixes = Array.Empty<string>(),
+                    timeWindowsUtc = Array.Empty<object>(),
+                },
+            },
+            rateLimits = new Dictionary<string, int> { ["read"] = 60, ["search"] = 30, ["write"] = 5 },
+            approvalTtlMinutes = 15,
+        };
+        using var policyResponse = await admin.PostAsJsonAsync("/api/admin/policies", new
+        {
+            name = policyName ?? $"fixture-{Guid.NewGuid():N}"[..24],
+            description = "Offline fixture policy",
+            document,
+            changeNote = "Created by security test fixture",
+        });
+        var policyText = await policyResponse.Content.ReadAsStringAsync();
+        Assert.True(policyResponse.StatusCode == HttpStatusCode.Created, policyText);
+        using var policyDoc = JsonDocument.Parse(policyText);
+        var policyId = policyDoc.RootElement.GetProperty("policy").GetProperty("id").GetString()!;
+
+        using var agentResponse = await admin.PostAsJsonAsync("/api/admin/agents", new
+        {
+            name = $"Fixture {authMode} agent",
+            description = "Offline security fixture agent",
+            owner = "tests",
+            clientType = "mcp-client",
+            connectionId,
+            policyId,
+            allowedTools = tools,
+            allowedTenants = new[] { tenantId },
+            entraClientId,
+            enhancedAudit = false,
+        });
+        var agentText = await agentResponse.Content.ReadAsStringAsync();
+        Assert.True(agentResponse.StatusCode == HttpStatusCode.Created, agentText);
+        using var agentDoc = JsonDocument.Parse(agentText);
+        var root = agentDoc.RootElement;
+        return (connectionId, policyId, root.GetProperty("agent").GetProperty("id").GetString()!, root.GetProperty("apiKey").GetString()!);
+    }
+
+    private static async Task<McpClient> ConnectWithBearerAsync(TestGatewayFactory factory, string bearer)
+    {
+        var http = factory.CreateClient();
+        var transport = new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri("http://localhost/mcp"),
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {bearer}" },
+        }, http);
+        return await McpClient.CreateAsync(transport);
+    }
+
+    private static async Task<(CallToolResult Raw, string Text, ToolResultEnvelope Envelope)> CallAsync(McpClient client, string tool, object? args = null)
+    {
+        IReadOnlyDictionary<string, object?>? arguments = args is null
+            ? new Dictionary<string, object?>()
+            : JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(args, JsonOptions), JsonOptions);
+        var raw = await client.CallToolAsync(tool, arguments);
+        var text = string.Join("", raw.Content.OfType<TextContentBlock>().Select(c => c.Text));
+        return (raw, text, JsonSerializer.Deserialize<ToolResultEnvelope>(text, JsonOptions)!);
+    }
+
+    private static async Task<HttpResponseMessage> PostMcpRawAsync(TestGatewayFactory factory, string bearer)
+    {
+        var http = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        return await http.SendAsync(request);
+    }
+
+    [Fact]
+    public async Task Valid_obo_user_token_exchanges_server_side_and_returns_no_tokens()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            var reg = await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_user_profile", "m365_get_site"], TestGatewayFactory.TestClientId);
+            var userJwt = UserToken(f, TenantA);
+            await using var client = await ConnectWithBearerAsync(f.Factory, userJwt);
+
+            var visible = (await client.ListToolsAsync()).Select(t => t.Name).OrderBy(n => n).ToArray();
+            Assert.Equal(["m365_get_site", "m365_user_profile"], visible!);
+
+            var call = await CallAsync(client, "m365_user_profile");
+            Assert.True(call.Envelope.Ok, call.Text);
+            Assert.Equal(ToolResultStatuses.Completed, call.Envelope.Status);
+            Assert.Equal("microsoft-graph-fixture", call.Envelope.Meta.DataSource);
+            Assert.False(call.Envelope.Meta.IsSynthetic);
+            Assert.Equal("OBO Fixture User", call.Envelope.Data?.GetProperty("displayName").GetString());
+            Assert.Equal("user-obo-1", call.Envelope.Data?.GetProperty("id").GetString());
+            Assert.Equal(1, f.Obo.Calls);
+            Assert.Equal(userJwt, f.Obo.LastAssertion);
+            Assert.Equal(reg.ConnectionId, f.Obo.LastConnectionId);
+            Assert.Contains("User.Read", f.Obo.LastPermissions);
+            Assert.Equal(0, f.App.Calls);
+            Assert.Equal(1, f.Graph.Calls);
+            Assert.Equal("user-obo-1", f.Graph.LastIdentity?.UserObjectId);
+            Assert.Equal(TenantA, f.Graph.LastIdentity?.TenantId);
+            Assert.Equal(AuthenticationMode.OnBehalfOf, f.Graph.LastIdentity?.AuthenticationMode);
+            Assert.Equal(["User.Read"], f.Graph.LastCredential!.GrantedScopes.OrderBy(s => s).ToArray());
+
+            Assert.DoesNotContain(userJwt, call.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("obo-fixture-access-token-never-returned", call.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("obo-fixture-access-token-never-returned", call.Envelope.ToString(), StringComparison.Ordinal);
+            using var admin = f.Factory.CreateAdminClient();
+            using var auditResponse = await admin.GetAsync("/api/admin/audit?limit=100");
+            var auditText = await auditResponse.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(userJwt, auditText, StringComparison.Ordinal);
+            Assert.DoesNotContain("obo-fixture-access-token-never-returned", auditText, StringComparison.Ordinal);
+            using var verifyDoc = JsonDocument.Parse(await (await admin.GetAsync("/api/admin/audit/verify")).Content.ReadAsStringAsync());
+            Assert.True(verifyDoc.RootElement.GetProperty("valid").GetBoolean());
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Invalid_audience_signature_expiry_and_unregistered_tenant_tokens_are_rejected_at_mcp_ingress()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_user_profile"], TestGatewayFactory.TestClientId);
+
+            using var attacker = new RSAKey();
+            var tokens = new Dictionary<string, string>
+            {
+                ["wrong_audience"] = UserToken(f, TenantA, audience: "api://some-other-api"),
+                ["forged_signature"] = UserToken(f, TenantA, attackerKey: attacker),
+                ["expired"] = UserToken(f, TenantA, notBefore: DateTimeOffset.UtcNow.AddHours(-3), expires: DateTimeOffset.UtcNow.AddMinutes(-5)),
+                ["unregistered_tenant"] = UserToken(f, TenantC),
+                ["wrong_client"] = UserToken(f, TenantA, clientId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
+                ["wrong_scope"] = UserToken(f, TenantA, scope: "SomeOtherScope"),
+                ["unsigned"] = TestSigningAuthority.CreateUnsignedToken(TenantA, TestGatewayFactory.TestAudience, TestGatewayFactory.TestClientId),
+            };
+
+            foreach (var (name, token) in tokens)
+            {
+                using var response = await PostMcpRawAsync(f.Factory, token);
+                Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{name} expected 401 but got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+                var body = await response.Content.ReadAsStringAsync();
+                Assert.DoesNotContain(token, body, StringComparison.Ordinal);
+            }
+
+            // A valid signed token for the registered tenant and client passes authentication and
+            // reaches MCP protocol validation (our intentionally empty JSON body is rejected as 406/400).
+            using var valid = await PostMcpRawAsync(f.Factory, UserToken(f, TenantA));
+            Assert.NotEqual(HttpStatusCode.Unauthorized, valid.StatusCode);
+            Assert.NotEqual(HttpStatusCode.Forbidden, valid.StatusCode);
+            Assert.Equal(0, f.Obo.Calls);
+            Assert.Equal(0, f.App.Calls);
+            Assert.Equal(0, f.Graph.Calls);
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Failed_obo_exchange_fails_closed_without_application_fallback_and_agent_key_cannot_downgrade_obo()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            var reg = await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_user_profile"], TestGatewayFactory.TestClientId);
+            f.Obo.Responder = (_, _, _) => RecordingOnBehalfOfTokenProvider.Fail("consent_required", "Additional consent is required.");
+
+            await using (var client = await ConnectWithBearerAsync(f.Factory, UserToken(f, TenantA)))
+            {
+                var call = await CallAsync(client, "m365_user_profile");
+                Assert.True(call.Raw.IsError);
+                Assert.Equal(ToolResultStatuses.PermissionDenied, call.Envelope.Status);
+                Assert.Equal("consent_required", call.Envelope.Error?.Code);
+                Assert.Equal(0, f.App.Calls);
+                Assert.Equal(0, f.Graph.Calls);
+            }
+
+            using var agentKeyResponse = await PostMcpRawAsync(f.Factory, reg.ApiKey);
+            Assert.Equal(HttpStatusCode.Unauthorized, agentKeyResponse.StatusCode);
+            Assert.Equal(0, f.App.Calls);
+            Assert.Equal(0, f.Graph.Calls);
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Application_mode_requires_explicit_config_and_rejects_user_tokens()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            var reg = await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.Application, ["m365_list_sites"], TestGatewayFactory.TestClientId);
+
+            await using (var agentKeyClient = await ConnectWithBearerAsync(f.Factory, reg.ApiKey))
+            {
+                var sites = await CallAsync(agentKeyClient, "m365_list_sites", new { query = "finance", top = 5 });
+                Assert.True(sites.Envelope.Ok, sites.Text);
+                Assert.Equal(ToolResultStatuses.Completed, sites.Envelope.Status);
+                Assert.Equal("microsoft-graph-fixture", sites.Envelope.Meta.DataSource);
+                Assert.Equal("Fixture Site", sites.Envelope.Data?.GetProperty("sites")[0].GetProperty("displayName").GetString());
+                Assert.Equal(1, f.App.Calls);
+                Assert.Equal(0, f.Obo.Calls);
+                Assert.Equal(1, f.Graph.Calls);
+                Assert.Equal(AuthenticationMode.Application, f.Graph.LastIdentity?.AuthenticationMode);
+                Assert.Equal("application:" + reg.ConnectionId, f.Graph.LastIdentity?.UserObjectId);
+                Assert.Equal(["Sites.Read.All"], f.Graph.LastCredential!.GrantedRoles.OrderBy(p => p).ToArray());
+                Assert.Equal(0, f.Obo.Calls);
+            }
+
+            // A user access token whose azp matches an application-mode agent must not be silently
+            // upgraded into application identity or accepted by OBO mapping.
+            using var userTokenResponse = await PostMcpRawAsync(f.Factory, UserToken(f, TenantA));
+            Assert.Equal(HttpStatusCode.Unauthorized, userTokenResponse.StatusCode);
+
+            // Missing effective application permission fails before the provider is called.
+            f.App.Responder = (_, _) => RecordingApplicationTokenProvider.Success([]);
+            var before = f.Graph.Calls;
+            await using var secondClient = await ConnectWithBearerAsync(f.Factory, reg.ApiKey);
+            var denied = await CallAsync(secondClient, "m365_list_sites", new { query = "finance" });
+            Assert.Equal(ToolResultStatuses.PermissionDenied, denied.Envelope.Status);
+            Assert.Equal("insufficient_application_permissions", denied.Envelope.Error?.Code);
+            Assert.Equal(before, f.Graph.Calls);
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Approved_write_with_invalid_provider_output_is_indeterminate_and_is_not_retried_automatically()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            f.Graph.ReturnInvalidWriteOutput = true;
+            await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_send_email"], TestGatewayFactory.TestClientId);
+            var userJwt = UserToken(f, TenantA);
+            await using var client = await ConnectWithBearerAsync(f.Factory, userJwt);
+            var payload = new
+            {
+                to = new[] { "fixture.recipient@contoso.example" },
+                subject = "Synthetic invalid-output fixture",
+                body_text = "This synthetic write is used to verify indeterminate bookkeeping only.",
+            };
+
+            var first = await CallAsync(client, "m365_send_email", payload);
+            Assert.Equal(ToolResultStatuses.ApprovalRequired, first.Envelope.Status);
+            var approvalId = Assert.IsType<string>(first.Envelope.Approval?.ApprovalId);
+            using var admin = f.Factory.CreateAdminClient();
+            using var approve = await admin.PostAsJsonAsync($"/api/admin/approvals/{approvalId}/approve", new { comment = "Reviewed for indeterminate-output fixture test." });
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+            var retry = await CallAsync(client, "m365_send_email", payload);
+            Assert.True(retry.Raw.IsError);
+            Assert.Equal(ToolResultStatuses.Indeterminate, retry.Envelope.Status);
+            Assert.Equal("invalid_provider_response", retry.Envelope.Error?.Code);
+            Assert.Contains("may have completed", retry.Envelope.Error?.Message);
+            Assert.Equal(1, f.Graph.Calls);
+            Assert.Equal(0, f.App.Calls);
+
+            var detailText = await admin.GetStringAsync($"/api/admin/approvals/{approvalId}");
+            using var detail = JsonDocument.Parse(detailText);
+            Assert.Equal("indeterminate", detail.RootElement.GetProperty("approval").GetProperty("status").GetString());
+            Assert.Equal("invalid_provider_response", detail.RootElement.GetProperty("approval").GetProperty("failureCode").GetString());
+
+            // Replaying the same request cannot reuse the indeterminate approval; it waits for a fresh human decision.
+            var replay = await CallAsync(client, "m365_send_email", payload);
+            Assert.Equal(ToolResultStatuses.ApprovalRequired, replay.Envelope.Status);
+            Assert.NotEqual(approvalId, replay.Envelope.Approval?.ApprovalId);
+            Assert.Equal(1, f.Graph.Calls);
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+}

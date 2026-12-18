@@ -1,0 +1,506 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using M365Gateway.Core.Auth;
+using M365Gateway.Core.Policy;
+using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Policy;
+using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
+
+namespace M365Gateway.Infrastructure.Admin;
+
+public sealed record AgentDraft(
+    string Name,
+    string? Description,
+    string? Owner,
+    string? ClientType,
+    string ConnectionId,
+    string PolicyId,
+    IReadOnlyList<string>? AllowedTools,
+    IReadOnlyList<string>? AllowedTenants,
+    string? EntraClientId,
+    bool EnhancedAudit);
+
+public sealed record AgentUpdateDraft(
+    string Name,
+    string? Description,
+    string? Owner,
+    string? ClientType,
+    string PolicyId,
+    IReadOnlyList<string>? AllowedTools,
+    IReadOnlyList<string>? AllowedTenants,
+    string? EntraClientId,
+    bool EnhancedAudit);
+
+public sealed record RegistryResult<T>(bool Success, T? Value, IReadOnlyList<string> Errors, string? ErrorCode = null)
+    where T : class
+{
+    public static RegistryResult<T> Ok(T value) => new(true, value, []);
+    public static RegistryResult<T> Fail(params string[] errors) => new(false, null, errors, "validation_error");
+    public static RegistryResult<T> Fail(string errorCode, params string[] errors) => new(false, null, errors, errorCode);
+}
+
+public sealed record AgentSecret(AgentEntity Agent, string ApiKey);
+public sealed record PolicyDraft(string Name, string? Description, string DocumentJson, string? ChangeNote);
+public sealed record PolicyUpdateDraft(int ExpectedVersion, string? Description, string DocumentJson, string? ChangeNote);
+public sealed record ConnectionDraft(string Name, string? Description, string Provider, string TenantId, string TenantName, string ClientId, AuthenticationMode AuthenticationMode, string? CredentialReference);
+public sealed record ConnectionUpdateDraft(string Name, string? Description, string? TenantName);
+public sealed record PolicyMutation(PolicyEntity? Policy, IReadOnlyList<string> Warnings, IReadOnlyList<string> Errors, string? ErrorCode = null)
+{
+    public bool Success => Errors.Count == 0 && Policy is not null;
+}
+
+public sealed partial class RegistryService(
+    GatewayDbContext db,
+    TimeProvider timeProvider,
+    IAuditService audit) : IDisposable
+{
+    [GeneratedRegex("^[a-z][a-z0-9-]{2,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex PolicyNamePattern();
+
+    public static string? ValidatePolicyName(string? name) =>
+        string.IsNullOrWhiteSpace(name) || !PolicyNamePattern().IsMatch(name)
+            ? "Policy name must be 3-64 lowercase letters, digits, or hyphens, starting with a letter."
+            : null;
+
+    public async Task<RegistryResult<AgentSecret>> CreateAgentAsync(AgentDraft draft, string adminId, CancellationToken ct)
+    {
+        var errors = new List<string>();
+        var connection = await db.Connections.FirstOrDefaultAsync(c => c.Id == draft.ConnectionId, ct);
+        var policy = await db.Policies.FirstOrDefaultAsync(p => p.Id == draft.PolicyId && p.IsActive, ct);
+        ValidateAgentCommon(draft.Name, draft.Description, draft.Owner, draft.ClientType, draft.EntraClientId, connection, policy, errors);
+        var (tools, tenants) = ValidateAgentAssignments(draft.AllowedTools, draft.AllowedTenants, connection, errors);
+        if (connection?.AuthenticationMode == AuthenticationMode.OnBehalfOf && string.IsNullOrWhiteSpace(draft.EntraClientId))
+        {
+            errors.Add("EntraClientId is required for an On-Behalf-Of connection.");
+        }
+        if (await EntraClientIdExistsAsync(draft.EntraClientId, excludeAgentId: null, ct))
+        {
+            errors.Add("EntraClientId is already bound to another agent.");
+        }
+        if (errors.Count > 0 || connection is null || policy is null) return RegistryResult<AgentSecret>.Fail([.. errors]);
+
+        var now = timeProvider.GetUtcNow();
+        var rawKey = AgentKeyService.GenerateAgentKey();
+        var agent = new AgentEntity
+        {
+            Id = "agt_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
+            Name = draft.Name.Trim(),
+            Description = draft.Description?.Trim() ?? string.Empty,
+            Owner = draft.Owner?.Trim() ?? string.Empty,
+            ClientType = string.IsNullOrWhiteSpace(draft.ClientType) ? "mcp-client" : draft.ClientType.Trim(),
+            ConnectionId = connection.Id,
+            PolicyId = policy.Id,
+            AllowedToolsJson = JsonSerializer.Serialize(tools),
+            AllowedTenantsJson = JsonSerializer.Serialize(tenants),
+            EntraClientId = NormalizeGuidNullable(draft.EntraClientId),
+            KeyHash = AgentKeyService.HashKey(rawKey),
+            KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey),
+            Status = AgentStatus.Active,
+            EnhancedAudit = draft.EnhancedAudit,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.Agents.Add(agent);
+        await db.SaveChangesAsync(ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "agent.created",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            AgentId = agent.Id,
+            TenantId = connection.TenantId,
+            Metadata = new Dictionary<string, string>
+            {
+                ["connectionId"] = agent.ConnectionId,
+                ["policyId"] = agent.PolicyId,
+                ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["authMode"] = connection.AuthenticationMode.ToString(),
+            },
+        }, ct);
+        return RegistryResult<AgentSecret>.Ok(new AgentSecret(agent, rawKey));
+    }
+
+    public async Task<RegistryResult<AgentEntity>> UpdateAgentAsync(string agentId, AgentUpdateDraft draft, string adminId, CancellationToken ct)
+    {
+        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        if (agent is null) return RegistryResult<AgentEntity>.Fail("not_found", "Agent not found.");
+        if (agent.Status == AgentStatus.Revoked) return RegistryResult<AgentEntity>.Fail("agent_revoked", "A revoked agent cannot be modified.");
+        var errors = new List<string>();
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == draft.PolicyId && p.IsActive, ct);
+        ValidateAgentCommon(draft.Name, draft.Description, draft.Owner, draft.ClientType, draft.EntraClientId, connection, policy, errors);
+        var (tools, tenants) = ValidateAgentAssignments(draft.AllowedTools, draft.AllowedTenants, connection, errors);
+        if (connection?.AuthenticationMode == AuthenticationMode.OnBehalfOf && string.IsNullOrWhiteSpace(draft.EntraClientId))
+        {
+            errors.Add("EntraClientId is required for an On-Behalf-Of connection.");
+        }
+        if (await EntraClientIdExistsAsync(draft.EntraClientId, agentId, ct))
+        {
+            errors.Add("EntraClientId is already bound to another agent.");
+        }
+        if (errors.Count > 0) return RegistryResult<AgentEntity>.Fail([.. errors]);
+
+        agent.Name = draft.Name.Trim();
+        agent.Description = draft.Description?.Trim() ?? string.Empty;
+        agent.Owner = draft.Owner?.Trim() ?? string.Empty;
+        agent.ClientType = string.IsNullOrWhiteSpace(draft.ClientType) ? "mcp-client" : draft.ClientType.Trim();
+        agent.PolicyId = policy!.Id;
+        agent.AllowedToolsJson = JsonSerializer.Serialize(tools);
+        agent.AllowedTenantsJson = JsonSerializer.Serialize(tenants);
+        var previousEntraClientId = agent.EntraClientId;
+        var nextEntraClientId = NormalizeGuidNullable(draft.EntraClientId);
+        agent.EntraClientId = nextEntraClientId;
+        agent.EnhancedAudit = draft.EnhancedAudit;
+        agent.UpdatedAt = timeProvider.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "agent.updated",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            AgentId = agent.Id,
+            TenantId = connection?.TenantId,
+            Metadata = new Dictionary<string, string>
+            {
+                ["policyId"] = agent.PolicyId,
+                ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["entraBindingChanged"] = (previousEntraClientId != nextEntraClientId).ToString(),
+            },
+        }, ct);
+        return RegistryResult<AgentEntity>.Ok(agent);
+    }
+
+    public async Task<RegistryResult<AgentEntity>> SetAgentStatusAsync(string agentId, AgentStatus target, string adminId, CancellationToken ct)
+    {
+        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        if (agent is null) return RegistryResult<AgentEntity>.Fail("not_found", "Agent not found.");
+        if (agent.Status == AgentStatus.Revoked) return RegistryResult<AgentEntity>.Fail("agent_revoked", "A revoked agent cannot be re-enabled.");
+        if (target == AgentStatus.Revoked && agent.Status == AgentStatus.Revoked) return RegistryResult<AgentEntity>.Ok(agent);
+        if (target == AgentStatus.Active && agent.Status != AgentStatus.Disabled && agent.Status != AgentStatus.Active)
+        {
+            return RegistryResult<AgentEntity>.Fail("invalid_transition", "Only a disabled agent can be re-enabled.");
+        }
+        if (target == AgentStatus.Disabled && agent.Status == AgentStatus.Disabled) return RegistryResult<AgentEntity>.Ok(agent);
+
+        var previous = agent.Status;
+        agent.Status = target;
+        agent.UpdatedAt = timeProvider.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = target switch
+            {
+                AgentStatus.Revoked => "agent.revoked",
+                AgentStatus.Disabled => "agent.disabled",
+                _ => "agent.enabled",
+            },
+            ActorType = "Administrator",
+            ActorId = adminId,
+            AgentId = agent.Id,
+            ApprovalId = null,
+            Outcome = target.ToString().ToLowerInvariant(),
+            Metadata = new Dictionary<string, string> { ["from"] = previous.ToString(), ["to"] = target.ToString() },
+        }, ct);
+        return RegistryResult<AgentEntity>.Ok(agent);
+    }
+
+    public async Task<RegistryResult<AgentSecret>> RotateAgentKeyAsync(string agentId, string adminId, CancellationToken ct)
+    {
+        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        if (agent is null) return RegistryResult<AgentSecret>.Fail("not_found", "Agent not found.");
+        if (agent.Status == AgentStatus.Revoked) return RegistryResult<AgentSecret>.Fail("agent_revoked", "A revoked agent cannot receive a new key.");
+        var now = timeProvider.GetUtcNow();
+        var rawKey = AgentKeyService.GenerateAgentKey();
+        agent.KeyHash = AgentKeyService.HashKey(rawKey);
+        agent.KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey);
+        agent.KeyRotatedAt = now;
+        agent.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "agent.key_rotated",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            AgentId = agent.Id,
+            Outcome = "rotated",
+        }, ct);
+        return RegistryResult<AgentSecret>.Ok(new AgentSecret(agent, rawKey));
+    }
+
+    public async Task<RegistryResult<ConnectionEntity>> CreateConnectionAsync(ConnectionDraft draft, string adminId, CancellationToken ct)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(draft.Name) || draft.Name.Length > 200) errors.Add("Connection name is required (1-200 characters).");
+        if (draft.Description is { Length: > 1000 }) errors.Add("Description must be at most 1000 characters.");
+        if (!string.Equals(draft.Provider, "graph", StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add("Only 'graph' connections can be created through the API. Mock connections are seeded only in local demo mode.");
+        }
+        if (!Guid.TryParse(draft.TenantId, out var tenantGuid) || tenantGuid == Guid.Empty) errors.Add("TenantId must be a valid Microsoft Entra tenant GUID.");
+        if (!Guid.TryParse(draft.ClientId, out var clientGuid) || clientGuid == Guid.Empty) errors.Add("ClientId must be a valid Entra application (client) GUID.");
+        if (draft.AuthenticationMode is not (AuthenticationMode.OnBehalfOf or AuthenticationMode.Application))
+        {
+            errors.Add("Graph connections support OnBehalfOf or Application authentication mode. Interactive delegated mode is not enabled in this release.");
+        }
+        var graphBaseUrl = "https://graph.microsoft.com/v1.0";
+        if (errors.Count > 0) return RegistryResult<ConnectionEntity>.Fail([.. errors]);
+
+        var now = timeProvider.GetUtcNow();
+        var id = "conn_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var connection = new ConnectionEntity
+        {
+            Id = id,
+            Name = draft.Name.Trim(),
+            Description = draft.Description?.Trim() ?? string.Empty,
+            Provider = "graph",
+            TenantId = tenantGuid.ToString(),
+            TenantName = draft.TenantName?.Trim() ?? string.Empty,
+            ClientId = clientGuid.ToString(),
+            AuthenticationMode = draft.AuthenticationMode,
+            CredentialReference = string.IsNullOrWhiteSpace(draft.CredentialReference) ? $"Gateway:ConnectionCredentials:{id}" : draft.CredentialReference.Trim(),
+            GraphBaseUrl = graphBaseUrl,
+            Status = ConnectionStatus.Active,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        if (connection.CredentialReference.Length > 300) return RegistryResult<ConnectionEntity>.Fail("CredentialReference must be at most 300 characters.");
+        db.Connections.Add(connection);
+        await db.SaveChangesAsync(ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "connection.created",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            TenantId = connection.TenantId,
+            Metadata = new Dictionary<string, string>
+            {
+                ["connectionId"] = connection.Id,
+                ["provider"] = connection.Provider,
+                ["authMode"] = connection.AuthenticationMode.ToString(),
+            },
+        }, ct);
+        return RegistryResult<ConnectionEntity>.Ok(connection);
+    }
+
+    public async Task<RegistryResult<ConnectionEntity>> UpdateConnectionAsync(string connectionId, ConnectionUpdateDraft draft, string adminId, CancellationToken ct)
+    {
+        var connection = await db.Connections.FirstOrDefaultAsync(c => c.Id == connectionId, ct);
+        if (connection is null) return RegistryResult<ConnectionEntity>.Fail("not_found", "Connection not found.");
+        if (string.IsNullOrWhiteSpace(draft.Name) || draft.Name.Length > 200) return RegistryResult<ConnectionEntity>.Fail("Connection name is required (1-200 characters).");
+        if (draft.Description is { Length: > 1000 }) return RegistryResult<ConnectionEntity>.Fail("Description must be at most 1000 characters.");
+        connection.Name = draft.Name.Trim();
+        connection.Description = draft.Description?.Trim() ?? string.Empty;
+        if (draft.TenantName is not null) connection.TenantName = draft.TenantName.Trim();
+        connection.UpdatedAt = timeProvider.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "connection.updated",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            TenantId = connection.TenantId,
+            Metadata = new Dictionary<string, string> { ["connectionId"] = connection.Id },
+        }, ct);
+        return RegistryResult<ConnectionEntity>.Ok(connection);
+    }
+
+    public async Task<RegistryResult<ConnectionEntity>> SetConnectionStatusAsync(string connectionId, ConnectionStatus target, string adminId, CancellationToken ct)
+    {
+        var connection = await db.Connections.FirstOrDefaultAsync(c => c.Id == connectionId, ct);
+        if (connection is null) return RegistryResult<ConnectionEntity>.Fail("not_found", "Connection not found.");
+        if (connection.Status == target) return RegistryResult<ConnectionEntity>.Ok(connection);
+        connection.Status = target;
+        connection.UpdatedAt = timeProvider.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = target == ConnectionStatus.Disabled ? "connection.disabled" : "connection.enabled",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            TenantId = connection.TenantId,
+            Outcome = target.ToString().ToLowerInvariant(),
+        }, ct);
+        return RegistryResult<ConnectionEntity>.Ok(connection);
+    }
+
+    public async Task<PolicyMutation> CreatePolicyAsync(PolicyDraft draft, string adminId, CancellationToken ct)
+    {
+        var nameError = ValidatePolicyName(draft.Name);
+        if (nameError is not null) return new PolicyMutation(null, [], [nameError]);
+        if (draft.Description is { Length: > 1000 }) return new PolicyMutation(null, [], ["Description must be at most 1000 characters."]);
+        var (document, validation, parseError) = ParseAndValidatePolicy(draft.DocumentJson);
+        if (document is null) return new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]);
+        if (!validation!.IsValid) return new PolicyMutation(null, validation.Warnings, validation.Errors);
+
+        var now = timeProvider.GetUtcNow();
+        var id = "pol_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var entity = new PolicyEntity
+        {
+            Id = id,
+            Name = draft.Name,
+            Description = draft.Description?.Trim() ?? document.Description,
+            Version = 1,
+            DocumentJson = PolicyJson.Serialize(document),
+            IsActive = true,
+            CreatedAt = now,
+            CreatedBy = adminId,
+            UpdatedAt = now,
+            UpdatedBy = adminId,
+        };
+        db.Policies.Add(entity);
+        db.PolicyRevisions.Add(new PolicyRevisionEntity
+        {
+            PolicyId = id,
+            Version = 1,
+            DocumentJson = entity.DocumentJson,
+            CreatedAt = now,
+            CreatedBy = adminId,
+            ChangeNote = draft.ChangeNote?.Trim() ?? "Initial version",
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            return new PolicyMutation(null, [], ["A policy with that name already exists."], "policy_name_conflict");
+        }
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "policy.created",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            PolicyId = entity.Id,
+            PolicyVersion = entity.Version,
+            Metadata = new Dictionary<string, string> { ["policyName"] = entity.Name },
+        }, ct);
+        return new PolicyMutation(entity, validation.Warnings, []);
+    }
+
+    public async Task<PolicyMutation> UpdatePolicyAsync(string policyId, PolicyUpdateDraft draft, string adminId, CancellationToken ct)
+    {
+        if (draft.Description is { Length: > 1000 }) return new PolicyMutation(null, [], ["Description must be at most 1000 characters."]);
+        var existing = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == policyId, ct);
+        if (existing is null) return new PolicyMutation(null, [], ["Policy not found."], "not_found");
+        if (existing.Version != draft.ExpectedVersion)
+        {
+            return new PolicyMutation(existing, [], [$"Version conflict: expected {draft.ExpectedVersion}, current version is {existing.Version}."], "version_conflict");
+        }
+        var (document, validation, parseError) = ParseAndValidatePolicy(draft.DocumentJson);
+        if (document is null) return new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]);
+        if (!validation!.IsValid) return new PolicyMutation(null, validation.Warnings, validation.Errors);
+
+        var now = timeProvider.GetUtcNow();
+        var nextVersion = existing.Version + 1;
+        var serialized = PolicyJson.Serialize(document);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var updated = await db.Policies
+            .Where(p => p.Id == policyId && p.Version == draft.ExpectedVersion)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Version, nextVersion)
+                .SetProperty(p => p.Description, draft.Description?.Trim() ?? document.Description)
+                .SetProperty(p => p.DocumentJson, serialized)
+                .SetProperty(p => p.UpdatedAt, now)
+                .SetProperty(p => p.UpdatedBy, adminId), ct);
+        if (updated != 1)
+        {
+            await transaction.RollbackAsync(ct);
+            return new PolicyMutation(null, [], ["Policy was modified concurrently. Reload and retry."], "version_conflict");
+        }
+        db.PolicyRevisions.Add(new PolicyRevisionEntity
+        {
+            PolicyId = policyId,
+            Version = nextVersion,
+            DocumentJson = serialized,
+            CreatedAt = now,
+            CreatedBy = adminId,
+            ChangeNote = draft.ChangeNote?.Trim() ?? string.Empty,
+        });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        var current = await db.Policies.AsNoTracking().FirstAsync(p => p.Id == policyId, ct);
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "policy.updated",
+            ActorType = "Administrator",
+            ActorId = adminId,
+            PolicyId = policyId,
+            PolicyVersion = nextVersion,
+            Metadata = new Dictionary<string, string>
+            {
+                ["policyName"] = current.Name,
+                ["previousVersion"] = existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            },
+        }, ct);
+        return new PolicyMutation(current, validation.Warnings, []);
+    }
+
+    public static (PolicyDocument? Document, PolicyValidationResult? Validation, string? Error) ParseAndValidatePolicy(string documentJson)
+    {
+        PolicyDocument document;
+        try
+        {
+            document = PolicyJson.Deserialize(documentJson);
+        }
+        catch (JsonException)
+        {
+            return (null, null, "Policy JSON is invalid or contains unsupported fields. Supported fields are documented in POLICY_ENGINE.md.");
+        }
+
+        var validation = PolicyValidator.Validate(document);
+        return (document, validation, null);
+    }
+
+    private static void ValidateAgentCommon(
+        string? name, string? description, string? owner, string? clientType, string? entraClientId,
+        ConnectionEntity? connection, PolicyEntity? policy, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 200) errors.Add("Agent name is required (1-200 characters).");
+        if (description is { Length: > 1000 }) errors.Add("Description must be at most 1000 characters.");
+        if (owner is { Length: > 200 }) errors.Add("Owner must be at most 200 characters.");
+        if (clientType is { Length: > 64 }) errors.Add("ClientType must be at most 64 characters.");
+        if (connection is null) errors.Add("Connection not found.");
+        else if (connection.Status != ConnectionStatus.Active) errors.Add("Connection must be active.");
+        if (policy is null) errors.Add("Policy not found or inactive.");
+        if (!string.IsNullOrWhiteSpace(entraClientId) && (!Guid.TryParse(entraClientId, out var g) || g == Guid.Empty))
+        {
+            errors.Add("EntraClientId must be a valid application GUID when provided.");
+        }
+    }
+
+    private static (List<string> Tools, List<string> Tenants) ValidateAgentAssignments(
+        IReadOnlyList<string>? allowedTools, IReadOnlyList<string>? allowedTenants, ConnectionEntity? connection, List<string> errors)
+    {
+        var tools = (allowedTools ?? []).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var tool in tools)
+        {
+            if (!ToolCatalog.TryGet(tool, out _)) errors.Add($"Unknown tool '{tool}' in agent tool assignment.");
+        }
+        if (tools.Count > 64) errors.Add("An agent can be assigned at most 64 tools.");
+
+        var tenants = (allowedTenants ?? []).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.Ordinal).ToList();
+        if (tenants.Count == 0 && connection is not null) tenants.Add(connection.TenantId);
+        if (connection is not null && (tenants.Count != 1 || !string.Equals(tenants[0], connection.TenantId, StringComparison.Ordinal)))
+        {
+            errors.Add("An agent is bound to one connection tenant; allowedTenants must contain only the connection tenant.");
+        }
+        return (tools, tenants);
+    }
+
+    private async Task<bool> EntraClientIdExistsAsync(string? entraClientId, string? excludeAgentId, CancellationToken ct)
+    {
+        var normalized = NormalizeGuidNullable(entraClientId);
+        if (normalized is null) return false;
+        return await db.Agents.AsNoTracking().AnyAsync(a => a.EntraClientId == normalized && a.Id != excludeAgentId, ct);
+    }
+
+    private static string? NormalizeGuidNullable(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : Guid.Parse(value).ToString();
+
+    public void Dispose() => db.Dispose();
+}

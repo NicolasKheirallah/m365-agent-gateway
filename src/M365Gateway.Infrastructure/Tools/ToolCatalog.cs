@@ -1,0 +1,589 @@
+using M365Gateway.Core.Auth;
+using M365Gateway.Core.Tools;
+
+namespace M365Gateway.Infrastructure.Tools;
+
+/// <summary>
+/// Curated, code-reviewed tool catalog. There is deliberately no arbitrary Graph request tool.
+/// Permission names describe the least-privileged delegated/application scopes required by each
+/// operation; tenant consent is still required and is diagnosed separately.
+/// </summary>
+public static class ToolCatalog
+{
+    public const string CatalogVersion = "1.0.0";
+    public const string GraphProviderFamily = "microsoftGraph";
+    public const string MockTenantId = "11111111-1111-1111-1111-111111111111";
+    public const string MockClientId = "22222222-2222-2222-2222-222222222222";
+    public const string MockUserId = "33333333-3333-3333-3333-333333333333";
+    public const string MockAdminId = "local-operator";
+
+    private static readonly AuthenticationMode[] DelegatedReadModes =
+    [
+        AuthenticationMode.MockDelegated,
+        AuthenticationMode.OnBehalfOf,
+        AuthenticationMode.Delegated,
+    ];
+
+    private static readonly AuthenticationMode[] DelegatedAndApplicationModes =
+    [
+        AuthenticationMode.MockDelegated,
+        AuthenticationMode.OnBehalfOf,
+        AuthenticationMode.Delegated,
+        AuthenticationMode.Application,
+    ];
+
+    private static readonly IReadOnlyList<ToolDefinition> Definitions =
+    [
+        new ToolDefinition
+        {
+            Name = "m365_user_profile",
+            Title = "Get signed-in user profile",
+            Description = "Returns basic profile fields for the authenticated Microsoft 365 user. Delegated only; never substitutes an application identity.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["id", "displayName", "userPrincipalName"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "displayName": { "type": "string" },
+                    "userPrincipalName": { "type": "string" },
+                    "mail": { "type": ["string", "null"] },
+                    "jobTitle": { "type": ["string", "null"] },
+                    "officeLocation": { "type": ["string", "null"] },
+                    "tenantId": { "type": "string" }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["User.Read"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            TimeoutSeconds = 10,
+            ExampleArguments = "{}",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_search_files",
+            Title = "Search OneDrive files",
+            Description = "Searches the signed-in user's OneDrive for files matching a short query and returns metadata only. Does not download file contents.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "query": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["query"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["query", "count", "results"],
+                  "properties": {
+                    "query": { "type": "string" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "name", "driveId", "isFolder"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": "string" },
+                          "driveId": { "type": "string" },
+                          "siteId": { "type": ["string", "null"] },
+                          "webUrl": { "type": ["string", "null"] },
+                          "size": { "type": ["integer", "null"] },
+                          "lastModifiedDateTime": { "type": ["string", "null"] },
+                          "isFolder": { "type": "boolean" },
+                          "mimeType": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Files.Read"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "search",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"query":"quarterly","top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_get_file_metadata",
+            Title = "Get file metadata",
+            Description = "Returns metadata for a single OneDrive or SharePoint drive item by drive and item ID. Never returns file content or download URLs.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "drive_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" },
+                    "item_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" }
+                  },
+                  "required": ["drive_id", "item_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["id", "name", "driveId", "isFolder"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "driveId": { "type": "string" },
+                    "siteId": { "type": ["string", "null"] },
+                    "webUrl": { "type": ["string", "null"] },
+                    "size": { "type": ["integer", "null"] },
+                    "lastModifiedDateTime": { "type": ["string", "null"] },
+                    "createdDateTime": { "type": ["string", "null"] },
+                    "isFolder": { "type": "boolean" },
+                    "mimeType": { "type": ["string", "null"] },
+                    "createdBy": { "type": ["string", "null"] },
+                    "modifiedBy": { "type": ["string", "null"] }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Files.Read"],
+            RequiredApplicationPermissions = ["Files.Read.All"],
+            SupportedAuthenticationModes = [.. DelegatedAndApplicationModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ResourceArgument = "drive_id",
+            ExampleArguments = """{"drive_id":"drv-contoso-finance","item_id":"file-budget-fy26"}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_sites",
+            Title = "List SharePoint sites",
+            Description = "Lists or searches SharePoint sites visible to the authenticated identity. Returns site metadata only.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "query": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "sites"],
+                  "properties": {
+                    "query": { "type": ["string", "null"] },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "sites": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "name", "displayName"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": "string" },
+                          "displayName": { "type": "string" },
+                          "webUrl": { "type": ["string", "null"] },
+                          "description": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Sites.Read.All"],
+            RequiredApplicationPermissions = ["Sites.Read.All"],
+            SupportedAuthenticationModes = [.. DelegatedAndApplicationModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "search",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"query":"finance","top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_get_site",
+            Title = "Get SharePoint site",
+            Description = "Returns metadata for one SharePoint site by site ID.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "site_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" }
+                  },
+                  "required": ["site_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["id", "name", "displayName"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "displayName": { "type": "string" },
+                    "webUrl": { "type": ["string", "null"] },
+                    "description": { "type": ["string", "null"] }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Sites.Read.All"],
+            RequiredApplicationPermissions = ["Sites.Read.All"],
+            SupportedAuthenticationModes = [.. DelegatedAndApplicationModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            ResourceArgument = "site_id",
+            ExampleArguments = """{"site_id":"site-contoso-finance"}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_drives",
+            Title = "List site document libraries",
+            Description = "Lists the document libraries (drives) for a SharePoint site. Returns drive metadata only.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "site_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["site_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["siteId", "count", "drives"],
+                  "properties": {
+                    "siteId": { "type": "string" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "drives": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "name", "driveType"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": "string" },
+                          "driveType": { "type": "string" },
+                          "webUrl": { "type": ["string", "null"] },
+                          "owner": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Files.Read"],
+            RequiredApplicationPermissions = ["Files.Read.All"],
+            SupportedAuthenticationModes = [.. DelegatedAndApplicationModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            ResourceArgument = "site_id",
+            ExampleArguments = """{"site_id":"site-contoso-finance","top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_calendar_events",
+            Title = "List calendar events",
+            Description = "Lists calendar event metadata in a bounded UTC time range for the signed-in user. Does not retrieve event bodies or attachments.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "start": { "type": "string", "format": "date-time" },
+                    "end": { "type": "string", "format": "date-time" },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["start", "end"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["start", "end", "count", "events"],
+                  "properties": {
+                    "start": { "type": "string" },
+                    "end": { "type": "string" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "subject", "start", "end", "isAllDay", "isCancelled"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "subject": { "type": ["string", "null"] },
+                          "start": { "type": "string" },
+                          "end": { "type": "string" },
+                          "isAllDay": { "type": "boolean" },
+                          "isCancelled": { "type": "boolean" },
+                          "isOnlineMeeting": { "type": "boolean" },
+                          "location": { "type": ["string", "null"] },
+                          "organizerName": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Calendars.ReadBasic"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ExampleArguments = """{"start":"2026-12-18T00:00:00Z","end":"2026-12-25T00:00:00Z","top":10}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_mail_metadata",
+            Title = "List mail metadata",
+            Description = "Lists recent mailbox message metadata (sender, subject, timestamps) for the signed-in user. Never returns message bodies, previews, or attachments.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 },
+                    "unread_only": { "type": "boolean", "default": false }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "messages"],
+                  "properties": {
+                    "count": { "type": "integer", "minimum": 0 },
+                    "messages": {
+                      "type": "array",
+                      "items": { "$ref": "#/$defs/mailMetadata" }
+                    }
+                  },
+                  "$defs": {
+                    "mailMetadata": {
+                      "type": "object",
+                      "required": ["id", "isRead", "hasAttachments"],
+                      "properties": {
+                        "id": { "type": "string" },
+                        "subject": { "type": ["string", "null"] },
+                        "senderName": { "type": ["string", "null"] },
+                        "senderAddress": { "type": ["string", "null"] },
+                        "receivedDateTime": { "type": ["string", "null"] },
+                        "isRead": { "type": "boolean" },
+                        "importance": { "type": ["string", "null"] },
+                        "hasAttachments": { "type": "boolean" },
+                        "conversationId": { "type": ["string", "null"] }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Mail.ReadBasic"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"top":5,"unread_only":false}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_get_message_metadata",
+            Title = "Get mail metadata",
+            Description = "Returns metadata for one mailbox message by ID for the signed-in user. Does not return body content, previews, or attachments.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "message_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" }
+                  },
+                  "required": ["message_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["id", "isRead", "hasAttachments"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "subject": { "type": ["string", "null"] },
+                    "senderName": { "type": ["string", "null"] },
+                    "senderAddress": { "type": ["string", "null"] },
+                    "receivedDateTime": { "type": ["string", "null"] },
+                    "isRead": { "type": "boolean" },
+                    "importance": { "type": ["string", "null"] },
+                    "hasAttachments": { "type": "boolean" },
+                    "conversationId": { "type": ["string", "null"] }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Mail.ReadBasic"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ResourceArgument = "message_id",
+            ExampleArguments = """{"message_id":"msg-welcome-001"}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_send_email",
+            Title = "Send email (approval required)",
+            Description = "Sends a plain-text email from the signed-in user's mailbox. This is an irreversible write: every execution requires an unexpired, single-use human approval bound to the exact arguments. Application-only mode is not supported.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 5,
+                      "items": { "type": "string", "format": "email", "maxLength": 254 }
+                    },
+                    "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "body_text": { "type": "string", "minLength": 1, "maxLength": 5000 }
+                  },
+                  "required": ["to", "subject", "body_text"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["accepted", "submittedAt"],
+                  "properties": {
+                    "accepted": { "type": "boolean" },
+                    "messageId": { "type": ["string", "null"] },
+                    "submittedAt": { "type": "string" }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Mail.Send"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Write,
+            Risk = ToolRisk.High,
+            RequiresApproval = true,
+            RateLimitCategory = "write",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"to":["alex.wilber@contoso.example"],"subject":"Quarterly review follow-up","body_text":"Synthetic demo message. Replace with approved content before any live use."}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_post_teams_message",
+            Title = "Post Teams channel message (approval required)",
+            Description = "Posts a plain-text message to a Microsoft Teams channel. Every execution requires an unexpired, single-use human approval bound to the exact arguments.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "team_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.:@+=/-]+$" },
+                    "channel_id": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:@+=/-]+$" },
+                    "message_text": { "type": "string", "minLength": 1, "maxLength": 4000 }
+                  },
+                  "required": ["team_id", "channel_id", "message_text"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["accepted", "submittedAt"],
+                  "properties": {
+                    "accepted": { "type": "boolean" },
+                    "messageId": { "type": ["string", "null"] },
+                    "submittedAt": { "type": "string" }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["ChannelMessage.Send"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Write,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = true,
+            RateLimitCategory = "write",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            TimeoutSeconds = 20,
+            ResourceArgument = "team_id",
+            ExampleArguments = """{"team_id":"44444444-4444-4444-4444-444444444444","channel_id":"19:general@thread.tacv2","message_text":"Synthetic demo update for the finance team."}""",
+        },
+    ];
+
+    private static readonly Dictionary<string, ToolDefinition> ByName =
+        Definitions.ToDictionary(d => d.Name, StringComparer.Ordinal);
+
+    public static IReadOnlyList<ToolDefinition> All => Definitions;
+
+    public static bool TryGet(string name, out ToolDefinition definition) =>
+        ByName.TryGetValue(name, out definition!);
+
+    public static ToolDefinition Get(string name) =>
+        ByName.TryGetValue(name, out var definition)
+            ? definition
+            : throw new KeyNotFoundException($"Unknown tool '{name}'.");
+
+    public static IReadOnlyList<string> Names => Definitions.Select(d => d.Name).ToArray();
+
+    public static IReadOnlySet<string> AllDelegatedPermissions =>
+        Definitions.SelectMany(d => d.RequiredDelegatedPermissions).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static IReadOnlySet<string> AllApplicationPermissions =>
+        Definitions.SelectMany(d => d.RequiredApplicationPermissions).ToHashSet(StringComparer.OrdinalIgnoreCase);
+}

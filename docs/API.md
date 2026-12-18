@@ -1,0 +1,187 @@
+# API reference
+
+The server exposes two HTTP surfaces on the same origin:
+
+- **MCP endpoint:** `POST /mcp` — MCP Streamable HTTP, stateless. Requires an **agent** credential.
+- **Admin API:** `/api/admin/*` — JSON administration API. Requires an **administrator** credential.
+
+There is no OpenAPI document in this alpha. DTO shapes are defined in
+`src/M365Gateway.Server/Endpoints/AdminDtos.cs`; the Fluent console is the reference client.
+
+## Authentication headers
+
+```http
+Authorization: Bearer <credential>
+```
+
+| Credential | Prefix / format | Allowed surfaces | Notes |
+|---|---|---|---|
+| Agent API key | `m365agt_…` | `/mcp` only | Shown once at creation/rotation; stored as SHA-256 hash. Rejected for `OnBehalfOf`, `Delegated`, and `WorkIqDelegated` connections. |
+| Bootstrap admin key | `m365adm_…` | `/api/admin/*` only | Local operator key; disabled by default in Production unless explicitly enabled with a high-entropy value. Not an Entra identity. |
+| Microsoft Entra user token | JWT (RS256) | `/mcp` when `azp` matches an OBO-bound agent; `/api/admin/*` when the `Gateway.Administrator` role is present and the client/tenant are allowed | Validated locally against tenant OpenID metadata. Live tenant validation is not claimed. |
+| Interactive delegated session token | `m365dlg_…` | None | Rejected as not enabled; Mode A is not implemented. |
+| Admin Entra token | JWT with `Gateway.Administrator` role | `/api/admin/*` | Tenant must have an active Graph connection and `azp` must be an allowed client ID. |
+
+Authentication failures return generic `401`/`403` JSON with `Cache-Control: no-store`; token
+material and upstream validation details are never echoed. A `WWW-Authenticate: Bearer` header is
+sent on 401.
+
+## MCP endpoint
+
+- Path: `/mcp`
+- Transport: Streamable HTTP (`Accept` must include `application/json` and `text/event-stream` for
+  the official SDK; legacy SSE is disabled, stateless mode).
+- SDK: `ModelContextProtocol.AspNetCore` 2.5.0. Protocol behavior is compatibility-negotiated by
+  the SDK; tests use the official C# client and the TypeScript SDK fixture.
+- Middleware requires the `AgentOnly` policy, so administrator/bootstrap credentials are rejected
+  for tool calls.
+- Optional request header `X-Correlation-Id` is normalized and included in the audit record; invalid
+  values are replaced by a generated request ID.
+
+### Tool result envelope
+
+`tools/call` returns MCP text content containing this JSON envelope (and the same shape in
+`structuredContent` where supported):
+
+```json
+{
+  "ok": true,
+  "status": "completed",
+  "data": {},
+  "error": null,
+  "approval": null,
+  "meta": {
+    "requestId": "req_…",
+    "dataSource": "synthetic-mock",
+    "isSynthetic": true,
+    "provider": "mock",
+    "durationMs": 4,
+    "correlationId": "req_…",
+    "auditId": "123"
+  }
+}
+```
+
+| Status | Typically means | MCP `isError` |
+|---|---|---|
+| `completed` | Tool result validated and sanitized | `false` |
+| `approval_required` | Write (or approval-required tool) paused; inspect `approval.approvalId`, approve in admin console, then retry identical arguments | `false` |
+| `validation_error` | Unknown tool or input schema failure (safe message, no secret values) | `true` |
+| `denied` | Policy or structural invariant denied; `error.details.reasonCode` gives a safe code | `true` |
+| `rate_limited` | Per-agent/category limit exceeded; `error.details.retryAfterSeconds` | `true` |
+| `permission_denied` | Missing consent/effective permission; no token fallback | `true` |
+| `authentication_error` | Auth-context mismatch or unavailable token/timeout | `true` |
+| `not_found` | Mock/Graph target not found | `true` |
+| `provider_error` | Provider failed safely (read), response contract failure (read), timeout, etc. | `true` |
+| `indeterminate` | Write may have completed (timeout, cancel, transient provider failure, or invalid response after provider success). Verify target resource before any retry. | `true` |
+| `cancelled` | Caller cancelled while provider was executing a write | `true` |
+
+Every terminal invocation writes a `tool.invocation` audit event with a safe outcome and reason
+code. Audit records never include arguments, message bodies, tokens, or raw Graph responses.
+
+### Tool catalog highlights
+
+Read tools: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, `m365_list_sites`,
+`m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
+`m365_get_message_metadata`. Approval-gated write tools: `m365_send_email`,
+`m365_post_teams_message` (delegated modes only). There is no generic Graph request tool.
+`m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
+provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
+and in the admin Tools page.
+
+## Admin API
+
+All routes are under `/api/admin` and require `Gateway.Administrator`. The console stores its
+credential in `sessionStorage` only (cleared when the tab closes).
+
+| Method & path | Purpose |
+|---|---|
+| `GET /session` | Current admin identity, role, environment, version |
+| `GET /overview` | Metrics, providers, recent activity/denials, cost disclosure, pending approvals |
+| `GET /agents` | Agent views (no raw keys) |
+| `POST /agents` | Create agent; response includes one-time `apiKey` and warning |
+| `GET /agents/{id}` | Agent detail |
+| `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding, enhanced-audit switch |
+| `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
+| `POST /agents/{id}/rotate-key` | Rotate and return new key once |
+| `GET /connections` | Connection views including credential-configured status and active agent count |
+| `POST /connections` | Create explicit Graph connection (`onBehalfOf` or `application` only) |
+| `PUT /connections/{id}` | Update display name/description/tenant name only |
+| `POST /connections/{id}/disable` / `enable` | Change connection status |
+| `POST /connections/{id}/test` | Non-executing configuration test (mock synthetic-ok, OBO unverified, application credential check/token acquisition; no Graph call) |
+| `GET /tools` | Reviewed catalog with schemas, risk, permissions, auth modes |
+| `POST /tools/{name}/validate` | Validate arguments against the input schema only; never executes |
+| `GET /policies` | Policy views with document, version, warnings, assigned agent count |
+| `GET /policies/{id}` / `history` | Single policy view; revision snapshots (newest first) |
+| `POST /policies` / `PUT /policies/{id}` | Create/update versioned policy; `expectedVersion` required on update |
+| `POST /policies/simulate` | Read-only decision for an agent's saved active policy; no token/approval/execution/audit |
+| `GET /approvals?status=pending\|history\|decided\|all` | Pending (unexpired), decided history, approved-unconsumed, or all |
+| `GET /approvals/{id}` | Approval view plus decrypted exact arguments for review (admin only) |
+| `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment |
+| `GET /audit` | Filtered audit query (`agentId`, `tool`, `decision`, `outcome`, `since`, `limit`≤200, `offset`) |
+| `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
+| `GET /security` | Local findings, agent permission exposure, credential health, audit status |
+| `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections |
+| `GET /settings` | Read-only settings and metering disclosure |
+
+### Policy document (strict JSON)
+
+```json
+{
+  "schemaVersion": 1,
+  "description": "Read-only access",
+  "allowedTools": ["m365_user_profile"],
+  "deniedTools": [],
+  "allowedTenants": ["11111111-1111-1111-1111-111111111111"],
+  "allowedAuthModes": ["mockDelegated"],
+  "rules": [
+    {
+      "id": "allow-reads",
+      "effect": "allow",
+      "tools": ["*"],
+      "operations": ["read"],
+      "authModes": [],
+      "riskLevels": ["low", "medium"],
+      "dataSensitivities": ["public", "internal", "confidential"],
+      "tenants": [],
+      "users": [],
+      "resourcePrefixes": [],
+      "timeWindowsUtc": []
+    }
+  ],
+  "rateLimits": { "read": 60, "search": 30, "write": 5 },
+  "approvalTtlMinutes": 15
+}
+```
+
+Unknown fields and invalid enum values are rejected. Rule order is significant; deny rules are
+checked before allow rules. Wildcards are allowed only in tool patterns (exact name, `*`, or a
+trailing `*` prefix) — never in tenants, users, or clients. See [POLICY_ENGINE.md](../POLICY_ENGINE.md).
+
+### Example: validation only (no execution)
+
+```http
+POST /api/admin/tools/m365_send_email/validate
+Authorization: Bearer <admin credential>
+Content-Type: application/json
+
+{"arguments":{"to":["review@contoso.example"],"subject":"Review","body_text":"Plain text"}}
+```
+
+Response includes `valid`, `error` (safe schema path, no secret values), `tool`, and
+`executed: false`.
+
+## Health endpoints
+
+- `GET /health/live` — process liveness JSON.
+- `GET /health/ready` — database connectivity + policy engine health; returns `200` ready or `503`
+  not ready. Not authentication-gated; do not expose tenant-specific details beyond these checks.
+
+## Security headers
+
+Responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and `Content-Security-Policy`
+with scripts limited to `'self'` (Fluent inline styles require `'unsafe-inline'` for `style-src`).
+`/api` and `/mcp` are `Cache-Control: no-store`. The console uses sessionStorage, not cookies, so
+there is no ambient-cookie CSRF path; bearer credentials are still powerful and must be handled
+accordingly.

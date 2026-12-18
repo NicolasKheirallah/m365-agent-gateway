@@ -1,0 +1,47 @@
+# Build output
+bin/
+obj/
+TestResults/
+*.user
+*.binlog
+artifacts/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+
+# Dependencies
+node_modules/
+.vite/
+dist/
+src/M365Gateway.Server/wwwroot/
+playwright-report/
+test-results/
+blob-report/
+
+# Local runtime data and secrets
+data/
+.env
+.env.*
+!.env.example
+.tools/
+*.pfx
+*.pem
+*.key
+*.pfx
+*.snk
+*.cer
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Team/runtime scratch
+.agent-teams/
+.unlazy/
+.unlazy-hook-state.json
+*.log

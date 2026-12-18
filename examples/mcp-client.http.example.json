@@ -1,0 +1,12 @@
+{
+  "_comment": "Illustrative configuration for an MCP client that supports Streamable HTTP servers with custom headers. Adjust the schema to your client. Replace the env placeholder at runtime; never commit real keys. OAuth protected-resource discovery and interactive delegated sessions are not implemented by the gateway.",
+  "mcpServers": {
+    "m365-agent-gateway": {
+      "url": "http://localhost:5080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${M365_GATEWAY_AGENT_KEY}"
+      },
+      "transport": "streamable-http"
+    }
+  }
+}

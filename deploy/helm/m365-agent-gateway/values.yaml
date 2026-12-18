@@ -1,0 +1,112 @@
+# m365-agent-gateway Helm values (alpha, single-node SQLite runtime).
+# The chart is validated syntactically in this repository; it has not been installed on a cluster.
+# Deployment uses one replica by design: SQLite and the in-process rate limiter are node-local.
+
+replicaCount: 1
+
+image:
+  repository: m365-agent-gateway
+  tag: "0.1.0-alpha"
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654
+  runAsGroup: 1654
+  fsGroup: 1654
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+  runAsNonRoot: true
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: gateway.example.invalid
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  size: 5Gi
+  annotations: {}
+
+env:
+  ASPNETCORE_ENVIRONMENT: Production
+  Gateway__DeploymentMode: KubernetesSingleNode
+  Gateway__Policy__Engine: Opa
+  Gateway__Policy__OpaDecisionPath: m365/gateway/decision
+  Gateway__Policy__OpaTimeoutMilliseconds: "1500"
+  Gateway__Telemetry__ServiceName: m365-agent-gateway
+
+# Extra environment entries use the Kubernetes EnvVar shape. Use valueFrom.secretKeyRef for
+# Graph connection credentials (Gateway__ConnectionCredentials__<id>__*) or Entra settings.
+extraEnv: []
+
+# Name of an existing Secret mounted with envFrom. Optional; never commit secret values here.
+existingSecret: ""
+
+opa:
+  enabled: true
+  image:
+    repository: openpolicyagent/opa
+    tag: "1.23.3"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podDisruptionBudget:
+  # Single replica: a PDB cannot provide voluntary-eviction availability without a second pod.
+  enabled: false
+
+networkPolicy:
+  # Enable after selecting your ingress controller namespace/labels.
+  enabled: false
+
+gateway:
+  # The gateway is served over HTTP inside the pod; terminate TLS at the ingress.
+  port: 8080

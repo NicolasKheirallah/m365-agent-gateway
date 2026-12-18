@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>M365Gateway.Core</RootNamespace>
+    <AssemblyName>M365Gateway.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

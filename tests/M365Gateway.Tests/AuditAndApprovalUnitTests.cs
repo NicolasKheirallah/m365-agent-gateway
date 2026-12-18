@@ -1,0 +1,135 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using M365Gateway.Infrastructure.Approvals;
+using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.RateLimiting;
+using M365Gateway.Tests.TestSupport;
+using Xunit;
+
+namespace M365Gateway.Tests;
+
+public sealed class AuditAndApprovalUnitTests
+{
+    [Fact]
+    public void Canonical_approval_arguments_are_order_independent_but_value_and_array_order_sensitive()
+    {
+        static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
+        var a = ApprovalCanonicalizer.Canonicalize(J("""{"to":["a@example.com","b@example.com"],"subject":"Hello \u00e5","nested":{"z":1,"a":true},"top":2}"""));
+        var b = ApprovalCanonicalizer.Canonicalize(J("""{"top":2,"nested":{"a":true,"z":1},"subject":"Hello \u00e5","to":["a@example.com","b@example.com"]}"""));
+        Assert.Equal(a.Json, b.Json);
+        Assert.Equal(a.Hash, b.Hash);
+        Assert.Equal(64, a.Hash.Length);
+        Assert.Equal(a.Hash.ToLowerInvariant(), a.Hash);
+
+        var arrayOrder = ApprovalCanonicalizer.Canonicalize(J("""{"to":["b@example.com","a@example.com"]}"""));
+        var different = ApprovalCanonicalizer.Canonicalize(J("""{"to":["a@example.com","b@example.com"]}"""));
+        Assert.NotEqual(different.Hash, arrayOrder.Hash);
+
+        var numberVariant = ApprovalCanonicalizer.Canonicalize(J("""{"top":2.0}"""));
+        Assert.NotEqual(a.Hash, ApprovalCanonicalizer.Canonicalize(J("""{"to":["a@example.com","b@example.com"],"subject":"Hello \u00e5","nested":{"z":1,"a":true},"top":2.0}""")).Hash);
+        Assert.NotEqual(ApprovalCanonicalizer.Canonicalize(J("""{"top":2}""")).Hash, numberVariant.Hash);
+    }
+
+    [Fact]
+    public async Task Audit_chain_is_tamper_evident_and_reports_the_first_broken_event()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"m365-audit-{Guid.NewGuid():N}.db");
+        try
+        {
+            var options = new DbContextOptionsBuilder<GatewayDbContext>().UseSqlite($"Data Source={dbPath};Pooling=False").Options;
+            await using (var setup = new GatewayDbContext(options))
+            {
+                await setup.Database.EnsureCreatedAsync();
+            }
+
+            long firstId;
+            long secondId;
+            long thirdId;
+            await using (var db = new GatewayDbContext(options))
+            {
+                var audit = new AuditService(db, TimeProvider.System, new AuditChainGate());
+                var first = await audit.AppendAsync(new AuditDraft
+                {
+                    EventType = "tool.invocation",
+                    ActorType = "Agent",
+                    ActorId = "agt_test",
+                    ToolName = "m365_user_profile",
+                    Outcome = "completed",
+                    CorrelationId = "correlation-1",
+                    Metadata = new Dictionary<string, string> { ["b"] = "2", ["a"] = "1" },
+                });
+                var second = await audit.AppendAsync(new AuditDraft
+                {
+                    EventType = "tool.invocation",
+                    ActorType = "Agent",
+                    ActorId = "agt_test",
+                    ToolName = "m365_user_profile",
+                    Outcome = "denied",
+                    ReasonCode = "policy_denied",
+                });
+                var third = await audit.AppendAsync(new AuditDraft { EventType = "auth.failure", ActorType = "Unknown", Outcome = "rejected", ReasonCode = "invalid_token" });
+                firstId = first.Id;
+                secondId = second.Id;
+                thirdId = third.Id;
+                Assert.Equal("{\"a\":\"1\",\"b\":\"2\"}", first.MetadataJson);
+                Assert.Equal(AuditService.GenesisHash, first.PreviousHash);
+                Assert.Equal(first.EventHash, second.PreviousHash);
+                Assert.Equal(second.EventHash, third.PreviousHash);
+                var ok = await audit.VerifyChainAsync();
+                Assert.True(ok.Valid);
+                Assert.Equal(3, ok.EventsVerified);
+                Assert.Null(ok.FirstBrokenEventId);
+            }
+
+            // Tamper metadata after the fact without updating the recorded hash.
+            await using (var db = new GatewayDbContext(options))
+            {
+                await db.AuditEvents.Where(e => e.Id == secondId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.MetadataJson, "{\"tampered\":\"true\"}"));
+            }
+            await using (var db = new GatewayDbContext(options))
+            {
+                var audit = new AuditService(db, TimeProvider.System, new AuditChainGate());
+                var broken = await audit.VerifyChainAsync();
+                Assert.False(broken.Valid);
+                Assert.Equal(secondId, broken.FirstBrokenEventId);
+                Assert.Equal(1, broken.EventsVerified);
+                Assert.True(firstId < secondId);
+            }
+
+            // Recompute the second hash so its own content validates, then break linkage to the first.
+            await using (var db = new GatewayDbContext(options))
+            {
+                var second = await db.AuditEvents.SingleAsync(e => e.Id == secondId);
+                second.EventHash = AuditService.ComputeHash(second);
+                await db.SaveChangesAsync();
+                var audit = new AuditService(db, TimeProvider.System, new AuditChainGate());
+                var broken = await audit.VerifyChainAsync();
+                Assert.False(broken.Valid);
+                Assert.Equal(thirdId, broken.FirstBrokenEventId);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { File.Delete(dbPath); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public void In_memory_rate_limiter_is_per_key_fixed_window_and_retries_in_next_minute()
+    {
+        var limiter = new InMemoryRateLimiter();
+        var now = new DateTimeOffset(2026, 12, 18, 21, 0, 15, TimeSpan.Zero);
+        Assert.True(limiter.Acquire("agent-a:read", 2, now).Allowed);
+        Assert.True(limiter.Acquire("agent-a:read", 2, now.AddSeconds(10)).Allowed);
+        var denied = limiter.Acquire("agent-a:read", 2, now.AddSeconds(20));
+        Assert.False(denied.Allowed);
+        Assert.InRange(denied.RetryAfterSeconds, 1, 45);
+        Assert.True(limiter.Acquire("agent-b:read", 2, now.AddSeconds(20)).Allowed);
+        Assert.True(limiter.Acquire("agent-a:read", 2, now.AddSeconds(46)).Allowed);
+        Assert.False(limiter.Acquire("agent-a:read", 0, now.AddSeconds(50)).Allowed);
+    }
+}

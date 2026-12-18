@@ -1,0 +1,766 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using M365Gateway.Core.Auth;
+using M365Gateway.Core.Identity;
+using M365Gateway.Core.Policy;
+using M365Gateway.Core.Providers;
+using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Approvals;
+using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Observability;
+using M365Gateway.Infrastructure.Policy;
+using M365Gateway.Infrastructure.Providers;
+using M365Gateway.Infrastructure.RateLimiting;
+using M365Gateway.Infrastructure.Security;
+
+namespace M365Gateway.Infrastructure.Tools;
+
+public interface IToolExecutionPipeline
+{
+    Task<ToolResultEnvelope> ExecuteAsync(
+        GatewayPrincipal principal,
+        string toolName,
+        JsonElement arguments,
+        string? correlationId,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The only path allowed to execute a tool. Pipeline stages are deliberately linear and
+/// fail closed: authenticate/resolve -> validate tool + schema -> structural authz -> policy
+/// -> rate limit -> approval gate -> revalidate permissions/token -> atomic consume -> provider
+/// -> validate/sanitize output -> audit -> structured result.
+/// </summary>
+public sealed class ToolExecutionPipeline(
+    GatewayDbContext db,
+    IPolicyEngine policyEngine,
+    IRateLimiter rateLimiter,
+    ApprovalService approvals,
+    IAuditService audit,
+    IOnBehalfOfTokenProvider onBehalfOfTokens,
+    IApplicationTokenProvider applicationTokens,
+    IProviderRegistry providerRegistry,
+    TimeProvider timeProvider,
+    ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
+{
+    public async Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(principal.AgentId) || principal.IsAdministrator) return [];
+
+        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == principal.AgentId, cancellationToken);
+        if (agent is null || agent.Status != AgentStatus.Active) return [];
+
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, cancellationToken);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == agent.PolicyId && p.IsActive, cancellationToken);
+        if (connection is null || connection.Status != ConnectionStatus.Active || policy is null) return [];
+
+        if (!PrincipalMatchesConnection(principal, agent, connection, out _)) return [];
+
+        PolicyDocument document;
+        try
+        {
+            document = PolicyJson.Deserialize(policy.DocumentJson);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        var agentTools = ParseStringSet(agent.AllowedToolsJson);
+        var allowedPatterns = document.AllowedTools ?? [];
+        var deniedPatterns = document.DeniedTools ?? [];
+        var mode = connection.AuthenticationMode;
+        var result = new List<ToolDefinition>();
+        foreach (var tool in ToolCatalog.All)
+        {
+            if (!agentTools.Contains(tool.Name)) continue;
+            if (!allowedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
+            if (deniedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
+            if (!(document.AllowedAuthModes ?? []).Contains(mode)) continue;
+            if (!tool.SupportedAuthenticationModes.Contains(mode)) continue;
+            if (tool.RequiredPermissionsFor(mode).Count == 0) continue;
+            if (document.RateLimits is null || !document.RateLimits.TryGetValue(tool.RateLimitCategory, out var limit) || limit <= 0) continue;
+            var hasPotentialAllowRule = (document.Rules ?? []).Any(r =>
+                r.Effect == RuleEffect.Allow &&
+                ((r.Tools ?? []).Count == 0 || r.Tools!.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) &&
+                ((r.Operations ?? []).Count == 0 || r.Operations!.Contains(tool.Operation)) &&
+                ((r.AuthModes ?? []).Count == 0 || r.AuthModes!.Contains(mode)) &&
+                ((r.RiskLevels ?? []).Count == 0 || r.RiskLevels!.Contains(tool.Risk)) &&
+                ((r.DataSensitivities ?? []).Count == 0 || r.DataSensitivities!.Contains(tool.DataSensitivity)));
+            if (!hasPotentialAllowRule) continue;
+            result.Add(tool);
+        }
+        return result.OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
+    }
+
+    public async Task<ToolResultEnvelope> ExecuteAsync(
+        GatewayPrincipal principal,
+        string toolName,
+        JsonElement arguments,
+        string? correlationId,
+        CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var requestId = "req_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+        var correlation = NormalizeCorrelation(correlationId) ?? requestId;
+        var now = timeProvider.GetUtcNow();
+        using var activity = GatewayTelemetry.ActivitySource.StartActivity("tool.invocation");
+        activity?.SetTag("gateway.request_id", requestId);
+        activity?.SetTag("mcp.tool.name", toolName);
+
+        AgentEntity? agent = null;
+        ConnectionEntity? connection = null;
+        PolicyEntity? policy = null;
+        PolicyDocument? document = null;
+        AuthenticationMode? authMode = null;
+        string? userObjectId = null;
+        string? userPrincipalName = null;
+        string? clientAppId = null;
+        string? policyDecision = "not_evaluated";
+        string? reasonCode = "not_evaluated";
+        string? approvalId = null;
+        string? matchedRule = null;
+
+        ToolResultEnvelope BuildEnvelope(
+            string status,
+            ToolError? error,
+            JsonElement? data,
+            ApprovalInfo? approval,
+            string dataSource,
+            bool isSynthetic,
+            string? provider,
+            long? auditId)
+        {
+            var elapsed = Math.Max(0, (long)stopwatch.Elapsed.TotalMilliseconds);
+            return new ToolResultEnvelope
+            {
+                Ok = status == ToolResultStatuses.Completed,
+                Status = status,
+                Data = data,
+                Error = error,
+                Approval = approval,
+                Meta = new ToolResultMeta(requestId, dataSource, isSynthetic, provider, elapsed, correlation, auditId?.ToString(CultureInfo.InvariantCulture)),
+            };
+        }
+
+        async Task<ToolResultEnvelope> FinishAsync(
+            string status,
+            ToolError? error,
+            JsonElement? data,
+            ApprovalInfo? approval,
+            string dataSource,
+            bool isSynthetic,
+            string? provider,
+            string outcome,
+            bool bestEffortAudit = false)
+        {
+            var elapsed = Math.Max(0, (long)stopwatch.Elapsed.TotalMilliseconds);
+            activity?.SetTag("gateway.outcome", outcome);
+            activity?.SetTag("gateway.policy.reason_code", reasonCode);
+            activity?.SetTag("gateway.approval.required", approval is not null || approvalId is not null);
+            activity?.SetStatus(status == ToolResultStatuses.Completed ? ActivityStatusCode.Ok : ActivityStatusCode.Error, outcome);
+            var tags = new TagList
+            {
+                { "tool", toolName },
+                { "status", status },
+                { "auth_mode", authMode?.ToString() ?? "none" },
+            };
+            GatewayTelemetry.ToolInvocations.Add(1, tags);
+            GatewayTelemetry.ToolDuration.Record(elapsed, tags);
+
+            long? auditId = null;
+            try
+            {
+                var entry = await audit.AppendAsync(new AuditDraft
+                {
+                    EventType = "tool.invocation",
+                    ActorType = string.IsNullOrWhiteSpace(principal.AgentId) ? "Unknown" : "Agent",
+                    ActorId = principal.AgentId ?? "unauthenticated",
+                    CorrelationId = correlation,
+                    RequestId = requestId,
+                    AgentId = agent?.Id ?? principal.AgentId,
+                    TenantId = connection?.TenantId ?? principal.TenantId,
+                    UserObjectId = userObjectId ?? principal.UserObjectId,
+                    ToolName = toolName.Length <= 100 ? toolName : toolName[..100],
+                    Operation = "tool",
+                    AuthenticationMode = authMode?.ToString(),
+                    PolicyId = policy?.Id,
+                    PolicyVersion = policy?.Version,
+                    PolicyDecision = policyDecision,
+                    ReasonCode = reasonCode,
+                    ApprovalId = approvalId,
+                    Outcome = outcome,
+                    ErrorCategory = error?.Code,
+                    LatencyMs = elapsed,
+                    Metadata = new Dictionary<string, string>
+                    {
+                        ["dataSource"] = dataSource,
+                        ["isSynthetic"] = isSynthetic ? "true" : "false",
+                        ["provider"] = provider ?? "gateway",
+                        ["matchedRule"] = matchedRule ?? string.Empty,
+                    },
+                }, cancellationToken);
+                auditId = entry.Id;
+            }
+            catch (Exception ex) when (bestEffortAudit)
+            {
+                logger.LogCritical("Audit append failed after terminal action ({ErrorType}). Manual reconciliation is required.", ex.GetType().Name);
+            }
+
+            return BuildEnvelope(status, error, data, approval, dataSource, isSynthetic, provider, auditId);
+        }
+
+        async Task<ToolResultEnvelope> DenyAuthContextAsync()
+        {
+            policyDecision = "not_evaluated";
+            reasonCode = "auth_context_mismatch";
+            return await FinishAsync(
+                ToolResultStatuses.AuthenticationError,
+                new ToolError("auth_context_mismatch", "The verified caller identity does not match the agent connection's authentication mode."),
+                null, null, "gateway", false, null, "authentication_error");
+        }
+
+        async Task<ToolResultEnvelope> DenyPolicyAsync(string reason)
+        {
+            policyDecision = "deny";
+            reasonCode = reason;
+            return await FinishAsync(
+                ToolResultStatuses.Denied,
+                new ToolError("policy_denied", "The operation was denied by gateway policy.", "policy", new Dictionary<string, string> { ["reasonCode"] = reason }),
+                null, null, "gateway", false, null, "denied");
+        }
+
+        async Task<ToolResultEnvelope> DownstreamFailureAsync(string errorCode, string safeMessage, string mode)
+        {
+            reasonCode = errorCode;
+            var status = errorCode switch
+            {
+                "consent_required" or "permission_denied" => ToolResultStatuses.PermissionDenied,
+                "token_timeout" => ToolResultStatuses.Timeout,
+                _ => ToolResultStatuses.AuthenticationError,
+            };
+            var category = mode == "application" ? "application_token" : "delegated_token";
+            return await FinishAsync(status, new ToolError(errorCode, safeMessage, category), null, null, "gateway", false, null, status);
+        }
+
+        // 1. Principal and registered agent resolution.
+        if (string.IsNullOrWhiteSpace(principal.AgentId) || principal.IsAdministrator)
+        {
+            reasonCode = "agent_principal_required";
+            return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("agent_principal_required", "An authenticated agent identity is required."), null, null, "gateway", false, null, "authentication_error");
+        }
+
+        agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == principal.AgentId, cancellationToken);
+        if (agent is null || agent.Status != AgentStatus.Active)
+        {
+            reasonCode = agent is null ? "agent_not_found" : "agent_inactive";
+            return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("agent_inactive", "The agent is disabled, revoked, or unknown."), null, null, "gateway", false, null, "authentication_error");
+        }
+
+        connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, cancellationToken);
+        if (connection is null || connection.Status != ConnectionStatus.Active)
+        {
+            reasonCode = "connection_unavailable";
+            return await FinishAsync(ToolResultStatuses.Denied, new ToolError("connection_unavailable", "The Microsoft 365 connection is not active."), null, null, "gateway", false, null, "denied");
+        }
+
+        policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == agent.PolicyId && p.IsActive, cancellationToken);
+        if (policy is null)
+        {
+            reasonCode = "policy_unavailable";
+            return await FinishAsync(ToolResultStatuses.Denied, new ToolError("policy_unavailable", "The assigned policy is not active."), null, null, "gateway", false, null, "denied");
+        }
+
+        try
+        {
+            document = PolicyJson.Deserialize(policy.DocumentJson);
+        }
+        catch (JsonException)
+        {
+            reasonCode = "policy_invalid";
+            return await FinishAsync(ToolResultStatuses.Denied, new ToolError("policy_invalid", "The assigned policy could not be evaluated safely."), null, null, "gateway", false, null, "denied");
+        }
+
+        var agentTools = ParseStringSet(agent.AllowedToolsJson);
+        var agentTenants = ParseStringSet(agent.AllowedTenantsJson);
+        authMode = connection.AuthenticationMode;
+
+        // 2. Bind the caller's verified transport identity to the connection's configured mode.
+        switch (authMode.Value)
+        {
+            case AuthenticationMode.MockDelegated:
+                if (connection.Provider != "mock" || principal.CredentialKind != CredentialKind.AgentApiKey)
+                {
+                    return await DenyAuthContextAsync();
+                }
+                var mockUser = MockIdentity.ResolveUser(connection.TenantId);
+                userObjectId = mockUser.Id;
+                userPrincipalName = mockUser.UserPrincipalName;
+                clientAppId = connection.ClientId;
+                break;
+
+            case AuthenticationMode.OnBehalfOf:
+                if (connection.Provider != "graph" ||
+                    principal.CredentialKind != CredentialKind.EntraUserToken ||
+                    principal.AuthenticationMode != AuthenticationMode.OnBehalfOf ||
+                    principal.AgentId != agent.Id ||
+                    !string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal) ||
+                    string.IsNullOrEmpty(agent.EntraClientId) ||
+                    !string.Equals(agent.EntraClientId, principal.ClientAppId, StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrWhiteSpace(principal.IncomingUserAssertion))
+                {
+                    return await DenyAuthContextAsync();
+                }
+                userObjectId = principal.UserObjectId ?? string.Empty;
+                userPrincipalName = principal.UserPrincipalName;
+                clientAppId = principal.ClientAppId;
+                break;
+
+            case AuthenticationMode.Application:
+                if (connection.Provider != "graph" || principal.CredentialKind != CredentialKind.AgentApiKey)
+                {
+                    // An Entra user token must never be silently upgraded to application identity.
+                    return await DenyAuthContextAsync();
+                }
+                userObjectId = "application:" + connection.Id;
+                clientAppId = connection.ClientId;
+                break;
+
+            case AuthenticationMode.Delegated:
+                if (principal.CredentialKind != CredentialKind.DelegatedSession ||
+                    principal.AuthenticationMode != AuthenticationMode.Delegated ||
+                    principal.AgentId != agent.Id ||
+                    !string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal))
+                {
+                    return await DenyAuthContextAsync();
+                }
+                userObjectId = principal.UserObjectId ?? string.Empty;
+                userPrincipalName = principal.UserPrincipalName;
+                clientAppId = principal.ClientAppId;
+                break;
+
+            default:
+                reasonCode = "auth_mode_not_available";
+                return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("auth_mode_not_available", "This authentication mode is not available for tool execution."), null, null, "gateway", false, null, "authentication_error");
+        }
+
+        // 3. Resolve and validate the tool contract before authorization.
+        if (!ToolCatalog.TryGet(toolName, out var tool))
+        {
+            reasonCode = "unknown_tool";
+            return await FinishAsync(ToolResultStatuses.ValidationError, new ToolError("unknown_tool", "The requested tool is not available."), null, null, "gateway", false, null, "validation_error");
+        }
+
+        if (arguments.ValueKind != JsonValueKind.Object)
+        {
+            reasonCode = "invalid_arguments";
+            return await FinishAsync(ToolResultStatuses.ValidationError, new ToolError("validation_error", "Tool arguments must be a JSON object."), null, null, "gateway", false, null, "validation_error");
+        }
+
+        var schema = JsonSchemaValidation.Validate(tool.InputSchema, arguments);
+        if (!schema.IsValid)
+        {
+            reasonCode = "schema_validation_failed";
+            return await FinishAsync(ToolResultStatuses.ValidationError, new ToolError("validation_error", schema.Error ?? "Tool arguments did not match the schema."), null, null, "gateway", false, null, "validation_error");
+        }
+
+        // 4. Structural invariants that no policy document or rule can waive.
+        var unsupportedReason = StructuralDenial(agent, connection, document, tool, agentTools, agentTenants);
+        if (unsupportedReason is not null)
+        {
+            return await DenyPolicyAsync(unsupportedReason);
+        }
+
+        string? resourceValue = null;
+        if (!string.IsNullOrEmpty(tool.ResourceArgument) &&
+            arguments.TryGetProperty(tool.ResourceArgument, out var resourceElement) &&
+            resourceElement.ValueKind == JsonValueKind.String)
+        {
+            resourceValue = resourceElement.GetString();
+        }
+
+        // 5. Policy evaluation (deny-by-default contract; OPA or in-process reference engine).
+        var evaluationContext = new PolicyEvaluationContext
+        {
+            AgentId = agent.Id,
+            AgentAllowedTools = agentTools,
+            AgentAllowedTenants = agentTenants,
+            PolicyName = policy.Name,
+            PolicyVersion = policy.Version,
+            Policy = document,
+            Tool = tool,
+            AuthenticationMode = authMode.Value,
+            TenantId = connection.TenantId,
+            UserObjectId = userObjectId!,
+            ResourceValue = resourceValue,
+            NowUtc = now,
+        };
+
+        PolicyDecision decision;
+        try
+        {
+            decision = await policyEngine.EvaluateAsync(evaluationContext, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError("Policy evaluation failed closed ({ErrorType}).", ex.GetType().Name);
+            return await DenyPolicyAsync("policy_evaluation_failed");
+        }
+
+        matchedRule = decision.MatchedRuleId;
+        GatewayTelemetry.PolicyEvaluations.Add(1, new KeyValuePair<string, object?>("engine", policyEngine.Name), new KeyValuePair<string, object?>("outcome", decision.Outcome.ToString().ToLowerInvariant()));
+        if (decision.Outcome == PolicyOutcome.Deny)
+        {
+            return await DenyPolicyAsync(decision.ReasonCode);
+        }
+
+        policyDecision = "allow";
+        reasonCode = "allowed";
+
+        // 6. Per-agent/category rate limit. Limits come only from the validated policy document.
+        if (!document.RateLimits.TryGetValue(tool.RateLimitCategory, out var perMinute) || perMinute <= 0)
+        {
+            return await DenyPolicyAsync("rate_limit_not_configured");
+        }
+        var rate = rateLimiter.Acquire($"{agent.Id}:{tool.RateLimitCategory}", perMinute, now);
+        if (!rate.Allowed)
+        {
+            reasonCode = "rate_limit_exceeded";
+            return await FinishAsync(
+                ToolResultStatuses.RateLimited,
+                new ToolError("rate_limited", $"Rate limit exceeded for category '{tool.RateLimitCategory}'. Retry after {rate.RetryAfterSeconds} seconds.", "rate_limit", new Dictionary<string, string> { ["retryAfterSeconds"] = rate.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture) }),
+                null, null, "gateway", false, null, "rate_limited");
+        }
+
+        // 7. Approval gate for every write and every tool marked RequiresApproval.
+        var provider = providerRegistry.Resolve(connection.Provider);
+        if (provider is null)
+        {
+            reasonCode = "provider_not_configured";
+            return await FinishAsync(ToolResultStatuses.ProviderError, new ToolError("provider_not_configured", "No provider implementation is registered for this connection."), null, null, "gateway", false, null, "provider_error");
+        }
+
+        var requiresApproval = tool.Operation == ToolOperation.Write || tool.RequiresApproval;
+        ApprovalEntity? approvedToConsume = null;
+        string canonicalJson = string.Empty;
+        ApprovalBinding? binding = null;
+        if (requiresApproval)
+        {
+            policyDecision = "require_approval";
+            var canonical = ApprovalCanonicalizer.Canonicalize(arguments);
+            canonicalJson = canonical.Json;
+            binding = new ApprovalBinding(
+                agent.Id, policy.Id, policy.Version, connection.Id, connection.TenantId, userObjectId!,
+                clientAppId!, authMode.Value, tool.Name, tool.Version, canonical.Hash);
+
+            approvedToConsume = await approvals.FindApprovedForExecutionAsync(binding, cancellationToken);
+            if (approvedToConsume is null)
+            {
+                var pending = await approvals.CreatePendingAsync(binding, canonicalJson, document.ApprovalTtlMinutes, correlation, cancellationToken);
+                reasonCode = "approval_required";
+                approvalId = pending.Id;
+                return await FinishAsync(
+                    ToolResultStatuses.ApprovalRequired,
+                    null, null,
+                    new ApprovalInfo(pending.Id, "pending", pending.ExpiresAt, "Human approval is required for the exact operation, arguments, identity, and policy version. Retry the identical call after approval; never mutate arguments."),
+                    "gateway", false, null, "approval_required");
+            }
+
+            approvalId = approvedToConsume.Id;
+            reasonCode = "approval_approved";
+        }
+
+        // 8. Downstream token acquisition and effective-permission verification. No fallback mode exists.
+        var requiredPermissions = tool.RequiredPermissionsFor(authMode.Value);
+        DownstreamCredential? downstream = null;
+        HashSet<string> granted = new(StringComparer.OrdinalIgnoreCase);
+        switch (authMode.Value)
+        {
+            case AuthenticationMode.MockDelegated:
+                granted = ParseStringSet(connection.SimulatedDelegatedPermissionsJson);
+                downstream = new DownstreamCredential
+                {
+                    AccessToken = "synthetic-no-token",
+                    ExpiresOn = timeProvider.GetUtcNow().AddMinutes(5),
+                    IsSynthetic = true,
+                    GrantedScopes = granted,
+                };
+                break;
+
+            case AuthenticationMode.OnBehalfOf:
+                var obo = await onBehalfOfTokens.ExchangeAsync(connection.Id, principal.IncomingUserAssertion!, requiredPermissions, cancellationToken);
+                if (!obo.Success || obo.Credential is null)
+                {
+                    return await DownstreamFailureAsync(obo.ErrorCode, obo.SafeMessage, "delegated");
+                }
+                downstream = obo.Credential;
+                granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                break;
+
+            case AuthenticationMode.Application:
+                var app = await applicationTokens.AcquireAsync(connection.Id, requiredPermissions, cancellationToken);
+                if (!app.Success || app.Credential is null)
+                {
+                    return await DownstreamFailureAsync(app.ErrorCode, app.SafeMessage, "application");
+                }
+                downstream = app.Credential;
+                granted = downstream.GrantedRoles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                break;
+
+            case AuthenticationMode.Delegated:
+                reasonCode = "delegated_session_unavailable";
+                return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("delegated_session_unavailable", "Interactive delegated execution is not enabled for this connection. No application fallback was attempted."), null, null, "gateway", false, null, "authentication_error");
+
+            default:
+                reasonCode = "auth_mode_not_available";
+                return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("auth_mode_not_available", "This authentication mode is not available for tool execution."), null, null, "gateway", false, null, "authentication_error");
+        }
+
+        if (downstream is null || downstream.ExpiresOn <= timeProvider.GetUtcNow())
+        {
+            return await DownstreamFailureAsync("token_expired", "The downstream token is missing or expired.", authMode == AuthenticationMode.Application ? "application" : "delegated");
+        }
+
+        var missingPermissions = requiredPermissions.Where(p => !granted.Contains(p)).ToArray();
+        if (missingPermissions.Length > 0)
+        {
+            var code = authMode == AuthenticationMode.Application ? "insufficient_application_permissions" : "insufficient_permissions";
+            reasonCode = code;
+            return await FinishAsync(
+                ToolResultStatuses.PermissionDenied,
+                new ToolError(code, "Microsoft Entra consent for this operation is incomplete.", "consent", new Dictionary<string, string> { ["missingPermissions"] = string.Join(", ", missingPermissions) }),
+                null, null, "gateway", false, null, "permission_denied");
+        }
+
+        var executionIdentity = new IdentityContext
+        {
+            RequestId = requestId,
+            AgentId = agent.Id,
+            ConnectionId = connection.Id,
+            TenantId = connection.TenantId,
+            UserObjectId = userObjectId!,
+            UserPrincipalName = userPrincipalName,
+            ClientAppId = clientAppId!,
+            AuthenticationMode = authMode.Value,
+            DownstreamResource = connection.Provider == "mock" ? "Synthetic Microsoft 365 data" : "Microsoft Graph v1.0",
+            DownstreamBaseUrl = connection.Provider == "graph" ? connection.GraphBaseUrl : null,
+            GrantedPermissions = granted,
+            Operation = tool.Name,
+            SessionId = principal.SessionId,
+            ResourceId = resourceValue,
+        };
+
+        // 9. Atomically consume the approved operation immediately before the provider call.
+        if (approvedToConsume is not null && binding is not null)
+        {
+            var consumed = await approvals.TryConsumeAsync(approvedToConsume.Id, binding, cancellationToken);
+            if (!consumed)
+            {
+                reasonCode = "approval_not_available";
+                policyDecision = "require_approval";
+                return await FinishAsync(
+                    ToolResultStatuses.Denied,
+                    new ToolError("approval_not_available", "The approval is no longer available because it expired, was consumed, or was superseded. Do not retry a completed action."),
+                    null, null, "gateway", false, null, "denied");
+            }
+            reasonCode = "approved_action_executing";
+        }
+
+        // 10. Provider execution with a hard per-tool timeout. No automatic retries.
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(tool.TimeoutSeconds, 1, 120)));
+        ProviderResult? providerResult;
+        try
+        {
+            providerResult = await provider.ExecuteAsync(executionIdentity, arguments, downstream, timeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await HandleExecutionFailureAsync(markIndeterminate: true, "cancelled");
+            reasonCode = "client_cancelled";
+            return await FinishAsync(ToolResultStatuses.Cancelled, new ToolError("cancelled", "The tool call was cancelled."), null, null, "gateway", false, provider.ProviderId, "cancelled", bestEffortAudit: approvedToConsume is not null);
+        }
+        catch (OperationCanceledException)
+        {
+            await HandleExecutionFailureAsync(markIndeterminate: true, "timeout");
+            reasonCode = "provider_timeout";
+            return await FinishAsync(ToolResultStatuses.Timeout, new ToolError("provider_timeout", "The Microsoft 365 operation timed out. Writes are never retried automatically.", "timeout"), null, null, "gateway", false, provider.ProviderId, "timeout", bestEffortAudit: approvedToConsume is not null);
+        }
+        catch (ProviderException ex)
+        {
+            logger.LogWarning("Provider {Provider} failed for tool {Tool}: {ErrorCode}", provider.ProviderId, tool.Name, ex.Code);
+            var uncertain = tool.Operation == ToolOperation.Write && ex.Transient;
+            await HandleExecutionFailureAsync(markIndeterminate: uncertain, ex.Code);
+            var (status, errorCode, message) = MapProviderError(ex, tool.Operation == ToolOperation.Write);
+            reasonCode = errorCode;
+            return await FinishAsync(status, new ToolError(errorCode, message, "provider"), null, null, "gateway", false, provider.ProviderId, uncertain ? "indeterminate" : "provider_error", bestEffortAudit: approvedToConsume is not null);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Unexpected provider failure for tool {Tool}: {ErrorType}", tool.Name, ex.GetType().Name);
+            var uncertain = tool.Operation == ToolOperation.Write;
+            await HandleExecutionFailureAsync(markIndeterminate: uncertain, "internal_provider_error");
+            var status = uncertain ? ToolResultStatuses.Indeterminate : ToolResultStatuses.ProviderError;
+            reasonCode = "internal_provider_error";
+            return await FinishAsync(status, new ToolError("internal_provider_error", uncertain ? "The write may or may not have completed. Do not retry automatically; verify the target resource first." : "The provider failed unexpectedly."), null, null, "gateway", false, provider.ProviderId, uncertain ? "indeterminate" : "provider_error", bestEffortAudit: approvedToConsume is not null);
+        }
+
+        // 11. Output contract validation, defense-in-depth sanitization, then success commit.
+        JsonElement sanitized;
+        try
+        {
+            if (providerResult is null) throw new ProviderException("invalid_provider_response", "The provider returned no result.");
+            if (provider.IsSynthetic != providerResult.IsSynthetic)
+            {
+                throw new ProviderException("invalid_provider_response", "The provider response provenance did not match the provider identity.");
+            }
+            JsonSchemaValidation.EnsureValidToolOutput(tool, providerResult.Data);
+            sanitized = ResponseSanitizer.Sanitize(providerResult.Data);
+            JsonSchemaValidation.EnsureValidToolOutput(tool, sanitized);
+        }
+        catch (ProviderException ex)
+        {
+            logger.LogWarning("Provider response rejected for tool {Tool}: {ErrorCode}", tool.Name, ex.Code);
+            // A write already returned from the provider before its response failed validation.
+            // The side effect may have landed, so never mark it as a clean failure that invites a retry.
+            var uncertainWrite = tool.Operation == ToolOperation.Write;
+            await HandleExecutionFailureAsync(markIndeterminate: uncertainWrite, ex.Code);
+            reasonCode = ex.Code;
+            var status = uncertainWrite ? ToolResultStatuses.Indeterminate : ToolResultStatuses.ProviderError;
+            var message = uncertainWrite
+                ? "The write provider returned a response that failed validation. The operation may have completed. Do not retry automatically; verify the target resource first."
+                : ex.SafeMessage;
+            return await FinishAsync(status, new ToolError(ex.Code, message, "provider"), null, null, "gateway", false, provider.ProviderId, uncertainWrite ? "indeterminate" : "provider_error", bestEffortAudit: approvedToConsume is not null);
+        }
+
+        policyDecision = requiresApproval ? "require_approval" : "allow";
+        reasonCode = approvedToConsume is not null ? "approved_action_completed" : "completed";
+        if (approvedToConsume is not null)
+        {
+            try
+            {
+                await approvals.MarkCompletedAsync(approvedToConsume, correlation, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger.LogCritical("Approval {ApprovalId} executed but could not be marked complete ({ErrorType}).", approvedToConsume.Id, ex.GetType().Name);
+            }
+        }
+
+        var durationMs = Math.Max(0, (long)stopwatch.Elapsed.TotalMilliseconds);
+        return await FinishAsync(
+            ToolResultStatuses.Completed,
+            null,
+            sanitized,
+            null,
+            provider.DataSource,
+            provider.IsSynthetic,
+            provider.ProviderId,
+            "completed",
+            bestEffortAudit: true);
+
+        async Task HandleExecutionFailureAsync(bool markIndeterminate, string failureCode)
+        {
+            if (approvedToConsume is null) return;
+            try
+            {
+                await approvals.MarkFailedAsync(approvedToConsume, markIndeterminate ? ApprovalStatus.Indeterminate : ApprovalStatus.Failed, failureCode, correlation, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger.LogCritical("Approval {ApprovalId} failed after consumption but could not be finalized ({ErrorType}).", approvedToConsume.Id, ex.GetType().Name);
+            }
+        }
+    }
+
+    private static string? StructuralDenial(
+        AgentEntity agent,
+        ConnectionEntity connection,
+        PolicyDocument document,
+        ToolDefinition tool,
+        IReadOnlySet<string> agentTools,
+        IReadOnlySet<string> agentTenants)
+    {
+        if (!agentTools.Contains(tool.Name)) return "tool_not_assigned_to_agent";
+        if (!agentTenants.Contains(connection.TenantId)) return "tenant_not_allowed_by_agent";
+        if (!tool.SupportedAuthenticationModes.Contains(connection.AuthenticationMode)) return "auth_mode_not_supported_by_tool";
+        if (tool.RequiredPermissionsFor(connection.AuthenticationMode).Count == 0) return "no_permission_contract";
+        if (!(document.AllowedAuthModes ?? []).Contains(connection.AuthenticationMode)) return "auth_mode_not_allowed_by_policy";
+        return null;
+    }
+
+    private static (string Status, string Code, string Message) MapProviderError(ProviderException ex, bool writeOperation)
+    {
+        if (writeOperation && ex.Transient)
+        {
+            return (ToolResultStatuses.Indeterminate, "write_outcome_indeterminate", "The write may or may not have completed. Do not retry automatically; verify the target resource first.");
+        }
+        return ex.Code switch
+        {
+            "invalid_arguments" => (ToolResultStatuses.ValidationError, ex.Code, ex.SafeMessage),
+            "not_found" => (ToolResultStatuses.NotFound, ex.Code, ex.SafeMessage),
+            "permission_denied" => (ToolResultStatuses.PermissionDenied, ex.Code, ex.SafeMessage),
+            "downstream_authentication_failed" => (ToolResultStatuses.AuthenticationError, ex.Code, ex.SafeMessage),
+            "provider_timeout" => (ToolResultStatuses.Timeout, ex.Code, ex.SafeMessage),
+            "throttled" or "provider_unavailable" => (ToolResultStatuses.ProviderError, ex.Code, ex.SafeMessage),
+            "invalid_provider_response" => (ToolResultStatuses.ProviderError, ex.Code, ex.SafeMessage),
+            _ => (ToolResultStatuses.ProviderError, "provider_error", "The provider could not complete the operation."),
+        };
+    }
+
+    private static bool PrincipalMatchesConnection(GatewayPrincipal principal, AgentEntity agent, ConnectionEntity connection, out AuthenticationMode mode)
+    {
+        mode = connection.AuthenticationMode;
+        return mode switch
+        {
+            AuthenticationMode.MockDelegated => connection.Provider == "mock" && principal.CredentialKind == CredentialKind.AgentApiKey,
+            AuthenticationMode.Application => connection.Provider == "graph" && principal.CredentialKind == CredentialKind.AgentApiKey,
+            AuthenticationMode.OnBehalfOf => connection.Provider == "graph" && principal.CredentialKind == CredentialKind.EntraUserToken &&
+                principal.AuthenticationMode == AuthenticationMode.OnBehalfOf && principal.AgentId == agent.Id &&
+                string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(agent.EntraClientId) && string.Equals(agent.EntraClientId, principal.ClientAppId, StringComparison.OrdinalIgnoreCase),
+            AuthenticationMode.Delegated => connection.Provider == "graph" && principal.CredentialKind == CredentialKind.DelegatedSession &&
+                principal.AuthenticationMode == AuthenticationMode.Delegated && principal.AgentId == agent.Id &&
+                string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal),
+            _ => false,
+        };
+    }
+
+    private static HashSet<string> ParseStringSet(string? json)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(json)) return result;
+        try
+        {
+            var values = JsonSerializer.Deserialize<string[]>(json);
+            if (values is not null)
+            {
+                foreach (var value in values)
+                {
+                    if (!string.IsNullOrWhiteSpace(value)) result.Add(value);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Corrupt registry data yields an empty set (fail closed).
+        }
+        return result;
+    }
+
+    private static string? NormalizeCorrelation(string? correlationId)
+    {
+        if (string.IsNullOrWhiteSpace(correlationId)) return null;
+        var trimmed = correlationId.Trim();
+        if (trimmed.Length is < 8 or > 80) return null;
+        return trimmed.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.') ? trimmed : null;
+    }
+}

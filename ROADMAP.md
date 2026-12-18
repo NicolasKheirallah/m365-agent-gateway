@@ -1,0 +1,110 @@
+# Roadmap
+
+This roadmap separates an **offline-verifiable private-preview slice** from live integration and
+production hardening. Checked items are backed by evidence in [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md);
+unchecked items are not claimed. No dates are promised.
+
+## Phase 0 — Research and architecture (complete)
+
+- [x] Nine dated research briefs with primary sources, status labels, and explicit unknowns
+      ([docs/research/](docs/research/README.md)).
+- [x] Architecture diagrams, trust boundaries, threat model, ADR set, feature inventory, quality
+      scorecard, and research verification scripts.
+- [x] Explicit exclusions: `JsonSchema.Net` licensing, Work IQ not implemented, Mode A not
+      implemented, live verification distinct from offline fixtures.
+
+## Phase 1 — Offline-verifiable gateway slice (complete for alpha)
+
+- [x] Stateless MCP Streamable HTTP via official SDK with filtered tool list, structured results,
+      input/output schema validation, output sanitization, per-agent rate limiting, and audit.
+- [x] Eleven reviewed tools (9 read, 2 approval-gated writes) with synthetic mock provider and
+      typed Graph SDK adapter compiled but live-unverified.
+- [x] Entra token validation (signed fixtures), OBO/application token services with fake
+      providers, no fallback, and explicit structural binding to agents/connections.
+- [x] Deny-by-default built-in and OPA policy engines, parity and fail-closed tests, strict
+      validation, versioned policy API/history/simulation.
+- [x] Approval encryption/canonical binding, atomic consumption, replay/substitution/expiry/
+      policy-change handling, expiry worker, and indeterminate-write safety.
+- [x] Fluent admin console with all operator views, light/dark, responsive layout, keyboard command
+      palette, Axe checks, and captured screenshots.
+- [x] Dockerfile/Compose/Helm/workflows and static deployment validation (runtime not exercised).
+
+## Phase 2 — Live Microsoft 365 validation (next; requires operator tenant)
+
+- [ ] Create dedicated Entra app registrations for gateway API and calling client(s); configure
+      `Gateway:Entra:GatewayAudience`, `AllowedClientIds`, `ApiScope`, and an admin role assignment.
+- [ ] Register a real Graph OBO connection and agent; record successful read call for each of the
+      nine read tools against a test tenant with least-privilege consent.
+- [ ] Record live Graph 403/404/429/timeout mappings and verify safe envelope mapping and audit.
+- [ ] Exercise application-mode connection and managed identity/client secret acquisition; confirm
+      app roles and effective permission enforcement.
+- [ ] Perform a synthetic **test mailbox/team** write in a non-production tenant: send email and
+      post Teams message through approval flow; verify exactly one side effect and replay behavior.
+- [ ] Validate expiry and policy change against a running server with real clock; verify worker
+      sweep and admin UI list state.
+- [ ] Record results (with sanitized transcript hashes) in a dated live-validation report; only then
+      mark OBO/Graph/application paths live-verified.
+
+Exit criteria: a reproducible, recorded tenant test covering each read tool and both writes with
+least-privilege permissions, plus negative consent/role tests. Until then all Graph paths remain
+**live-unverified**.
+
+## Phase 3 — Identity and protocol hardening
+
+- [ ] Implement interactive delegated Mode A (authorization code + PKCE, protected session
+      issuance, encrypted/distributed session storage, revocation); or document that delegated
+      execution remains OBO-only.
+- [ ] Evaluate Work IQ under tenant preview terms; only add tools if least-privilege permission
+      mapping and API stability are documented. Keep it out unless approved.
+- [ ] MCP OAuth protected-resource metadata and resource indicator binding; evaluate DPoP; ensure
+      token audience/scope validation matches client flow.
+- [ ] Multi-tenant agent mapping review (unique client binding limits, tenant allowlists, admin
+      scoping), Conditional Access/CAE claim handling documentation.
+- [ ] Harden token validation configuration: explicit HTTPS-only authority hosts, key rotation/
+      refresh tests, OpenID metadata failure behaviour, optional downstream proof-of-possession.
+
+## Phase 4 — Persistence and scale-out
+
+- [ ] Replace `EnsureCreated` with versioned EF Core migrations and upgrade/rollback tests.
+- [ ] PostgreSQL persistence with transactions and row locks; SQLite remains local demo option.
+- [ ] Distributed rate limiting (e.g., Valkey/Redis) and distributed approval coordination; remove
+      single-replica deployment constraint after concurrency tests.
+- [ ] External Data Protection key ring/secret manager integration and rotation runbook.
+- [ ] Load, concurrency, and failure-injection tests; define SLOs and capacity guidance.
+- [ ] Validate Docker/Compose, Helm rendering/install, NetworkPolicy, PDB, backups on a real
+      cluster. Do not claim Kubernetes support before then.
+
+## Phase 5 — Operations and compliance
+
+- [ ] External append-only/WORM audit sink or signed external anchor; database-level append
+      protections; detect rollback and whole-chain rewrite; alerting.
+- [ ] Secret manager references for Graph credentials and admin bootstrap retirement; no raw keys
+      in local files outside `Development`.
+- [ ] Cost/usage telemetry with explicit distinction between gateway observations and Microsoft
+      billing; avoid inventing prices.
+- [ ] SBOM generation, signed images, base-image digest pinning, checksum verification in
+      `bootstrap-tools.sh`, provenance/attestations, license scan in CI.
+- [ ] Backup/restore automation, retention, disaster recovery runbook and restore drill.
+
+## Phase 6 — Enterprise assurance
+
+- [ ] Independent threat-model review and penetration test; remediate findings.
+- [ ] Manual WCAG 2.2 audit with screen readers and multiple browsers; localize admin console.
+- [ ] Performance budget for admin console and responsive card layouts for wide tables.
+- [ ] Formal data retention, privacy, and Microsoft terms review for target tenants.
+- [ ] Operator documentation for tenant consent, app-role assignment, conditional access, and
+      incident response validated in a real deployment.
+
+## Phase 7 — GA readiness gate
+
+- [ ] All Phase 2 live validation recorded and reproducible.
+- [ ] Scale-out store and coordination validated if claiming HA.
+- [ ] Security review, SBOM, signed release artifacts, documented support policy and versioning.
+- [ ] Quality scorecard reviewed with no critical/high open gaps; production readiness decision
+      recorded by maintainers.
+
+## Explicit non-goals for the alpha
+
+Arbitrary Graph request proxy, bypassing policy/approval via raw HTTP tools, storing Microsoft
+tokens in the admin database/browser, multi-replica SQLite, auto-retrying non-idempotent writes,
+claiming live verification from mock/fixture tests, or charging/licensing based on Microsoft usage.

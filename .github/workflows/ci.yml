@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Bootstrap pinned OPA binary
+        run: bash scripts/bootstrap-tools.sh
+      - name: Restore
+        run: dotnet restore M365AgentGateway.sln
+      - name: Build (warnings as errors)
+        run: dotnet build M365AgentGateway.sln -c Release --no-restore --nologo
+      - name: Test
+        run: dotnet test M365AgentGateway.sln -c Release --no-build --nologo
+
+  policies:
+    name: Policy engine verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Bootstrap pinned OPA binary
+        run: bash scripts/bootstrap-tools.sh
+      - name: Verify OPA/Rego, built-in policy cases, and parity
+        run: node scripts/verify-policies.mjs
+
+  admin-console:
+    name: Admin console unit, WCAG, and E2E checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/admin-console/pnpm-lock.yaml
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install locked admin console dependencies
+        run: pnpm --dir apps/admin-console install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --dir apps/admin-console typecheck
+      - name: Unit tests
+        run: pnpm --dir apps/admin-console test
+      - name: Build admin console
+        run: pnpm --dir apps/admin-console build
+      - name: Build gateway for E2E
+        run: dotnet build src/M365Gateway.Server/M365Gateway.Server.csproj -c Release --nologo
+      - name: Playwright E2E (light, dark, mobile, Axe, screenshots)
+        run: pnpm --dir apps/admin-console exec playwright test --reporter=line
+        env:
+          CI: "true"
+      - name: Upload screenshots and Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-console-evidence
+          path: |
+            docs/screenshots
+            apps/admin-console/test-results
+          if-no-files-found: warn
+          retention-days: 14
+
+  deployment-assets:
+    name: Deployment and documentation static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/admin-console/pnpm-lock.yaml
+      - name: Install validation dependencies
+        run: pnpm --dir apps/admin-console install --frozen-lockfile
+      - name: Validate deployment assets
+        run: node scripts/verify-deploy.mjs
+      - name: Validate documentation
+        run: node scripts/verify-docs.mjs
+      - name: Validate quality scorecard
+        run: node scripts/verify-scorecard.mjs
+
+  container-build:
+    name: Container image build (no push)
+    needs: [backend, admin-console]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          tags: m365-agent-gateway:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

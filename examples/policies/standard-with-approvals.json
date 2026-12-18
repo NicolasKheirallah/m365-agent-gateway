@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "description": "Read access plus explicitly approved email and Teams writes. Every write requires human approval.",
+  "allowedTools": [
+    "m365_user_profile",
+    "m365_search_files",
+    "m365_get_file_metadata",
+    "m365_list_sites",
+    "m365_get_site",
+    "m365_list_drives",
+    "m365_list_calendar_events",
+    "m365_list_mail_metadata",
+    "m365_get_message_metadata",
+    "m365_send_email",
+    "m365_post_teams_message"
+  ],
+  "deniedTools": [],
+  "allowedTenants": [
+    "11111111-1111-1111-1111-111111111111"
+  ],
+  "allowedAuthModes": [
+    "mockDelegated"
+  ],
+  "rules": [
+    {
+      "id": "allow-reads",
+      "effect": "allow",
+      "tools": [
+        "*"
+      ],
+      "operations": [
+        "read"
+      ],
+      "authModes": [],
+      "riskLevels": [
+        "low",
+        "medium"
+      ],
+      "dataSensitivities": [
+        "public",
+        "internal",
+        "confidential"
+      ],
+      "tenants": [],
+      "users": [],
+      "resourcePrefixes": [],
+      "timeWindowsUtc": []
+    },
+    {
+      "id": "allow-approval-bound-writes",
+      "effect": "allow",
+      "tools": [
+        "m365_send_email",
+        "m365_post_teams_message"
+      ],
+      "operations": [
+        "write"
+      ],
+      "authModes": [],
+      "riskLevels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "dataSensitivities": [
+        "public",
+        "internal",
+        "confidential"
+      ],
+      "tenants": [],
+      "users": [],
+      "resourcePrefixes": [],
+      "timeWindowsUtc": []
+    }
+  ],
+  "rateLimits": {
+    "read": 60,
+    "search": 30,
+    "write": 10
+  },
+  "approvalTtlMinutes": 15
+}

@@ -1,0 +1,15 @@
+apiVersion: v2
+name: m365-agent-gateway
+description: Self-hosted MCP gateway for reviewed Microsoft 365 tools, deny-by-default policy, approvals, and audit.
+type: application
+version: 0.1.0-alpha
+appVersion: "0.1.0-alpha"
+kubeVersion: ">=1.27.0-0"
+keywords:
+  - mcp
+  - microsoft-365
+  - microsoft-graph
+  - agent-governance
+  - opa
+annotations:
+  m365-gateway/status: alpha-single-node-sqlite

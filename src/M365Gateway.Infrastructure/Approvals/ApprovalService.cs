@@ -1,0 +1,393 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using M365Gateway.Core.Auth;
+using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Security;
+
+namespace M365Gateway.Infrastructure.Approvals;
+
+public sealed record ApprovalBinding(
+    string AgentId,
+    string PolicyId,
+    int PolicyVersion,
+    string ConnectionId,
+    string TenantId,
+    string UserObjectId,
+    string ClientAppId,
+    AuthenticationMode AuthenticationMode,
+    string ToolName,
+    string ToolVersion,
+    string ArgumentsHash);
+
+public sealed record ApprovalOperationResult(bool Success, ApprovalEntity? Approval, string ReasonCode, string Message);
+
+public sealed record ApprovalDetails(ApprovalEntity Approval, string ArgumentsJson);
+
+public static class ApprovalCanonicalizer
+{
+    public static (string Json, string Hash) Canonicalize(JsonElement arguments)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            Write(writer, arguments);
+        }
+        var json = Encoding.UTF8.GetString(stream.ToArray());
+        return (json, Convert.ToHexStringLower(SHA256.HashData(stream.ToArray())));
+    }
+
+    private static void Write(Utf8JsonWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(property.Name);
+                    Write(writer, property.Value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray()) Write(writer, item);
+                writer.WriteEndArray();
+                break;
+            case JsonValueKind.String:
+                writer.WriteStringValue(element.GetString());
+                break;
+            case JsonValueKind.Number:
+                writer.WriteRawValue(element.GetRawText(), skipInputValidation: true);
+                break;
+            case JsonValueKind.True:
+                writer.WriteBooleanValue(true);
+                break;
+            case JsonValueKind.False:
+                writer.WriteBooleanValue(false);
+                break;
+            case JsonValueKind.Null:
+                writer.WriteNullValue();
+                break;
+            default:
+                throw new InvalidOperationException("Unsupported JSON value in approval arguments.");
+        }
+    }
+}
+
+/// <summary>
+/// Single-use, identity/tenant/policy/tool/argument-bound human approvals.
+/// State transitions use conditional SQL updates so two concurrent executions cannot both consume
+/// the same approval.
+/// </summary>
+public sealed class ApprovalService(
+    GatewayDbContext db,
+    IPayloadProtector protector,
+    TimeProvider timeProvider,
+    IAuditService audit)
+{
+    private const string ArgumentPurpose = "approval-arguments-v1";
+
+    public async Task<ApprovalEntity?> FindReusablePendingAsync(ApprovalBinding binding, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        return await db.Approvals.AsNoTracking()
+            .Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt > now)
+            .Where(BindingPredicate(binding))
+            .OrderByDescending(a => a.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<ApprovalEntity?> FindApprovedForExecutionAsync(ApprovalBinding binding, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        return await db.Approvals.AsNoTracking()
+            .Where(a => a.Status == ApprovalStatus.Approved && a.ExpiresAt > now)
+            .Where(BindingPredicate(binding))
+            .OrderBy(a => a.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<ApprovalEntity> CreatePendingAsync(
+        ApprovalBinding binding,
+        string canonicalArgumentsJson,
+        int ttlMinutes,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var existing = await FindReusablePendingAsync(binding, cancellationToken);
+        if (existing is not null) return existing;
+
+        var entity = new ApprovalEntity
+        {
+            Id = "apr_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),
+            AgentId = binding.AgentId,
+            PolicyId = binding.PolicyId,
+            PolicyVersion = binding.PolicyVersion,
+            ConnectionId = binding.ConnectionId,
+            TenantId = binding.TenantId,
+            UserObjectId = binding.UserObjectId,
+            ClientAppId = binding.ClientAppId,
+            AuthenticationMode = binding.AuthenticationMode,
+            ToolName = binding.ToolName,
+            ToolVersion = binding.ToolVersion,
+            ArgumentsHash = binding.ArgumentsHash,
+            ProtectedArguments = protector.Protect(canonicalArgumentsJson, ArgumentPurpose),
+            Status = ApprovalStatus.Pending,
+            CreatedAt = now,
+            ExpiresAt = now.AddMinutes(Math.Clamp(ttlMinutes, 1, 240)),
+        };
+        db.Approvals.Add(entity);
+        await db.SaveChangesAsync(cancellationToken);
+
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "approval.requested",
+            ActorType = "Agent",
+            ActorId = binding.AgentId,
+            CorrelationId = correlationId,
+            AgentId = binding.AgentId,
+            TenantId = binding.TenantId,
+            UserObjectId = binding.UserObjectId,
+            ToolName = binding.ToolName,
+            Operation = "write",
+            AuthenticationMode = binding.AuthenticationMode.ToString(),
+            PolicyId = binding.PolicyId,
+            PolicyVersion = binding.PolicyVersion,
+            PolicyDecision = "require_approval",
+            ApprovalId = entity.Id,
+            Outcome = "pending",
+            ReasonCode = "approval_required",
+            Metadata = new Dictionary<string, string>
+            {
+                ["expiresAt"] = entity.ExpiresAt.ToString("O"),
+                ["toolVersion"] = binding.ToolVersion,
+            },
+        }, cancellationToken);
+
+        return entity;
+    }
+
+    public async Task<bool> TryConsumeAsync(string approvalId, ApprovalBinding binding, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var updated = await db.Approvals
+                .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Approved && a.ExpiresAt > now)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(a => a.Status, ApprovalStatus.Consumed)
+                    .SetProperty(a => a.ConsumedAt, now), cancellationToken);
+            if (updated != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            // Any duplicate pending/approved request for the identical binding is superseded so
+            // a later retry can never consume a second approval for the same logical action.
+            await db.Approvals
+                .Where(a => a.Id != approvalId && (a.Status == ApprovalStatus.Pending || a.Status == ApprovalStatus.Approved))
+                .Where(BindingPredicate(binding))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(a => a.Status, ApprovalStatus.Cancelled)
+                    .SetProperty(a => a.FailureCode, "superseded")
+                    .SetProperty(a => a.CompletedAt, now), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task MarkCompletedAsync(ApprovalEntity approval, string correlationId, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        await db.Approvals.Where(a => a.Id == approval.Id && a.Status == ApprovalStatus.Consumed)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Status, ApprovalStatus.Completed)
+                .SetProperty(a => a.CompletedAt, now), cancellationToken);
+        await AppendApprovalAudit(approval, "approval.completed", "completed", correlationId, "approved_action_completed", cancellationToken);
+    }
+
+    public async Task MarkFailedAsync(ApprovalEntity approval, ApprovalStatus terminalStatus, string failureCode, string correlationId, CancellationToken cancellationToken)
+    {
+        if (terminalStatus is not (ApprovalStatus.Failed or ApprovalStatus.Indeterminate))
+        {
+            throw new ArgumentOutOfRangeException(nameof(terminalStatus));
+        }
+
+        var now = timeProvider.GetUtcNow();
+        await db.Approvals.Where(a => a.Id == approval.Id && a.Status == ApprovalStatus.Consumed)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Status, terminalStatus)
+                .SetProperty(a => a.FailureCode, failureCode)
+                .SetProperty(a => a.CompletedAt, now), cancellationToken);
+        await AppendApprovalAudit(approval, "approval.execution_failed", terminalStatus == ApprovalStatus.Indeterminate ? "indeterminate" : "failed",
+            correlationId, failureCode, cancellationToken);
+    }
+
+    public async Task<ApprovalOperationResult> ApproveAsync(string approvalId, string adminId, string? comment, string correlationId, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var safeComment = NormalizeComment(comment);
+        var updated = await db.Approvals
+            .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Status, ApprovalStatus.Approved)
+                .SetProperty(a => a.DecidedAt, now)
+                .SetProperty(a => a.DecidedBy, adminId)
+                .SetProperty(a => a.DecisionComment, safeComment), cancellationToken);
+
+        var entity = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, cancellationToken);
+        if (updated != 1)
+        {
+            if (entity is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+            if (entity.Status == ApprovalStatus.Pending && entity.ExpiresAt <= now)
+            {
+                return new ApprovalOperationResult(false, entity, "approval_expired", "The approval request has expired.");
+            }
+            return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
+        }
+
+        await AppendApprovalAudit(entity!, "approval.approved", "approved", correlationId, "human_approved", cancellationToken, adminId);
+        return new ApprovalOperationResult(true, entity, "approved", "Approval recorded. The agent must retry the exact operation; the gateway will revalidate and execute once.");
+    }
+
+    public async Task<ApprovalOperationResult> RejectAsync(string approvalId, string adminId, string? comment, string correlationId, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var safeComment = NormalizeComment(comment);
+        var updated = await db.Approvals
+            .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Status, ApprovalStatus.Rejected)
+                .SetProperty(a => a.DecidedAt, now)
+                .SetProperty(a => a.DecidedBy, adminId)
+                .SetProperty(a => a.DecisionComment, safeComment), cancellationToken);
+
+        var entity = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, cancellationToken);
+        if (updated != 1)
+        {
+            if (entity is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+            return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
+        }
+
+        await AppendApprovalAudit(entity!, "approval.rejected", "rejected", correlationId, "human_rejected", cancellationToken, adminId);
+        return new ApprovalOperationResult(true, entity, "rejected", "Approval request rejected.");
+    }
+
+    public async Task<int> ExpireDueAsync(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var due = await db.Approvals.AsNoTracking()
+            .Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now)
+            .Select(a => new { a.Id, a.AgentId, a.ToolName, a.TenantId, a.UserObjectId, a.PolicyId, a.PolicyVersion })
+            .ToListAsync(cancellationToken);
+        var count = 0;
+        foreach (var item in due)
+        {
+            var updated = await db.Approvals
+                .Where(a => a.Id == item.Id && a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, ApprovalStatus.Expired), cancellationToken);
+            if (updated == 1)
+            {
+                count++;
+                await audit.AppendAsync(new AuditDraft
+                {
+                    EventType = "approval.expired",
+                    ActorType = "System",
+                    ActorId = "approval-expiry-worker",
+                    AgentId = item.AgentId,
+                    TenantId = item.TenantId,
+                    UserObjectId = item.UserObjectId,
+                    ToolName = item.ToolName,
+                    Operation = "write",
+                    PolicyId = item.PolicyId,
+                    PolicyVersion = item.PolicyVersion,
+                    ApprovalId = item.Id,
+                    Outcome = "expired",
+                    ReasonCode = "approval_expired",
+                }, cancellationToken);
+            }
+        }
+        return count;
+    }
+
+    public async Task<ApprovalDetails?> GetDetailsAsync(string approvalId, CancellationToken cancellationToken)
+    {
+        var entity = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, cancellationToken);
+        if (entity is null) return null;
+        try
+        {
+            var json = protector.Unprotect(entity.ProtectedArguments, ArgumentPurpose);
+            return new ApprovalDetails(entity, json);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return new ApprovalDetails(entity, "{\"_error\":\"Arguments cannot be decrypted with the current key ring; reject this request.\"}");
+        }
+    }
+
+    private async Task AppendApprovalAudit(
+        ApprovalEntity approval,
+        string eventType,
+        string outcome,
+        string? correlationId,
+        string reasonCode,
+        CancellationToken cancellationToken,
+        string? adminId = null)
+    {
+        await audit.AppendAsync(new AuditDraft
+        {
+            EventType = eventType,
+            ActorType = adminId is null ? "System" : "Administrator",
+            ActorId = adminId ?? "approval-engine",
+            CorrelationId = correlationId,
+            AgentId = approval.AgentId,
+            TenantId = approval.TenantId,
+            UserObjectId = approval.UserObjectId,
+            ToolName = approval.ToolName,
+            Operation = "write",
+            AuthenticationMode = approval.AuthenticationMode.ToString(),
+            PolicyId = approval.PolicyId,
+            PolicyVersion = approval.PolicyVersion,
+            ApprovalId = approval.Id,
+            Outcome = outcome,
+            ReasonCode = reasonCode,
+            Metadata = new Dictionary<string, string>
+            {
+                ["toolVersion"] = approval.ToolVersion,
+            },
+        }, cancellationToken);
+    }
+
+    private static System.Linq.Expressions.Expression<Func<ApprovalEntity, bool>> BindingPredicate(ApprovalBinding b) =>
+        a => a.AgentId == b.AgentId &&
+             a.PolicyId == b.PolicyId &&
+             a.PolicyVersion == b.PolicyVersion &&
+             a.ConnectionId == b.ConnectionId &&
+             a.TenantId == b.TenantId &&
+             a.UserObjectId == b.UserObjectId &&
+             a.ClientAppId == b.ClientAppId &&
+             a.AuthenticationMode == b.AuthenticationMode &&
+             a.ToolName == b.ToolName &&
+             a.ToolVersion == b.ToolVersion &&
+             a.ArgumentsHash == b.ArgumentsHash;
+
+    private static string? NormalizeComment(string? comment)
+    {
+        if (string.IsNullOrWhiteSpace(comment)) return null;
+        var trimmed = comment.Trim();
+        return trimmed.Length > 500 ? trimmed[..500] : trimmed;
+    }
+}

@@ -1,0 +1,1004 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using M365Gateway.Core.Auth;
+using M365Gateway.Core.Policy;
+using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Admin;
+using M365Gateway.Infrastructure.Approvals;
+using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Dev;
+using M365Gateway.Infrastructure.Policy;
+using M365Gateway.Infrastructure.Providers;
+using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
+using M365Gateway.Server.Authentication;
+
+namespace M365Gateway.Server.Endpoints;
+
+public static class AdminEndpoints
+{
+    private const string Version = "0.1.0-alpha";
+
+    public static IEndpointRouteBuilder MapAdminEndpoints(this IEndpointRouteBuilder app)
+    {
+        var admin = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.AdminPolicy);
+
+        admin.MapGet("/session", GetSession);
+        admin.MapGet("/overview", GetOverview);
+
+        admin.MapGet("/agents", ListAgents);
+        admin.MapPost("/agents", CreateAgent);
+        admin.MapGet("/agents/{id}", GetAgent);
+        admin.MapPut("/agents/{id}", UpdateAgent);
+        admin.MapPost("/agents/{id}/disable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "disable", http, db, registry, time, ct));
+        admin.MapPost("/agents/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "enable", http, db, registry, time, ct));
+        admin.MapPost("/agents/{id}/revoke", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "revoke", http, db, registry, time, ct));
+        admin.MapPost("/agents/{id}/rotate-key", RotateAgentKey);
+
+        admin.MapGet("/connections", ListConnections);
+        admin.MapPost("/connections", CreateConnection);
+        admin.MapPut("/connections/{id}", UpdateConnection);
+        admin.MapPost("/connections/{id}/disable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, IConfiguration configuration, CancellationToken ct) => ChangeConnectionStatus(id, "disable", http, db, registry, configuration, ct));
+        admin.MapPost("/connections/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, IConfiguration configuration, CancellationToken ct) => ChangeConnectionStatus(id, "enable", http, db, registry, configuration, ct));
+        admin.MapPost("/connections/{id}/test", TestConnection);
+
+        admin.MapGet("/tools", ListTools);
+        admin.MapPost("/tools/{name}/validate", ValidateTool);
+
+        admin.MapGet("/policies", ListPolicies);
+        admin.MapGet("/policies/{id}", GetPolicy);
+        admin.MapGet("/policies/{id}/history", GetPolicyHistory);
+        admin.MapPost("/policies", CreatePolicy);
+        admin.MapPut("/policies/{id}", UpdatePolicy);
+        admin.MapPost("/policies/simulate", SimulatePolicy);
+
+        admin.MapGet("/approvals", ListApprovals);
+        admin.MapGet("/approvals/{id}", GetApproval);
+        admin.MapPost("/approvals/{id}/approve", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, true, request, http, approvals, db, time, ct));
+        admin.MapPost("/approvals/{id}/reject", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, false, request, http, approvals, db, time, ct));
+
+        admin.MapGet("/audit", QueryAudit);
+        admin.MapGet("/audit/verify", VerifyAudit);
+
+        admin.MapGet("/security", GetSecurityOverview);
+        admin.MapGet("/diagnostics", GetDiagnostics);
+        admin.MapGet("/settings", GetSettings);
+        return app;
+    }
+
+    private static string AdminId(HttpContext http) =>
+        (http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal)?.AdminId ?? "unknown-admin";
+
+    private static IResult Error(string code, string message, int statusCode = StatusCodes.Status400BadRequest, IReadOnlyList<string>? errors = null, IReadOnlyList<string>? warnings = null) =>
+        Results.Json(new
+        {
+            error = statusCode == 404 ? "not_found" : statusCode == 409 ? "conflict" : "request_rejected",
+            code,
+            message,
+            errors = errors ?? [message],
+            warnings = warnings ?? [],
+        }, statusCode: statusCode);
+
+    private static async Task<IResult> GetSession(HttpContext http, IHostEnvironment environment, IOptions<GatewaySettings> settings)
+    {
+        await Task.CompletedTask;
+        var principal = http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal;
+        if (principal is null) return Results.Unauthorized();
+        var authType = principal.CredentialKind switch
+        {
+            CredentialKind.AdminBootstrapKey => "bootstrap-key",
+            CredentialKind.EntraAdminToken => "entra-access-token",
+            _ => "other",
+        };
+        return Results.Json(new
+        {
+            adminId = principal.AdminId,
+            authType,
+            role = GatewayRoles.Administrator,
+            tenantId = principal.TenantId,
+            environmentName = environment.EnvironmentName,
+            isDevelopment = environment.IsDevelopment(),
+            deploymentMode = settings.Value.DeploymentMode,
+            version = Version,
+        });
+    }
+
+    // ---------------------------------------------------------------- Overview
+
+    private static async Task<IResult> GetOverview(
+        GatewayDbContext db,
+        IPolicyEngine policyEngine,
+        IOptions<GatewaySettings> settings,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow();
+        var since = now.AddHours(-24);
+        var agents = await db.Agents.AsNoTracking().ToListAsync(ct);
+        var connections = await db.Connections.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
+        var policyHealth = await policyEngine.CheckHealthAsync(ct);
+        var pendingApprovals = await db.Approvals.AsNoTracking().CountAsync(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt > now, ct);
+        var expiredPending = await db.Approvals.AsNoTracking().CountAsync(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now, ct);
+
+        var toolEvents = db.AuditEvents.AsNoTracking().Where(e => e.EventType == "tool.invocation" && e.Timestamp >= since);
+        var requests24h = await toolEvents.CountAsync(ct);
+        var completed24h = await toolEvents.CountAsync(e => e.Outcome == "completed", ct);
+        var denied24h = await toolEvents.CountAsync(e => e.Outcome == "denied", ct);
+        var approvalRequired24h = await toolEvents.CountAsync(e => e.Outcome == "approval_required", ct);
+        var failed24h = await toolEvents.CountAsync(e =>
+            e.Outcome == "provider_error" || e.Outcome == "timeout" || e.Outcome == "indeterminate" ||
+            e.Outcome == "internal_error" || e.Outcome == "validation_error" || e.Outcome == "authentication_error" ||
+            e.Outcome == "permission_denied" || e.Outcome == "rate_limited" || e.Outcome == "not_found" || e.Outcome == "cancelled", ct);
+        var recent = await db.AuditEvents.AsNoTracking().OrderByDescending(e => e.Id).Take(8).ToListAsync(ct);
+        var recentDenials = await db.AuditEvents.AsNoTracking()
+            .Where(e => e.EventType == "tool.invocation" && e.Outcome == "denied")
+            .OrderByDescending(e => e.Id).Take(5).ToListAsync(ct);
+
+        var activeMock = connections.Count(c => c.Provider == "mock" && c.Status == ConnectionStatus.Active);
+        var activeLive = connections.Count(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active);
+        var dataMode = activeLive > 0 ? (activeMock > 0 ? "mixed" : "live-unverified") : "synthetic-demo";
+        var providers = connections.Select(c => new
+        {
+            connectionId = c.Id,
+            name = c.Name,
+            provider = c.Provider,
+            authenticationMode = c.AuthenticationMode,
+            status = c.Status != ConnectionStatus.Active ? "disabled" : c.Provider == "mock" ? "synthetic" : "unverified",
+            liveVerified = false,
+            summary = c.Status != ConnectionStatus.Active
+                ? "Connection is disabled."
+                : c.Provider == "mock"
+                    ? "Synthetic data only. No Microsoft 365 calls are made."
+                    : "Configured for Microsoft Graph. No live connectivity check has been run by this overview.",
+        }).ToArray();
+
+        return Results.Json(new
+        {
+            generatedAt = now,
+            dataMode,
+            health = new
+            {
+                status = policyHealth.Healthy ? "healthy" : "degraded",
+                database = "ok",
+                policyEngine = new { name = policyHealth.Engine, healthy = policyHealth.Healthy, summary = policyHealth.Summary },
+                liveMicrosoftValidation = "not_performed",
+                syntheticConnectionsActive = activeMock,
+                liveConnectionsActive = activeLive,
+            },
+            metrics = new
+            {
+                agentsTotal = agents.Count,
+                agentsActive = agents.Count(a => a.Status == AgentStatus.Active),
+                connectionsTotal = connections.Count,
+                connectionsActive = connections.Count(c => c.Status == ConnectionStatus.Active),
+                requests24h,
+                completed24h,
+                denied24h,
+                policyDenials24h = denied24h,
+                approvalRequired24h,
+                failed24h,
+                errorRate24h = requests24h == 0 ? 0d : Math.Round((double)failed24h / requests24h, 4),
+                pendingApprovals,
+                expiredPendingApprovals = expiredPending,
+            },
+            providers,
+            recentEvents = recent.Select(ToAuditView).ToArray(),
+            recentDenials = recentDenials.Select(ToAuditView).ToArray(),
+            cost = new
+            {
+                gatewayRequestsObserved24h = requests24h,
+                microsoftBilledUsage = "not_metered",
+                estimatedCurrencyCost = (decimal?)null,
+                note = activeMock > 0
+                    ? "Gateway requests shown here are locally observed counts, not Microsoft invoice amounts. Mock operations make no Microsoft API calls and incur no Microsoft API cost. No Microsoft usage or billing API is configured."
+                    : "Gateway requests shown here are locally observed counts, not Microsoft invoice amounts. No Microsoft usage or billing API is configured.",
+            },
+            deploymentMode = settings.Value.DeploymentMode,
+        });
+    }
+
+    // ---------------------------------------------------------------- Agents
+
+    private static async Task<IResult> ListAgents(GatewayDbContext db, CancellationToken ct)
+    {
+        var agents = await db.Agents.AsNoTracking().OrderBy(a => a.Name).ToListAsync(ct);
+        var connections = await db.Connections.AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
+        var policies = await db.Policies.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
+        return Results.Ok(agents.Select(a => ToAgentView(a, connections.GetValueOrDefault(a.ConnectionId), policies.GetValueOrDefault(a.PolicyId))).ToArray());
+    }
+
+    private static async Task<IResult> GetAgent(string id, GatewayDbContext db, CancellationToken ct)
+    {
+        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (agent is null) return Error("agent_not_found", "Agent not found.", StatusCodes.Status404NotFound);
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == agent.PolicyId, ct);
+        return Results.Ok(ToAgentView(agent, connection, policy));
+    }
+
+    private static async Task<IResult> CreateAgent(
+        CreateAgentRequest request,
+        HttpContext http,
+        GatewayDbContext db,
+        RegistryService registry,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.ConnectionId) || string.IsNullOrWhiteSpace(request.PolicyId))
+        {
+            return Error("validation_failed", "connectionId and policyId are required.");
+        }
+        var result = await registry.CreateAgentAsync(new AgentDraft(
+            request.Name ?? string.Empty,
+            request.Description,
+            request.Owner,
+            request.ClientType,
+            request.ConnectionId,
+            request.PolicyId,
+            request.AllowedTools,
+            request.AllowedTenants,
+            request.EntraClientId,
+            request.EnhancedAudit), AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            return Error(result.ErrorCode ?? "validation_failed", "The agent could not be created.", errors: result.Errors);
+        }
+
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == result.Value.Agent.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == result.Value.Agent.PolicyId, ct);
+        var view = ToAgentView(result.Value.Agent, connection, policy);
+        return Results.Json(new AgentSecretResponse(view, result.Value.ApiKey, "Store this agent API key now. It is shown once and cannot be recovered."), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> UpdateAgent(
+        string id,
+        UpdateAgentRequest request,
+        HttpContext http,
+        GatewayDbContext db,
+        RegistryService registry,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.PolicyId)) return Error("validation_failed", "policyId is required.");
+        var result = await registry.UpdateAgentAsync(id, new AgentUpdateDraft(
+            request.Name ?? string.Empty,
+            request.Description,
+            request.Owner,
+            request.ClientType,
+            request.PolicyId,
+            request.AllowedTools,
+            request.AllowedTenants,
+            request.EntraClientId,
+            request.EnhancedAudit), AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            var status = result.ErrorCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "agent_revoked" => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest,
+            };
+            return Error(result.ErrorCode ?? "validation_failed", "The agent could not be updated.", status, result.Errors);
+        }
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == result.Value.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == result.Value.PolicyId, ct);
+        return Results.Ok(ToAgentView(result.Value, connection, policy));
+    }
+
+    private static async Task<IResult> ChangeAgentStatus(
+        string id, string action, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        var target = action switch
+        {
+            "disable" => AgentStatus.Disabled,
+            "enable" => AgentStatus.Active,
+            "revoke" => AgentStatus.Revoked,
+            _ => (AgentStatus?)null,
+        };
+        if (target is null) return Error("invalid_action", "Unsupported agent action.");
+        var result = await registry.SetAgentStatusAsync(id, target.Value, AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            var status = result.ErrorCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "agent_revoked" or "invalid_transition" => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest,
+            };
+            return Error(result.ErrorCode ?? "invalid_transition", "The agent status could not be changed.", status, result.Errors);
+        }
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == result.Value.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == result.Value.PolicyId, ct);
+        return Results.Ok(ToAgentView(result.Value, connection, policy));
+    }
+
+    private static async Task<IResult> RotateAgentKey(
+        string id, HttpContext http, GatewayDbContext db, RegistryService registry, CancellationToken ct)
+    {
+        var result = await registry.RotateAgentKeyAsync(id, AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            var status = result.ErrorCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;
+            return Error(result.ErrorCode ?? "key_rotation_failed", "The agent key could not be rotated.", status, result.Errors);
+        }
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == result.Value.Agent.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == result.Value.Agent.PolicyId, ct);
+        return Results.Ok(new AgentSecretResponse(ToAgentView(result.Value.Agent, connection, policy), result.Value.ApiKey, "The previous key is invalid immediately. Store this new key now; it is shown once."));
+    }
+
+    private static AgentView ToAgentView(AgentEntity agent, ConnectionEntity? connection, PolicyEntity? policy)
+    {
+        var allowedTools = ParseStrings(agent.AllowedToolsJson);
+        var delegated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var application = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in allowedTools)
+        {
+            if (!ToolCatalog.TryGet(name, out var tool)) continue;
+            foreach (var permission in tool.RequiredDelegatedPermissions) delegated.Add(permission);
+            foreach (var permission in tool.RequiredApplicationPermissions) application.Add(permission);
+        }
+        return new AgentView(
+            agent.Id,
+            agent.Name,
+            agent.Description,
+            agent.Owner,
+            agent.ClientType,
+            agent.ConnectionId,
+            connection?.Name,
+            agent.PolicyId,
+            policy?.Name,
+            connection?.AuthenticationMode,
+            allowedTools,
+            ParseStrings(agent.AllowedTenantsJson),
+            agent.EntraClientId,
+            agent.Status,
+            agent.EnhancedAudit,
+            agent.KeyPrefix,
+            allowedTools.Count(t => ToolCatalog.TryGet(t, out _)),
+            delegated.OrderBy(p => p, StringComparer.Ordinal).ToArray(),
+            application.OrderBy(p => p, StringComparer.Ordinal).ToArray(),
+            agent.CreatedAt,
+            agent.UpdatedAt,
+            agent.LastUsedAt,
+            agent.KeyRotatedAt,
+            LiveVerified: false);
+    }
+
+    // ---------------------------------------------------------------- Connections
+
+    private static async Task<IResult> ListConnections(GatewayDbContext db, IConfiguration configuration, CancellationToken ct)
+    {
+        var connections = await db.Connections.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
+        var agentCounts = await db.Agents.AsNoTracking().Where(a => a.Status == AgentStatus.Active)
+            .GroupBy(a => a.ConnectionId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        return Results.Ok(connections.Select(c => ToConnectionView(c, configuration, agentCounts.GetValueOrDefault(c.Id))).ToArray());
+    }
+
+    private static async Task<IResult> CreateConnection(
+        CreateConnectionRequest request,
+        HttpContext http,
+        GatewayDbContext db,
+        IConfiguration configuration,
+        RegistryService registry,
+        CancellationToken ct)
+    {
+        var result = await registry.CreateConnectionAsync(new ConnectionDraft(
+            request.Name ?? string.Empty,
+            request.Description,
+            request.Provider ?? string.Empty,
+            request.TenantId ?? string.Empty,
+            request.TenantName ?? string.Empty,
+            request.ClientId ?? string.Empty,
+            request.AuthenticationMode,
+            request.CredentialReference), AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            return Error(result.ErrorCode ?? "validation_failed", "The connection could not be created.", errors: result.Errors);
+        }
+        return Results.Json(ToConnectionView(result.Value, configuration, 0), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> UpdateConnection(
+        string id,
+        UpdateConnectionRequest request,
+        HttpContext http,
+        GatewayDbContext db,
+        IConfiguration configuration,
+        RegistryService registry,
+        CancellationToken ct)
+    {
+        var result = await registry.UpdateConnectionAsync(id, new ConnectionUpdateDraft(request.Name ?? string.Empty, request.Description, request.TenantName), AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            var status = result.ErrorCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status400BadRequest;
+            return Error(result.ErrorCode ?? "validation_failed", "The connection could not be updated.", status, result.Errors);
+        }
+        var activeCount = await db.Agents.AsNoTracking().CountAsync(a => a.ConnectionId == id && a.Status == AgentStatus.Active, ct);
+        return Results.Ok(ToConnectionView(result.Value, configuration, activeCount));
+    }
+
+    private static async Task<IResult> ChangeConnectionStatus(
+        string id, string action, HttpContext http, GatewayDbContext db, RegistryService registry, IConfiguration configuration, CancellationToken ct)
+    {
+        var target = action == "disable" ? ConnectionStatus.Disabled : ConnectionStatus.Active;
+        var result = await registry.SetConnectionStatusAsync(id, target, AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            var status = result.ErrorCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status400BadRequest;
+            return Error(result.ErrorCode ?? "validation_failed", "The connection status could not be changed.", status, result.Errors);
+        }
+        var activeCount = await db.Agents.AsNoTracking().CountAsync(a => a.ConnectionId == id && a.Status == AgentStatus.Active, ct);
+        return Results.Ok(ToConnectionView(result.Value, configuration, activeCount));
+    }
+
+    private static async Task<IResult> TestConnection(
+        string id,
+        GatewayDbContext db,
+        IConfiguration configuration,
+        IApplicationTokenProvider applicationTokens,
+        CancellationToken ct)
+    {
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (connection is null) return Error("connection_not_found", "Connection not found.", StatusCodes.Status404NotFound);
+        if (connection.Status != ConnectionStatus.Active)
+        {
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "disabled", false, "The connection is disabled.", null));
+        }
+        if (connection.Provider == "mock")
+        {
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "synthetic_ok", false, "Mock provider is synthetic and ready. No Microsoft 365 call was made.", null));
+        }
+        if (connection.AuthenticationMode == AuthenticationMode.OnBehalfOf)
+        {
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "unverified", false, "On-Behalf-Of requires a signed-in user token and cannot be tested non-interactively. Use a registered MCP client with a validated Entra user access token.", null));
+        }
+        if (connection.AuthenticationMode != AuthenticationMode.Application)
+        {
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "unverified", false, "This authentication mode is not testable non-interactively.", null));
+        }
+
+        var credential = configuration.GetSection($"Gateway:ConnectionCredentials:{connection.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings();
+        if (!credential.IsConfigured())
+        {
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "unconfigured", false, "No server-side client credential is configured for this connection.", "credential_not_configured"));
+        }
+
+        var test = await applicationTokens.AcquireAsync(connection.Id, ["Sites.Read.All"], ct);
+        return test.Success
+            ? Results.Ok(new ConnectionTestResponse(connection.Id, "token_acquired", false, "An Entra application token was acquired. No Microsoft Graph call was made; verify tenant app-role consent and run a read-only tool through a registered agent.", null))
+            : Results.Ok(new ConnectionTestResponse(connection.Id, "failed", false, test.SafeMessage, test.ErrorCode));
+    }
+
+    private static ConnectionView ToConnectionView(ConnectionEntity c, IConfiguration configuration, int activeAgents)
+    {
+        var isMock = c.Provider == "mock";
+        var credentials = configuration.GetSection($"Gateway:ConnectionCredentials:{c.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings();
+        var configured = isMock || credentials.IsConfigured();
+        return new ConnectionView(
+            c.Id, c.Name, c.Description, c.Provider, c.TenantId, c.TenantName, c.ClientId, c.AuthenticationMode,
+            c.CredentialReference,
+            isMock ? null : $"Gateway:ConnectionCredentials:{c.Id}",
+            configured,
+            isMock ? "synthetic" : credentials.Kind.ToString(),
+            c.GraphBaseUrl,
+            c.Status,
+            isMock,
+            LiveVerified: false,
+            isMock ? ParseStrings(c.SimulatedDelegatedPermissionsJson) : [],
+            activeAgents,
+            c.CreatedAt,
+            c.UpdatedAt);
+    }
+
+    // ---------------------------------------------------------------- Tools
+
+    private static IResult ListTools()
+    {
+        var tools = ToolCatalog.All.OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => new
+        {
+            t.Name,
+            t.Title,
+            t.Description,
+            inputSchema = JsonElement.Parse(t.InputSchema),
+            outputSchema = ParseNullableJson(t.OutputSchema),
+            t.RequiredDelegatedPermissions,
+            t.RequiredApplicationPermissions,
+            t.SupportedAuthenticationModes,
+            t.Operation,
+            t.Risk,
+            t.RequiresApproval,
+            t.RateLimitCategory,
+            t.DataSensitivity,
+            t.Provider,
+            t.Version,
+            t.TimeoutSeconds,
+            t.ResourceArgument,
+            exampleArguments = ParseNullableJson(t.ExampleArguments),
+            liveValidated = false,
+        }).ToArray();
+        return Results.Ok(new
+        {
+            catalogVersion = ToolCatalog.CatalogVersion,
+            liveValidation = "not_performed",
+            tools,
+        });
+    }
+
+    private static IResult ValidateTool(string name, ValidateToolRequest request)
+    {
+        if (!ToolCatalog.TryGet(name, out var tool)) return Error("unknown_tool", "Tool not found.", StatusCodes.Status404NotFound);
+        var arguments = request.Arguments is { } supplied ? supplied : JsonSerializer.SerializeToElement(new { });
+        var result = JsonSchemaValidation.Validate(tool.InputSchema, arguments);
+        return Results.Ok(new { valid = result.IsValid, error = result.Error, tool = tool.Name, executed = false });
+    }
+
+    // ---------------------------------------------------------------- Policies
+
+    private static async Task<IResult> ListPolicies(GatewayDbContext db, CancellationToken ct)
+    {
+        var policies = await db.Policies.AsNoTracking().OrderBy(p => p.Name).ToListAsync(ct);
+        var counts = await db.Agents.AsNoTracking().GroupBy(a => a.PolicyId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        return Results.Ok(policies.Select(p => ToPolicyView(p, counts.GetValueOrDefault(p.Id))).ToArray());
+    }
+
+    private static async Task<IResult> GetPolicy(string id, GatewayDbContext db, CancellationToken ct)
+    {
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (policy is null) return Error("policy_not_found", "Policy not found.", StatusCodes.Status404NotFound);
+        var count = await db.Agents.AsNoTracking().CountAsync(a => a.PolicyId == id, ct);
+        return Results.Ok(ToPolicyView(policy, count));
+    }
+
+    private static async Task<IResult> GetPolicyHistory(string id, GatewayDbContext db, CancellationToken ct)
+    {
+        if (!await db.Policies.AsNoTracking().AnyAsync(p => p.Id == id, ct)) return Error("policy_not_found", "Policy not found.", StatusCodes.Status404NotFound);
+        var revisions = await db.PolicyRevisions.AsNoTracking().Where(r => r.PolicyId == id).OrderByDescending(r => r.Version).ToListAsync(ct);
+        return Results.Ok(revisions.Select(r => new PolicyHistoryView(r.Id, r.PolicyId, r.Version, r.CreatedAt, r.CreatedBy, r.ChangeNote, JsonElement.Parse(r.DocumentJson))).ToArray());
+    }
+
+    private static async Task<IResult> CreatePolicy(
+        CreatePolicyRequest request,
+        HttpContext http,
+        GatewayDbContext db,
+        RegistryService registry,
+        CancellationToken ct)
+    {
+        if (request.Document is not { ValueKind: JsonValueKind.Object } document)
+        {
+            return Error("invalid_policy_document", "document must be a JSON object.");
+        }
+        var result = await registry.CreatePolicyAsync(new PolicyDraft(request.Name ?? string.Empty, request.Description, document.GetRawText(), request.ChangeNote), AdminId(http), ct);
+        if (!result.Success || result.Policy is null)
+        {
+            var status = result.ErrorCode == "policy_name_conflict" ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
+            return Error(result.ErrorCode ?? "invalid_policy", "The policy could not be created.", status, result.Errors, result.Warnings);
+        }
+        return Results.Json(new PolicyMutationResponse(ToPolicyView(result.Policy, 0), result.Warnings), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> UpdatePolicy(
+        string id,
+        UpdatePolicyRequest request,
+        HttpContext http,
+        GatewayDbContext db,
+        RegistryService registry,
+        CancellationToken ct)
+    {
+        if (request.Document is not { ValueKind: JsonValueKind.Object } document)
+        {
+            return Error("invalid_policy_document", "document must be a JSON object.");
+        }
+        var result = await registry.UpdatePolicyAsync(id, new PolicyUpdateDraft(request.ExpectedVersion, request.Description, document.GetRawText(), request.ChangeNote), AdminId(http), ct);
+        if (!result.Success || result.Policy is null)
+        {
+            var status = result.ErrorCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "version_conflict" => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest,
+            };
+            return Error(result.ErrorCode ?? "invalid_policy", "The policy could not be updated.", status, result.Errors, result.Warnings);
+        }
+        var count = await db.Agents.AsNoTracking().CountAsync(a => a.PolicyId == id, ct);
+        return Results.Ok(new PolicyMutationResponse(ToPolicyView(result.Policy, count), result.Warnings));
+    }
+
+    private static async Task<IResult> SimulatePolicy(SimulatePolicyRequest request, PolicySimulationService simulator, CancellationToken ct)
+    {
+        var result = await simulator.SimulateAsync(new PolicySimulationRequest(
+            request.AgentId ?? string.Empty,
+            request.Tool ?? string.Empty,
+            request.Arguments,
+            request.UserObjectId,
+            request.TenantId,
+            request.NowUtc), ct);
+        return Results.Ok(result);
+    }
+
+    private static PolicyView ToPolicyView(PolicyEntity policy, int assignedAgents)
+    {
+        JsonElement document;
+        IReadOnlyList<string> warnings;
+        try
+        {
+            document = JsonElement.Parse(policy.DocumentJson);
+            var parsed = PolicyJson.Deserialize(policy.DocumentJson);
+            warnings = PolicyValidator.Validate(parsed).Warnings;
+        }
+        catch (JsonException)
+        {
+            document = JsonSerializer.SerializeToElement(new { invalid = true });
+            warnings = ["Policy document is invalid and will fail closed at execution."];
+        }
+        return new PolicyView(policy.Id, policy.Name, policy.Description, policy.Version, policy.IsActive, policy.CreatedAt, policy.CreatedBy, policy.UpdatedAt, policy.UpdatedBy, assignedAgents, document, warnings);
+    }
+
+    // ---------------------------------------------------------------- Approvals
+
+    private static async Task<IResult> ListApprovals(string? status, GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow();
+        var filter = (status ?? "pending").Trim().ToLowerInvariant();
+        IQueryable<ApprovalEntity> query = db.Approvals.AsNoTracking();
+        query = filter switch
+        {
+            "pending" => query.Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt > now).OrderBy(a => a.CreatedAt),
+            "history" => query.Where(a => a.Status != ApprovalStatus.Pending && a.Status != ApprovalStatus.Approved).OrderByDescending(a => a.CreatedAt),
+            "decided" => query.Where(a => a.Status == ApprovalStatus.Approved && a.ExpiresAt > now).OrderBy(a => a.CreatedAt),
+            _ => query.OrderByDescending(a => a.CreatedAt),
+        };
+        var items = await query.Take(100).ToListAsync(ct);
+        var agentIds = items.Select(a => a.AgentId).Distinct().ToArray();
+        var names = await db.Agents.AsNoTracking().Where(a => agentIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+        return Results.Ok(items.Select(a => ToApprovalView(a, names.GetValueOrDefault(a.AgentId), now)).ToArray());
+    }
+
+    private static async Task<IResult> GetApproval(string id, ApprovalService approvals, GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    {
+        var details = await approvals.GetDetailsAsync(id, ct);
+        if (details is null) return Error("approval_not_found", "Approval request not found.", StatusCodes.Status404NotFound);
+        return Results.Ok(await BuildApprovalDetailAsync(details, db, timeProvider, ct));
+    }
+
+    private static async Task<IResult> DecideApproval(
+        string id, bool approve, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    {
+        var adminId = AdminId(http);
+        var correlation = http.Request.Headers["X-Correlation-Id"].FirstOrDefault();
+        var result = approve
+            ? await approvals.ApproveAsync(id, adminId, request.Comment, correlation ?? string.Empty, ct)
+            : await approvals.RejectAsync(id, adminId, request.Comment, correlation ?? string.Empty, ct);
+        if (!result.Success || result.Approval is null)
+        {
+            var status = result.ReasonCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;
+            var existing = result.Approval is null ? null : ToApprovalView(result.Approval, await AgentNameAsync(db, result.Approval.AgentId, ct), timeProvider.GetUtcNow());
+            return Results.Json(new ApprovalDecisionResponse(false, result.ReasonCode, result.Message, existing), statusCode: status);
+        }
+        var view = ToApprovalView(result.Approval, await AgentNameAsync(db, result.Approval.AgentId, ct), timeProvider.GetUtcNow());
+        return Results.Ok(new ApprovalDecisionResponse(true, result.ReasonCode, result.Message, view));
+    }
+
+    private static async Task<string?> AgentNameAsync(GatewayDbContext db, string agentId, CancellationToken ct) =>
+        await db.Agents.AsNoTracking().Where(a => a.Id == agentId).Select(a => a.Name).FirstOrDefaultAsync(ct);
+
+    private static async Task<ApprovalDetailView> BuildApprovalDetailAsync(ApprovalDetails details, GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    {
+        var a = details.Approval;
+        var view = ToApprovalView(a, await AgentNameAsync(db, a.AgentId, ct), timeProvider.GetUtcNow());
+        try
+        {
+            var parsed = JsonElement.Parse(details.ArgumentsJson);
+            if (parsed.ValueKind == JsonValueKind.Object && parsed.TryGetProperty("_error", out _))
+            {
+                return new ApprovalDetailView(view, null, "Arguments cannot be decrypted with the current key ring. Reject this request and ask the agent to submit a new one.");
+            }
+            return new ApprovalDetailView(view, parsed, null);
+        }
+        catch (JsonException)
+        {
+            return new ApprovalDetailView(view, null, "Decrypted arguments are not valid JSON. Reject this request.");
+        }
+    }
+
+    private static ApprovalView ToApprovalView(ApprovalEntity a, string? agentName, DateTimeOffset now) => new(
+        a.Id, a.Status, a.AgentId, agentName, a.ToolName, a.ToolVersion, a.TenantId, a.UserObjectId, a.UserPrincipalName,
+        a.ClientAppId, a.AuthenticationMode, a.PolicyId, a.PolicyVersion, a.ConnectionId, a.ArgumentsHash,
+        a.CreatedAt, a.ExpiresAt, a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now,
+        a.DecidedAt, a.DecidedBy, a.DecisionComment, a.ConsumedAt, a.CompletedAt, a.FailureCode);
+
+    // ---------------------------------------------------------------- Audit
+
+    private static async Task<IResult> QueryAudit(
+        string? agentId, string? tool, string? decision, string? outcome, DateTimeOffset? since, int? limit, int? offset,
+        GatewayDbContext db, CancellationToken ct)
+    {
+        IQueryable<AuditEventEntity> query = db.AuditEvents.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(agentId)) query = query.Where(e => e.AgentId == agentId);
+        if (!string.IsNullOrWhiteSpace(tool)) query = query.Where(e => e.ToolName == tool);
+        if (!string.IsNullOrWhiteSpace(decision)) query = query.Where(e => e.PolicyDecision == decision);
+        if (!string.IsNullOrWhiteSpace(outcome)) query = query.Where(e => e.Outcome == outcome);
+        if (since.HasValue) query = query.Where(e => e.Timestamp >= since.Value);
+
+        var take = Math.Clamp(limit ?? 50, 1, 200);
+        var skip = Math.Max(offset ?? 0, 0);
+        var total = await query.CountAsync(ct);
+        var items = await query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id).Skip(skip).Take(take).ToListAsync(ct);
+        return Results.Ok(new AuditPageResponse(items.Select(ToAuditView).ToArray(), total, take, skip));
+    }
+
+    private static async Task<IResult> VerifyAudit(IAuditService audit, CancellationToken ct)
+    {
+        var result = await audit.VerifyChainAsync(ct);
+        return Results.Ok(result);
+    }
+
+    private static AuditEventView ToAuditView(AuditEventEntity e) => new(
+        e.Id, e.Timestamp, e.CorrelationId, e.RequestId, e.EventType, e.ActorType, e.ActorId, e.AgentId, e.TenantId,
+        e.UserObjectId, e.ToolName, e.Operation, e.AuthenticationMode, e.PolicyId, e.PolicyVersion, e.PolicyDecision,
+        e.ReasonCode, e.ApprovalId, e.Outcome, e.ErrorCategory, e.LatencyMs, ParseObjectOrEmpty(e.MetadataJson), e.PreviousHash, e.EventHash);
+
+    // ---------------------------------------------------------------- Security & diagnostics
+
+    private static async Task<IResult> GetSecurityOverview(
+        HttpContext http,
+        IHostEnvironment environment,
+        IOptions<GatewaySettings> settings,
+        BootstrapAdminProvider bootstrapAdmin,
+        IConfiguration configuration,
+        GatewayDbContext db,
+        IAuditService audit,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow();
+        var agents = await db.Agents.AsNoTracking().ToListAsync(ct);
+        var connections = await db.Connections.AsNoTracking().ToListAsync(ct);
+        var policies = await db.Policies.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
+        var connectionsById = connections.ToDictionary(c => c.Id);
+        var chain = await audit.VerifyChainAsync(ct);
+        var findings = new List<FindingView>();
+
+        if (!chain.Valid)
+        {
+            findings.Add(new FindingView("critical", "audit_chain_invalid", "Audit hash chain verification failed", chain.Summary + $" First broken event: {chain.FirstBrokenEventId?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}.", "Stop tool execution, preserve the database, and investigate audit tampering or corruption immediately."));
+        }
+        if (environment.IsProduction() && connections.Any(c => c.Provider == "mock" && c.Status == ConnectionStatus.Active))
+        {
+            findings.Add(new FindingView("high", "mock_connection_in_production", "Synthetic mock connection active in Production", "Production contains an active mock connection. Synthetic data could be confused with live Microsoft 365 data.", "Disable mock connections in Production and investigate how the environment was seeded or configured."));
+        } else if (connections.Any(c => c.Provider == "mock" && c.Status == ConnectionStatus.Active))
+        {
+            findings.Add(new FindingView("info", "synthetic_demo_active", "Synthetic demo data is active", "One or more mock connections are enabled. All mock tool results are labelled synthetic and make no Microsoft 365 calls.", "Expected for local development and evaluation. Do not treat synthetic results as live tenant validation."));
+        }
+        if (bootstrapAdmin.Enabled && environment.IsProduction() && !settings.Value.Admin.AllowBootstrapKey)
+        {
+            findings.Add(new FindingView("high", "bootstrap_admin_production", "Bootstrap administrator credential is active in Production", "A static bootstrap administrator credential is enabled in Production.", "Prefer Entra administrator role tokens and disable bootstrap administrator keys."));
+        } else if (bootstrapAdmin.Enabled)
+        {
+            findings.Add(new FindingView("info", "bootstrap_admin_local", "Local bootstrap administrator key is enabled", "The local operator key is enabled for this non-production deployment. It is not a Microsoft Entra identity.", "Use only in local development or explicitly approved bootstrap scenarios. Switch to Entra administrator role tokens for shared deployments."));
+        }
+
+        foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))
+        {
+            var credentials = configuration.GetSection($"Gateway:ConnectionCredentials:{connection.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings();
+            var hasAgents = agents.Any(a => a.ConnectionId == connection.Id && a.Status == AgentStatus.Active);
+            if (!credentials.IsConfigured())
+            {
+                findings.Add(new FindingView(hasAgents ? "high" : "medium", "connection_credential_missing", $"Credential not configured for '{connection.Name}'", "No server-side client credential is configured for this active Graph connection. Agents using it will fail closed.", $"Set Gateway:ConnectionCredentials:{connection.Id} with an explicit Kind and server-managed credential."));
+            }
+            if (connection.AuthenticationMode == AuthenticationMode.Application)
+            {
+                var exposed = ToolCatalog.All.Where(t => t.RequiredApplicationPermissions.Count > 0).SelectMany(t => t.RequiredApplicationPermissions).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+                findings.Add(new FindingView("medium", "application_mode_enabled", $"Application-only mode enabled on '{connection.Name}'", $"Application permissions bypass signed-in user scoping by design. Catalog operations that can run app-only expose: {string.Join(", ", exposed)}. Tenant app-role consent is not verified by this page.", "Assign only the app roles needed for explicitly approved jobs, review consent grants in Entra, and keep write tools delegated-only."));
+            }
+        }
+
+        foreach (var agent in agents.Where(a => a.Status == AgentStatus.Active))
+        {
+            var connection = connectionsById.GetValueOrDefault(agent.ConnectionId);
+            if (connection?.AuthenticationMode == AuthenticationMode.OnBehalfOf && string.IsNullOrWhiteSpace(agent.EntraClientId))
+            {
+                findings.Add(new FindingView("high", "obo_agent_unbound", $"OBO agent '{agent.Name}' has no Entra client binding", "The agent cannot receive a verified OBO identity without an EntraClientId.", "Edit the agent and bind its Entra client application ID, or revoke it."));
+            }
+        }
+
+        foreach (var policy in policies.Values.Where(p => p.IsActive))
+        {
+            PolicyDocument document;
+            try { document = PolicyJson.Deserialize(policy.DocumentJson); }
+            catch (JsonException)
+            {
+                findings.Add(new FindingView("high", "policy_invalid", $"Policy '{policy.Name}' is invalid", "The stored policy document cannot be parsed and will fail closed.", "Fix the policy document and publish a new version."));
+                continue;
+            }
+            var broadWrite = (document.Rules ?? []).Any(r => r.Effect == RuleEffect.Allow &&
+                ((r.Tools ?? []).Count == 0 || r.Tools!.Any(p => PolicyToolPatterns.Matches(p, "m365_send_email"))) &&
+                ((r.Operations ?? []).Count == 0 || r.Operations!.Contains(ToolOperation.Write)));
+            if (broadWrite)
+            {
+                findings.Add(new FindingView("low", "broad_write_policy", $"Policy '{policy.Name}' allows write operations at the rule level", "Write tools are still mandatory approval-gated, but this policy's allow rules do not narrow write access beyond explicit tool lists.", "Review allowedTools and rule tool patterns; restrict write capabilities to agents that require them."));
+            }
+        }
+
+        var expiredPending = await db.Approvals.AsNoTracking().CountAsync(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now, ct);
+        if (expiredPending > 0)
+        {
+            findings.Add(new FindingView("low", "approvals_expired_pending", $"{expiredPending} expired approval request(s) still pending", "Expired requests cannot be approved and will be marked Expired by the approval worker.", "No action is required unless this count persists, which may indicate the approval expiry worker is not running."));
+        }
+
+        var exposure = new List<PermissionExposureView>();
+        foreach (var agent in agents.Where(a => a.Status == AgentStatus.Active))
+        {
+            var connection = connectionsById.GetValueOrDefault(agent.ConnectionId);
+            if (connection is null) continue;
+            var allowedTools = ParseStrings(agent.AllowedToolsJson);
+            var policy = policies.GetValueOrDefault(agent.PolicyId);
+            PolicyDocument? document = null;
+            if (policy is not null)
+            {
+                try { document = PolicyJson.Deserialize(policy.DocumentJson); } catch (JsonException) { }
+            }
+            var effectiveTools = allowedTools.Where(name => ToolCatalog.TryGet(name, out var tool) &&
+                (document is null || ((document.AllowedTools ?? []).Any(p => PolicyToolPatterns.Matches(p, tool.Name)) && !(document.DeniedTools ?? []).Any(p => PolicyToolPatterns.Matches(p, tool.Name)))))
+                .Distinct(StringComparer.Ordinal).OrderBy(t => t, StringComparer.Ordinal).ToArray();
+            var delegated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var application = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasWrite = false;
+            var hasHighData = false;
+            foreach (var name in effectiveTools)
+            {
+                if (!ToolCatalog.TryGet(name, out var tool)) continue;
+                hasWrite |= tool.Operation == ToolOperation.Write;
+                hasHighData |= ToolClassification.Rank(tool.DataSensitivity) >= ToolClassification.Rank(DataSensitivity.Confidential);
+                foreach (var p in tool.RequiredDelegatedPermissions) delegated.Add(p);
+                foreach (var p in tool.RequiredApplicationPermissions) application.Add(p);
+            }
+            var risk = connection.AuthenticationMode == AuthenticationMode.Application ? "high" : hasWrite ? "medium" : hasHighData ? "medium" : "low";
+            exposure.Add(new PermissionExposureView(agent.Id, agent.Name, connection.AuthenticationMode, connection.Id, risk, effectiveTools, delegated.OrderBy(p => p, StringComparer.Ordinal).ToArray(), application.OrderBy(p => p, StringComparer.Ordinal).ToArray()));
+        }
+
+        var credentialHealth = connections.Select(c =>
+        {
+            if (c.Provider == "mock")
+            {
+                return new CredentialHealthView(c.Id, c.Name, c.Provider, true, false, "Synthetic connection: no Microsoft credential required.");
+            }
+            var credentials = configuration.GetSection($"Gateway:ConnectionCredentials:{c.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings();
+            var configured = credentials.IsConfigured();
+            return new CredentialHealthView(c.Id, c.Name, c.Provider, configured, false,
+                configured ? $"Server-side credential kind '{credentials.Kind}' is configured. Live connection is not verified by this page." : "No server-side credential is configured. Requests using this connection fail closed.");
+        }).OrderBy(c => c.Name, StringComparer.Ordinal).ToArray();
+
+        var counts = findings.GroupBy(f => f.Severity).ToDictionary(g => g.Key, g => g.Count());
+        return Results.Ok(new SecurityOverviewView(now, chain.Valid, chain.EventsVerified, chain.Summary, counts, findings, exposure, credentialHealth));
+    }
+
+    private static async Task<IResult> GetDiagnostics(
+        GatewayDbContext db,
+        IPolicyEngine policyEngine,
+        BootstrapAdminProvider bootstrapAdmin,
+        IOptions<GatewaySettings> settings,
+        IHostEnvironment environment,
+        IConfiguration configuration,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow();
+        var dbHealthy = await db.Database.CanConnectAsync(ct);
+        var policyHealth = await policyEngine.CheckHealthAsync(ct);
+        var connections = await db.Connections.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
+        var configuredClients = settings.Value.Entra.AllowedClientIds.Count(c => !string.IsNullOrWhiteSpace(c));
+        var graphCredentialsConfigured = connections.Where(c => c.Provider == "graph")
+            .Count(c => (configuration.GetSection($"Gateway:ConnectionCredentials:{c.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings()).IsConfigured());
+
+        return Results.Json(new
+        {
+            generatedAt = now,
+            version = Version,
+            environmentName = environment.EnvironmentName,
+            deploymentMode = settings.Value.DeploymentMode,
+            dataMode = connections.Any(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active) ? "mixed-or-live-unverified" : "synthetic-demo",
+            database = new { healthy = dbHealthy, provider = "sqlite", schemaMode = "EnsureCreated-alpha" },
+            policyEngine = new { configured = settings.Value.Policy.Engine, active = policyHealth.Engine, healthy = policyHealth.Healthy, summary = policyHealth.Summary },
+            mcp = new { endpoint = "/mcp", transport = "Streamable HTTP", mode = "stateless", sdk = "ModelContextProtocol.AspNetCore 2.5.0", legacySseEnabled = false },
+            authentication = new
+            {
+                agentKeys = new { enabled = true, mode = "hashed opaque agent API keys" },
+                bootstrapAdmin = new { enabled = bootstrapAdmin.Enabled, source = bootstrapAdmin.Source },
+                entraTokenValidation = new { configured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience), audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience), allowedClients = configuredClients, liveValidationPerformed = false },
+                delegatedInteractiveSessions = new { implemented = false },
+            },
+            connections = connections.Select(c => new
+            {
+                c.Id,
+                c.Name,
+                c.Provider,
+                c.AuthenticationMode,
+                status = c.Status.ToString(),
+                liveVerified = false,
+            }).ToArray(),
+            graphCredentialsConfigured,
+            telemetry = new { otlpConfigured = !string.IsNullOrWhiteSpace(settings.Value.Telemetry.OtlpEndpoint), serviceName = settings.Value.Telemetry.ServiceName },
+            validationMatrix = new[]
+            {
+                new { capability = "Mock provider (synthetic data)", status = "synthetic-only", evidence = "No Microsoft 365 calls. Every mock response is labelled synthetic." },
+                new { capability = "MCP Streamable HTTP, stateless", status = "exercised-by-automated-tests", evidence = "Gateway SDK integration tests use the official MCP C# client. See QUALITY_SCORECARD.md." },
+                new { capability = "Policy enforcement (built-in)", status = "exercised-by-automated-tests", evidence = "Deny-by-default, structural invariants, and approval gating are covered by backend tests." },
+                new { capability = "OPA/Rego decision point", status = policyHealth.Engine == "opa" && policyHealth.Healthy ? "reachable-fail-closed" : "configured-fail-closed-or-inactive", evidence = "OPA adapter denies on timeout/error/unrecognized output. See policy test scripts." },
+                new { capability = "Microsoft Entra token validation", status = "fixture-verified-live-unverified", evidence = "Signed-token tests exercise signature, issuer, audience, lifetime, tenant, client, and scope checks. No live Entra tenant call has been validated in this runtime." },
+                new { capability = "On-Behalf-Of exchange", status = "live-unverified", evidence = "MSAL OBO code is integrated and fails closed with no fallback. Live tenant exchange and consent were not run." },
+                new { capability = "Application permissions", status = "live-unverified", evidence = "Explicit app-only connections are supported by code; tenant app-role consent and live Graph calls were not run." },
+                new { capability = "Microsoft Graph live reads/writes", status = "live-unverified", evidence = "Graph SDK integration compiles; no live tenant call or write was executed." },
+                new { capability = "Interactive delegated Mode A execution", status = "not-implemented", evidence = "A validated interactive session cannot yet execute tools; no fallback to app-only exists." },
+                new { capability = "Work IQ delegated tools", status = "not-implemented", evidence = "Documented in research; no adapter is shipped in this slice." },
+                new { capability = "PostgreSQL / Redis / Kubernetes runtime", status = "not-implemented-or-static-only", evidence = "SQLite and single-node rate limiting are the only runtime-verified persistence/coordination paths. Deployment assets may be static examples." },
+            },
+        });
+    }
+
+    private static async Task<IResult> GetSettings(
+        GatewayDbContext db,
+        IOptions<GatewaySettings> settings,
+        IHostEnvironment environment,
+        BootstrapAdminProvider bootstrapAdmin,
+        IConfiguration configuration,
+        CancellationToken ct)
+    {
+        var connections = await db.Connections.AsNoTracking().ToListAsync(ct);
+        var hasMock = connections.Any(c => c.Provider == "mock" && c.Status == ConnectionStatus.Active);
+        var allowedClients = settings.Value.Entra.AllowedClientIds.Count(c => !string.IsNullOrWhiteSpace(c));
+        var graphCredentialsConfigured = connections.Where(c => c.Provider == "graph")
+            .Count(c => (configuration.GetSection($"Gateway:ConnectionCredentials:{c.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings()).IsConfigured());
+        return Results.Ok(new
+        {
+            environmentName = environment.EnvironmentName,
+            deploymentMode = settings.Value.DeploymentMode,
+            dataMode = hasMock ? "synthetic-demo-enabled" : "live-only-unverified",
+            mcpEndpoint = "/mcp",
+            adminConsole = "/admin/",
+            policy = new { engine = settings.Value.Policy.Engine, opaBaseUrl = settings.Value.Policy.OpaBaseUrl, decisionPath = settings.Value.Policy.OpaDecisionPath, timeoutMs = settings.Value.Policy.OpaTimeoutMilliseconds },
+            tokenValidation = new { audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience), apiScope = settings.Value.Entra.ApiScope, allowedClientCount = allowedClients, authorityHost = settings.Value.Entra.AuthorityHost },
+            bootstrapAdministrator = new { enabled = bootstrapAdmin.Enabled, source = bootstrapAdmin.Source },
+            graphConnections = new { total = connections.Count(c => c.Provider == "graph"), credentialsConfigured = graphCredentialsConfigured },
+            telemetry = new { otlpConfigured = !string.IsNullOrWhiteSpace(settings.Value.Telemetry.OtlpEndpoint), serviceName = settings.Value.Telemetry.ServiceName },
+            costMetering = new { mode = "not_configured", note = "Gateway request counts are operational observations. Microsoft 365 usage and billing are not queried; no currency cost is estimated or displayed." },
+            notes = new[]
+            {
+                "Runtime settings are environment/configuration-file driven; this console is read-only for security-sensitive settings.",
+                "Credentials for Graph connections are never stored in or returned by the admin API. Configure Gateway:ConnectionCredentials:<connectionId> out of band.",
+                "Live Microsoft integration status remains unverified until a credentialed tenant validation run is recorded.",
+            },
+        });
+    }
+
+    // ---------------------------------------------------------------- Helpers
+
+    private static IReadOnlyList<string> ParseStrings(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return (JsonSerializer.Deserialize<string[]>(json) ?? []).Where(v => !string.IsNullOrWhiteSpace(v)).ToArray(); }
+        catch (JsonException) { return []; }
+    }
+
+    private static JsonElement ParseObjectOrEmpty(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return JsonSerializer.SerializeToElement(new { });
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return JsonSerializer.SerializeToElement(new { });
+        }
+    }
+
+    private static JsonElement? ParseNullableJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonElement.Parse(json); }
+        catch (JsonException) { return null; }
+    }
+}

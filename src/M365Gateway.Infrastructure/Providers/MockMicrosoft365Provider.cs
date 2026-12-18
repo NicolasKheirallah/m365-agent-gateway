@@ -1,0 +1,349 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using M365Gateway.Core.Auth;
+using M365Gateway.Core.Identity;
+using M365Gateway.Core.Providers;
+using M365Gateway.Infrastructure.Tools;
+
+namespace M365Gateway.Infrastructure.Providers;
+
+/// <summary>
+/// Deterministic synthetic Microsoft 365 data for local development and tests. It performs no
+/// network calls, sends no messages, and every result is labelled synthetic in the response metadata.
+/// </summary>
+public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicrosoft365Provider
+{
+    public const string Id = "mock";
+    public string ProviderId => Id;
+    public string DataSource => "synthetic-mock";
+    public bool IsSynthetic => true;
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public Task<ProviderResult> ExecuteAsync(
+        IdentityContext identity,
+        JsonElement arguments,
+        DownstreamCredential? credential,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (identity.AuthenticationMode != AuthenticationMode.MockDelegated)
+        {
+            throw new ProviderException("mock_requires_synthetic_mode", "The mock provider only accepts synthetic delegated mode.");
+        }
+        if (identity.TenantId.StartsWith("invalid", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ProviderException("tenant_not_supported", "The mock provider does not recognize this tenant.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var dataset = MockData.Build(identity.TenantId, now);
+        if (!string.Equals(identity.UserObjectId, dataset.User.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ProviderException("identity_mismatch", "The resolved identity does not match the synthetic tenant user.");
+        }
+
+        var data = identity.Operation switch
+        {
+            "m365_user_profile" => Profile(dataset, identity),
+            "m365_search_files" => SearchFiles(dataset, arguments),
+            "m365_get_file_metadata" => GetFileMetadata(dataset, arguments),
+            "m365_list_sites" => ListSites(dataset, arguments),
+            "m365_get_site" => GetSite(dataset, arguments),
+            "m365_list_drives" => ListDrives(dataset, arguments),
+            "m365_list_calendar_events" => ListCalendarEvents(dataset, arguments, now),
+            "m365_list_mail_metadata" => ListMailMetadata(dataset, arguments),
+            "m365_get_message_metadata" => GetMessageMetadata(dataset, arguments),
+            "m365_send_email" => SendEmail(arguments, now),
+            "m365_post_teams_message" => PostTeamsMessage(arguments, now),
+            _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
+        };
+
+        return Task.FromResult(new ProviderResult(data, DataSource, IsSynthetic: true));
+    }
+
+    public Task<ProviderHealth> CheckHealthAsync(string tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(new ProviderHealth(
+            ProviderHealthStatus.Healthy,
+            "Synthetic mock provider is ready. No Microsoft 365 calls are made and no live validation is implied.",
+            timeProvider.GetUtcNow(),
+            LiveVerified: false));
+
+    private static JsonElement Profile(MockData.Dataset data, IdentityContext identity) =>
+        ToElement(new
+        {
+            id = data.User.Id,
+            displayName = data.User.DisplayName,
+            userPrincipalName = data.User.UserPrincipalName,
+            mail = data.User.Mail,
+            jobTitle = data.User.JobTitle,
+            officeLocation = data.User.OfficeLocation,
+            tenantId = identity.TenantId,
+        });
+
+    private static JsonElement SearchFiles(MockData.Dataset data, JsonElement args)
+    {
+        var query = RequiredString(args, "query").Trim();
+        if (query.Length is < 1 or > 200) throw Invalid("query must be 1-200 characters.");
+        var top = OptionalTop(args, 10);
+        var results = data.Files
+            .Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        f.Keywords.Any(k => k.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(f => f.Name, StringComparer.Ordinal)
+            .Take(top)
+            .Select(FileSummary)
+            .ToArray();
+        return ToElement(new { query, count = results.Length, results });
+    }
+
+    private static JsonElement GetFileMetadata(MockData.Dataset data, JsonElement args)
+    {
+        var driveId = RequiredString(args, "drive_id");
+        var itemId = RequiredString(args, "item_id");
+        var drive = data.Drives.FirstOrDefault(d => string.Equals(d.Id, driveId, StringComparison.Ordinal))
+            ?? throw NotFound();
+        var file = data.Files.FirstOrDefault(f => string.Equals(f.DriveId, drive.Id, StringComparison.Ordinal) &&
+                                                  string.Equals(f.Id, itemId, StringComparison.Ordinal))
+            ?? throw NotFound();
+        return ToElement(FileMetadata(file));
+    }
+
+    private static JsonElement ListSites(MockData.Dataset data, JsonElement args)
+    {
+        var query = OptionalString(args, "query");
+        if (query is { Length: > 200 }) throw Invalid("query must be at most 200 characters.");
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            throw Invalid("query is required for delegated site discovery; unfiltered site enumeration is application-only.");
+        }
+        var top = OptionalTop(args, 10);
+        var sites = data.Sites
+            .Where(s => string.IsNullOrWhiteSpace(query) ||
+                        s.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        s.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        (s.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+            .OrderBy(s => s.DisplayName, StringComparer.Ordinal)
+            .Take(top)
+            .Select(SiteSummary)
+            .ToArray();
+        return ToElement(new { query = string.IsNullOrWhiteSpace(query) ? null : query, count = sites.Length, sites });
+    }
+
+    private static JsonElement GetSite(MockData.Dataset data, JsonElement args)
+    {
+        var siteId = RequiredString(args, "site_id");
+        var site = data.Sites.FirstOrDefault(s => string.Equals(s.Id, siteId, StringComparison.Ordinal)) ?? throw NotFound();
+        return ToElement(SiteSummary(site));
+    }
+
+    private static JsonElement ListDrives(MockData.Dataset data, JsonElement args)
+    {
+        var siteId = RequiredString(args, "site_id");
+        var top = OptionalTop(args, 10);
+        _ = data.Sites.FirstOrDefault(s => string.Equals(s.Id, siteId, StringComparison.Ordinal)) ?? throw NotFound();
+        var drives = data.Drives
+            .Where(d => string.Equals(d.SiteId, siteId, StringComparison.Ordinal))
+            .OrderBy(d => d.Name, StringComparer.Ordinal)
+            .Take(top)
+            .Select(d => new { id = d.Id, name = d.Name, driveType = d.DriveType, webUrl = d.WebUrl, owner = d.Owner })
+            .ToArray();
+        return ToElement(new { siteId, count = drives.Length, drives });
+    }
+
+    private static JsonElement ListCalendarEvents(MockData.Dataset data, JsonElement args, DateTimeOffset now)
+    {
+        var start = ParseUtc(RequiredString(args, "start"), "start");
+        var end = ParseUtc(RequiredString(args, "end"), "end");
+        ValidateRange(start, end);
+        var top = OptionalTop(args, 10);
+        var day = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        var events = new[]
+        {
+            new MockEvent($"evt-{data.Prefix}-allhands", "Monthly all-hands", day.AddDays(1).AddHours(9), day.AddDays(1).AddHours(10), "Online", true, "Alex Wilber"),
+            new MockEvent($"evt-{data.Prefix}-finance-review", "Finance close review", day.AddDays(2).AddHours(13), day.AddDays(2).AddHours(14).AddMinutes(30), "Room 4.12", false, "Megan Bowen"),
+            new MockEvent($"evt-{data.Prefix}-vendor-sync", "Vendor sync", day.AddDays(3).AddHours(15), day.AddDays(3).AddHours(15).AddMinutes(45), "Online", true, "Lena Kovacs"),
+        }
+        .Where(e => e.Start < end && e.End > start)
+        .OrderBy(e => e.Start)
+        .Take(top)
+        .Select(e => new
+        {
+            id = e.Id,
+            subject = e.Subject,
+            start = e.Start.ToString("O"),
+            end = e.End.ToString("O"),
+            isAllDay = false,
+            isCancelled = false,
+            isOnlineMeeting = e.IsOnline,
+            location = e.Location,
+            organizerName = e.Organizer,
+        })
+        .ToArray();
+        return ToElement(new
+        {
+            start = start.ToString("O"),
+            end = end.ToString("O"),
+            count = events.Length,
+            events,
+        });
+    }
+
+    private static JsonElement ListMailMetadata(MockData.Dataset data, JsonElement args)
+    {
+        var top = OptionalTop(args, 10);
+        var unreadOnly = OptionalBool(args, "unread_only", false);
+        var messages = data.Messages
+            .Where(m => !unreadOnly || !m.IsRead)
+            .OrderByDescending(m => m.ReceivedDateTime)
+            .Take(top)
+            .Select(MailMetadata)
+            .ToArray();
+        return ToElement(new { count = messages.Length, messages });
+    }
+
+    private static JsonElement GetMessageMetadata(MockData.Dataset data, JsonElement args)
+    {
+        var id = RequiredString(args, "message_id");
+        var message = data.Messages.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.Ordinal)) ?? throw NotFound();
+        return ToElement(MailMetadata(message));
+    }
+
+    private static JsonElement SendEmail(JsonElement args, DateTimeOffset now)
+    {
+        if (!args.TryGetProperty("to", out var to) || to.ValueKind != JsonValueKind.Array) throw Invalid("to must be an array.");
+        var recipients = to.EnumerateArray().Select(e => e.GetString() ?? string.Empty).ToArray();
+        if (recipients.Length is < 1 or > 5 || recipients.Any(r => r.Length is < 3 or > 254)) throw Invalid("to must contain 1-5 valid email addresses.");
+        var subject = RequiredString(args, "subject");
+        var body = RequiredString(args, "body_text");
+        if (subject.Length is < 1 or > 200) throw Invalid("subject must be 1-200 characters.");
+        if (body.Length is < 1 or > 5000) throw Invalid("body_text must be 1-5000 characters.");
+        return ToElement(new
+        {
+            accepted = true,
+            messageId = "mock-mail-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
+            submittedAt = now.ToString("O"),
+        });
+    }
+
+    private static JsonElement PostTeamsMessage(JsonElement args, DateTimeOffset now)
+    {
+        var teamId = RequiredString(args, "team_id");
+        var channelId = RequiredString(args, "channel_id");
+        var text = RequiredString(args, "message_text");
+        if (teamId.Length > 128 || channelId.Length > 256) throw Invalid("Invalid Teams channel identifier.");
+        if (text.Length is < 1 or > 4000) throw Invalid("message_text must be 1-4000 characters.");
+        return ToElement(new
+        {
+            accepted = true,
+            messageId = "mock-teams-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
+            submittedAt = now.ToString("O"),
+        });
+    }
+
+    private static object FileSummary(MockData.MockFile f) => new
+    {
+        id = f.Id,
+        name = f.Name,
+        driveId = f.DriveId,
+        siteId = f.SiteId,
+        webUrl = f.WebUrl,
+        size = f.Size,
+        lastModifiedDateTime = f.LastModifiedDateTime.ToString("O"),
+        isFolder = f.IsFolder,
+        mimeType = f.MimeType,
+    };
+
+    private static object FileMetadata(MockData.MockFile f) => new
+    {
+        id = f.Id,
+        name = f.Name,
+        driveId = f.DriveId,
+        siteId = f.SiteId,
+        webUrl = f.WebUrl,
+        size = f.Size,
+        lastModifiedDateTime = f.LastModifiedDateTime.ToString("O"),
+        createdDateTime = f.CreatedDateTime.ToString("O"),
+        isFolder = f.IsFolder,
+        mimeType = f.MimeType,
+        createdBy = f.CreatedBy,
+        modifiedBy = f.ModifiedBy,
+    };
+
+    private static object SiteSummary(MockData.MockSite s) => new
+    {
+        id = s.Id,
+        name = s.Name,
+        displayName = s.DisplayName,
+        webUrl = s.WebUrl,
+        description = s.Description,
+    };
+
+    private static object MailMetadata(MockData.MockMessage m) => new
+    {
+        id = m.Id,
+        subject = m.Subject,
+        senderName = m.SenderName,
+        senderAddress = m.SenderAddress,
+        receivedDateTime = m.ReceivedDateTime.ToString("O"),
+        isRead = m.IsRead,
+        importance = m.Importance,
+        hasAttachments = m.HasAttachments,
+        conversationId = m.ConversationId,
+    };
+
+    private static JsonElement ToElement(object value) => JsonSerializer.SerializeToElement(value, JsonOptions);
+
+    private static string RequiredString(JsonElement args, string name)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            throw Invalid($"{name} is required.");
+        }
+        return value.GetString() ?? throw Invalid($"{name} is required.");
+    }
+
+    private static string? OptionalString(JsonElement args, string name) =>
+        args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static int OptionalTop(JsonElement args, int defaultValue)
+    {
+        if (!args.TryGetProperty("top", out var value)) return defaultValue;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var top) || top is < 1 or > 25)
+        {
+            throw Invalid("top must be an integer between 1 and 25.");
+        }
+        return top;
+    }
+
+    private static bool OptionalBool(JsonElement args, string name, bool defaultValue)
+    {
+        if (!args.TryGetProperty(name, out var value)) return defaultValue;
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw Invalid($"{name} must be a boolean."),
+        };
+    }
+
+    private static DateTimeOffset ParseUtc(string value, string name)
+    {
+        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
+        {
+            throw Invalid($"{name} must be an ISO-8601 date-time.");
+        }
+        return parsed;
+    }
+
+    private static void ValidateRange(DateTimeOffset start, DateTimeOffset end)
+    {
+        if (end <= start) throw Invalid("end must be after start.");
+        if (end - start > TimeSpan.FromDays(90)) throw Invalid("The requested time range must not exceed 90 days.");
+    }
+
+    private static ProviderException Invalid(string message) => new("invalid_arguments", message);
+    private static ProviderException NotFound() => new("not_found", "The requested resource was not found.");
+
+    private sealed record MockEvent(string Id, string Subject, DateTimeOffset Start, DateTimeOffset End, string Location, bool IsOnline, string Organizer);
+}

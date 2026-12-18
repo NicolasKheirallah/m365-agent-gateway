@@ -1,0 +1,125 @@
+# Feature inventory and status
+
+This is the product-facing inventory. **Offline-verified** means exercised by automated tests or
+static validation in this repository, not verified against a live Microsoft tenant. **Synthetic-only**
+means deterministic demo data with explicit provenance. **Live-unverified** means code path exists
+but no credentialed Microsoft validation occurred. **Not implemented** means intentionally absent.
+
+## Interfaces
+
+| Feature | Status | Evidence / notes |
+|---|---|---|
+| `POST /mcp` MCP Streamable HTTP, stateless, official C# SDK 2.5.0 | Offline-verified | 8 MCP tests with official SDK client; E2E fixture client uses official TypeScript SDK; legacy SSE disabled |
+| `tools/list` filtered by authenticated agent/policy/connection | Offline-verified | Read-only vs standard agent tool counts; E2E startup check |
+| `tools/call` structured envelope (`content` text + `structuredContent`) | Offline-verified | Envelope includes `data`, safe `error`, `approval`, `meta` provenance/audit |
+| `X-Correlation-Id` propagation | Offline-verified | Normalized to safe request ID; audit correlation |
+| Admin API `/api/admin/*` with administrator-only policy | Offline-verified | Session, overview, agents, connections, tools, policies, approvals, audit, security, diagnostics, settings; browser/API tests |
+| MCP OAuth protected-resource discovery, DPoP, dynamic client registration | Not implemented | Bearer credential model documented in [AUTHENTICATION.md](AUTHENTICATION.md) |
+| Admin console `/admin/` | Offline-verified | Fluent UI React v9; 10 views; light/dark; mobile; 17 Vitest + 12 Playwright |
+
+## Identity and access
+
+| Mode / feature | Status | Evidence / boundary |
+|---|---|---|
+| Mode B: Entra user token validation + MSAL On-Behalf-Of exchange | Offline-verified with generated keys + fake token provider; **live-unverified** | 11 token validator tests; OBO fixture call succeeds; signed fixture doesn't contact Microsoft |
+| Mode C: explicit Application connection (agent API key + server-side credential) | Offline-verified with fixture provider; **live-unverified** | Application mode rejects user tokens; effective app permission checked; app credential configured out of band |
+| Gateway agent API keys | Offline-verified | `m365agt_` 256-bit random, shown once, SHA-256 stored; rejected on admin API and on OBO/Delegated/WorkIq connections; rotate/disable/enable/revoke |
+| Bootstrap administrator key | Offline-verified | `m365adm_`, local dev file or env; Production requires explicit `AllowBootstrapKey=true` and strong key; not Entra |
+| Entra administrator tokens (`Gateway.Administrator` role) | Offline-verified with fixtures; **live-unverified** | Validated audience/issuer/tenant/allowed client/scope/role; role required for admin API |
+| Mode A: interactive delegated sessions | **Not implemented** | `m365dlg_` rejected; `Delegated` connection fails closed; no interactive token cache |
+| Work IQ delegated tools | **Not implemented** | Research only; 11-tool catalog has no Work IQ tool; see [research](docs/research/WORK_IQ_LIMITATIONS.md) |
+| Mock delegated mode | Synthetic-only | Mock provider only; fails closed if principal/credential does not match; every result labelled synthetic |
+| Tenant isolation | Offline-verified | Token tenant must be registered/active; agent/connection tenant match; policy tenant bound; cross-tenant identity fixtures rejected |
+
+## Tool catalog (11 reviewed tools)
+
+All tools have strict input/output schemas (additionalProperties false on input, NJsonSchema
+validation), least-privilege permission declarations, risk, sensitivity, rate category, and timeout.
+
+| Tool | Operation | Risk / sensitivity | Delegated permissions | Application permissions | Approval |
+|---|---|---|---|---|---|
+| `m365_user_profile` | Read | Low / Internal | `User.Read` | — | No |
+| `m365_search_files` | Read | Medium / Confidential | `Files.Read` | — | No |
+| `m365_get_file_metadata` | Read | Medium / Confidential | `Files.Read` | `Files.Read.All` | No |
+| `m365_list_sites` | Read | Low / Internal | `Sites.Read.All` (requires `query`) | `Sites.Read.All` | No |
+| `m365_get_site` | Read | Low / Internal | `Sites.Read.All` | `Sites.Read.All` | No |
+| `m365_list_drives` | Read | Low / Internal | `Files.Read` | `Files.Read.All` | No |
+| `m365_list_calendar_events` | Read | Medium / Confidential | `Calendars.ReadBasic` | — | No |
+| `m365_list_mail_metadata` | Read | Medium / Confidential | `Mail.ReadBasic` | — | No |
+| `m365_get_message_metadata` | Read | Medium / Confidential | `Mail.ReadBasic` | — | No |
+| `m365_send_email` | Write | High / Confidential | `Mail.Send` | — (delegated only) | **Always** |
+| `m365_post_teams_message` | Write | Medium / Confidential | `ChannelMessage.Send` | — (delegated only) | **Always** |
+
+Provider behavior: **mock** returns synthetic data for all 11; **Graph adapter** is implemented with
+typed/metadata-only Graph SDK calls and one raw Kiota request for search, but **live-unverified**.
+Output sanitization strips/redacts token, content, and message-body fields; envelope provenance
+labels synthetic vs not.
+
+Authentication-mode support is per tool: `m365_get_file_metadata`, `m365_list_sites`,
+`m365_get_site`, and `m365_list_drives` support `mockDelegated`, `onBehalfOf`, `delegated`, and
+`application`; the other tools are delegated modes only (`mockDelegated`, `onBehalfOf`, `delegated`).
+Executable modes in this slice are mock, OBO (fixture-verified offline), and Application
+(fixture-verified offline); `delegated` (Mode A) fails closed as not implemented.
+
+## Policy and approvals
+
+| Feature | Status | Evidence / notes |
+|---|---|---|
+| Deny-by-default built-in evaluator | Offline-verified | Rule ordering, wildcards, tenants/users/resource prefixes/time windows, risk/sensitivity/auth mode/operations matching; 27 shared cases |
+| OPA/Rego decision point | Offline-verified | Real OPA process parity across shared cases; 16 Rego tests; strict check; fail-closed HTTP/timeout/malformed/unknown outcome tests |
+| Strict policy document validation | Offline-verified | Unknown fields/enums rejected; wildcard misuse/bad TTL/missing rate limits rejected; shadow warnings |
+| Versioned policies and immutable history | Offline-verified | Update requires expected version; optimistic conflict handling; policy revision stored; E2E saves v2 and shows history |
+| Per-agent/category rate limits | Offline-verified | Fixed per-minute in-memory; MCP 429-style envelope + E2E policy simulation; **single process only** |
+| Policy simulation | Offline-verified | Read-only; no token/approval/execution/audit; allow, deny, and require-approval paths; E2E |
+| Mandatory approval for every write | Offline-verified | Pipeline enforces; structural/policy denials before approval; no write bypass via agent tools |
+| Exact-argument binding + encrypted at rest | Offline-verified | Canonical JSON + SHA-256; Data Protection purpose; identity, agent, policy/tool version, connection binding; argument substitution requires new approval |
+| Single consumption + replay protection | Offline-verified | Conditional Approved→Consumed immediately before provider; replay needs new approval; concurrency guarded by conditional update and supersede siblings |
+| Expiry and rejection | Offline-verified | Approval/consume re-check expiry; expiry worker marks overdue pending + audit; expired cannot be approved |
+| Indeterminate writes | Offline-verified | Provider timeout/failure/cancel after consumption and invalid write output marked Indeterminate, no auto-retry; replay creates new pending |
+| External policy bundles / admin Rego authoring | **Not implemented** | Only repo policy files loaded by OPA; admin API edits structured JSON policy |
+
+## Audit, security, and diagnostics
+
+| Feature | Status | Evidence / notes |
+|---|---|---|
+| Hash-chained audit events | Offline-verified | Append-only app path; canonical hash includes previous hash; tampering test detects first broken event |
+| Safe audit content | Offline-verified | Credentials/tokens/arguments/message bodies excluded; metadata explicit non-secret; E2E checks token absence |
+| Audit query/filter/pagination + chain verify | Offline-verified | Admin API + console Activity/Security; MCP/approval/expiry tests verify chain |
+| WORM/external immutable audit sink | **Not implemented** | DB owner can rewrite chain consistently; no trigger; see [THREAT_MODEL.md](THREAT_MODEL.md) |
+| Security findings, permission exposure, credential health | Offline-verified | Deterministic local checks; includes synthetic/info findings; E2E |
+| Diagnostics validation matrix | Offline-verified | Explicit synthetic/exercised/live-unverified/not-implemented rows; console |
+| Cost/billing metering | **Not implemented** | API/UI explicitly say `not_metered`; gateway counters are not billing |
+| Production migrations, backup automation | **Not implemented** | `EnsureCreated` alpha schema; manual backup runbook |
+
+## Admin console views
+
+Overview (data-mode/provenance, health, metrics, providers, cost disclosure, recent activity/denials),
+Agents (search/filter, create/edit policy/tools/Entra binding, secret-once dialog, rotate/disable/
+enable/revoke), Connections (create Graph OBO/Application, test configuration only, edit display
+details, disable/enable), Tools (schema explorer + argument validation; never executes), Policies
+(JSON editor, versioning, change note, conflict refresh, validation, simulation, immutable history),
+Approvals (pending detail with exact decrypted arguments, approve/reject with comment, decision
+history), Activity (filters, pagination, event drawer, chain verification), Security (findings,
+exposure, credential health, verification), Diagnostics (runtime/auth settings, validation matrix),
+Settings (read-only configuration, appearance, cost disclosure).
+
+All console routes are lazy-loaded; the shell has skip link, keyboard command palette (Ctrl/Cmd+K),
+theme persistence, sign-out, and mobile off-canvas navigation. Automated Axe (WCAG A/AA tags) reports
+zero violations on login, Overview, Agents, Policies, Approvals, and Security. Tables scroll
+horizontally within labelled regions on narrow screens.
+
+## Deployment and operations assets
+
+| Asset | Status | Boundary |
+|---|---|---|
+| Multi-stage Dockerfile (Node admin build + .NET publish + non-root ASP.NET runtime, healthcheck) | Static-validated only | Docker unavailable here; image not built/run |
+| Compose with gateway + OPA sidecar, loopback port, read-only containers, health/WAL caveats | Static-validated only | Compose not run; `.env` required for real values |
+| Helm chart (one replica, Recreate, PVC, probes, OPA deployment/service/ConfigMap, optional ingress/network policy/PDB) | Static-validated only | Helm/Kubernetes unavailable; not rendered/installed |
+| GitHub Actions CI + security workflows + Dependabot | Static-validated only | Workflows not executed on GitHub here |
+| SQLite persistence / local data protection keys | Offline-verified in tests | Single-node only; alpha schema |
+| PostgreSQL, Redis/Valkey, distributed rate limit/locks, HA | **Not implemented** | Required before multi-replica operation |
+
+## Evidence tags used throughout
+
+`Offline-verified` · `Synthetic-only` · `Live-unverified` · `Not implemented` · `Static-validated only`.
+No feature is labelled "live-verified" or "production-ready".

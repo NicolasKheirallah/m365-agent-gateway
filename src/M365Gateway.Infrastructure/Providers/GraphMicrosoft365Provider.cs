@@ -1,0 +1,470 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using Microsoft.Graph;
+using Microsoft.Graph.Me.SendMail;
+using Microsoft.Graph.Models;
+using Microsoft.Kiota.Abstractions;
+using Microsoft.Kiota.Abstractions.Authentication;
+using M365Gateway.Core.Identity;
+using M365Gateway.Core.Providers;
+using M365Gateway.Infrastructure.Tools;
+
+namespace M365Gateway.Infrastructure.Providers;
+
+/// <summary>
+/// Live Microsoft Graph provider using the official Graph SDK and typed, metadata-only DTOs.
+/// No raw Graph path is accepted from callers. The provider is compile-time integrated but has
+/// not been live-verified without tenant credentials; UI, API, and audit responses must say so.
+/// </summary>
+public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger<GraphMicrosoft365Provider> logger) : IMicrosoft365Provider
+{
+    public const string Id = "graph";
+    public string ProviderId => Id;
+    public string DataSource => "microsoft-graph";
+    public bool IsSynthetic => false;
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    private static readonly string[] AllowedGraphHosts =
+    [
+        "graph.microsoft.com",
+        "graph.microsoft.us",
+        "dod-graph.microsoft.us",
+        "microsoftgraph.chinacloudapi.cn",
+    ];
+
+    // Redirects are disabled so a bearer token is never forwarded to a redirect target.
+    private static readonly HttpClient GraphHttpClient = new(new HttpClientHandler { AllowAutoRedirect = false }, disposeHandler: false)
+    {
+        Timeout = Timeout.InfiniteTimeSpan,
+    };
+
+    private static readonly string[] CalendarSelect =
+        ["id", "subject", "start", "end", "isAllDay", "isCancelled", "isOnlineMeeting", "location", "organizer"];
+    private static readonly string[] MailSelect =
+        ["id", "subject", "sender", "receivedDateTime", "isRead", "importance", "hasAttachments", "conversationId"];
+    private static readonly string[] SiteSelect = ["id", "name", "displayName", "webUrl", "description"];
+    private static readonly string[] DriveSelect = ["id", "name", "driveType", "webUrl", "owner"];
+    private static readonly string[] FileSelect =
+        ["id", "name", "size", "lastModifiedDateTime", "createdDateTime", "webUrl", "file", "folder", "parentReference", "sharepointIds", "createdBy", "lastModifiedBy"];
+
+    public async Task<ProviderResult> ExecuteAsync(
+        IdentityContext identity,
+        JsonElement arguments,
+        DownstreamCredential? credential,
+        CancellationToken cancellationToken)
+    {
+        if (credential is null || string.IsNullOrWhiteSpace(credential.AccessToken))
+        {
+            throw new ProviderException("missing_downstream_credential", "A downstream Microsoft Graph token is required.");
+        }
+
+        var (baseUrl, host) = ValidateBaseUrl(identity.DownstreamBaseUrl);
+        var graph = CreateClient(baseUrl, host, credential.AccessToken);
+
+        try
+        {
+            var data = identity.Operation switch
+            {
+                "m365_user_profile" => await GetProfileAsync(graph, cancellationToken),
+                "m365_search_files" => await SearchFilesAsync(graph, baseUrl, arguments, cancellationToken),
+                "m365_get_file_metadata" => await GetFileMetadataAsync(graph, arguments, cancellationToken),
+                "m365_list_sites" => await ListSitesAsync(graph, identity, arguments, cancellationToken),
+                "m365_get_site" => await GetSiteAsync(graph, arguments, cancellationToken),
+                "m365_list_drives" => await ListDrivesAsync(graph, arguments, cancellationToken),
+                "m365_list_calendar_events" => await ListCalendarEventsAsync(graph, arguments, cancellationToken),
+                "m365_list_mail_metadata" => await ListMailMetadataAsync(graph, arguments, cancellationToken),
+                "m365_get_message_metadata" => await GetMessageMetadataAsync(graph, arguments, cancellationToken),
+                "m365_send_email" => await SendEmailAsync(graph, arguments, cancellationToken),
+                "m365_post_teams_message" => await PostTeamsMessageAsync(graph, arguments, cancellationToken),
+                _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
+            };
+            return new ProviderResult(data, DataSource, IsSynthetic: false);
+        }
+        catch (ProviderException)
+        {
+            throw;
+        }
+        catch (ApiException ex)
+        {
+            logger.LogWarning("Microsoft Graph request failed with status {StatusCode} for operation {Operation}.", ex.ResponseStatusCode, identity.Operation);
+            throw MapGraphError(ex.ResponseStatusCode);
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogWarning("Microsoft Graph network failure ({ErrorType}) for operation {Operation}.", ex.GetType().Name, identity.Operation);
+            throw new ProviderException("provider_unavailable", "Microsoft Graph could not be reached.", transient: true);
+        }
+        catch (JsonException)
+        {
+            logger.LogWarning("Microsoft Graph returned a malformed response for operation {Operation}.", identity.Operation);
+            throw new ProviderException("invalid_provider_response", "Microsoft Graph returned an unexpected response.");
+        }
+    }
+
+    public Task<ProviderHealth> CheckHealthAsync(string tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(new ProviderHealth(
+            ProviderHealthStatus.Unverified,
+            "Graph provider is configured. This health check does not perform a live Microsoft Graph call; run connectivity diagnostics with a signed-in identity.",
+            timeProvider.GetUtcNow(),
+            LiveVerified: false));
+
+    private static GraphServiceClient CreateClient(string baseUrl, string host, string accessToken)
+    {
+        var tokenProvider = new StaticAccessTokenProvider(accessToken, host);
+        var authProvider = new BaseBearerTokenAuthenticationProvider(tokenProvider);
+        return new GraphServiceClient(GraphHttpClient, authProvider, baseUrl);
+    }
+
+    private static async Task<JsonElement> GetProfileAsync(GraphServiceClient graph, CancellationToken ct)
+    {
+        var me = await graph.Me.GetAsync(cfg =>
+        {
+            cfg.QueryParameters.Select = ["id", "displayName", "userPrincipalName", "mail", "jobTitle", "officeLocation"];
+        }, ct);
+        var tenantId = string.Empty;
+        if (me is null) throw new ProviderException("not_found", "The signed-in user profile was not returned.");
+        return ToElement(new
+        {
+            id = me.Id ?? string.Empty,
+            displayName = me.DisplayName ?? string.Empty,
+            userPrincipalName = me.UserPrincipalName ?? string.Empty,
+            mail = me.Mail,
+            jobTitle = me.JobTitle,
+            officeLocation = me.OfficeLocation,
+            tenantId,
+        });
+    }
+
+    private static async Task<JsonElement> SearchFilesAsync(GraphServiceClient graph, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var query = RequiredString(args, "query").Trim();
+        if (query.Length is < 1 or > 200) throw Invalid("query must be 1-200 characters.");
+        var top = OptionalTop(args, 10);
+        var escaped = Uri.EscapeDataString(query.Replace("'", "''", StringComparison.Ordinal));
+        var select = string.Join(",", FileSelect.Select(Uri.EscapeDataString));
+        var url = $"{baseUrl}/me/drive/root/search(q='{escaped}')?$top={top}&$select={select}";
+        var request = new RequestInformation { HttpMethod = Method.GET, URI = new Uri(url) };
+        var response = await graph.RequestAdapter.SendAsync(request, DriveItemCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
+        var files = response?.Value ?? [];
+        var results = files.Select(FileSummary).ToArray();
+        return ToElement(new { query, count = results.Length, results });
+    }
+
+    private static async Task<JsonElement> GetFileMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var driveId = RequiredString(args, "drive_id");
+        var itemId = RequiredString(args, "item_id");
+        var item = await graph.Drives[driveId].Items[itemId].GetAsync(cfg => cfg.QueryParameters.Select = FileSelect, ct);
+        if (item is null) throw new ProviderException("not_found", "The requested resource was not found.");
+        return ToElement(FileMetadata(item));
+    }
+
+    private async Task<JsonElement> ListSitesAsync(GraphServiceClient graph, IdentityContext identity, JsonElement args, CancellationToken ct)
+    {
+        var query = OptionalString(args, "query");
+        if (query is { Length: > 200 }) throw Invalid("query must be at most 200 characters.");
+        var top = OptionalTop(args, 10);
+        var isApplication = identity.AuthenticationMode == Core.Auth.AuthenticationMode.Application;
+        if (string.IsNullOrWhiteSpace(query) && !isApplication)
+        {
+            throw Invalid("query is required for delegated site discovery; unfiltered site enumeration is application-only.");
+        }
+
+        var response = await graph.Sites.GetAsync(cfg =>
+        {
+            cfg.QueryParameters.Search = string.IsNullOrWhiteSpace(query) ? null : query;
+            cfg.QueryParameters.Top = top;
+            cfg.QueryParameters.Select = SiteSelect;
+        }, ct);
+        var sites = (response?.Value ?? []).Select(SiteSummary).ToArray();
+        return ToElement(new { query = string.IsNullOrWhiteSpace(query) ? null : query, count = sites.Length, sites });
+    }
+
+    private static async Task<JsonElement> GetSiteAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var siteId = RequiredString(args, "site_id");
+        var site = await graph.Sites[siteId].GetAsync(cfg => cfg.QueryParameters.Select = SiteSelect, ct);
+        if (site is null) throw new ProviderException("not_found", "The requested resource was not found.");
+        return ToElement(SiteSummary(site));
+    }
+
+    private static async Task<JsonElement> ListDrivesAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var siteId = RequiredString(args, "site_id");
+        var top = OptionalTop(args, 10);
+        var response = await graph.Sites[siteId].Drives.GetAsync(cfg =>
+        {
+            cfg.QueryParameters.Top = top;
+            cfg.QueryParameters.Select = DriveSelect;
+        }, ct);
+        var drives = (response?.Value ?? []).Select(d => new
+        {
+            id = d.Id ?? string.Empty,
+            name = d.Name ?? string.Empty,
+            driveType = d.DriveType?.ToString() ?? string.Empty,
+            webUrl = d.WebUrl,
+            owner = d.Owner?.User?.DisplayName,
+        }).ToArray();
+        return ToElement(new { siteId, count = drives.Length, drives });
+    }
+
+    private static async Task<JsonElement> ListCalendarEventsAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var start = ParseUtc(RequiredString(args, "start"), "start");
+        var end = ParseUtc(RequiredString(args, "end"), "end");
+        ValidateRange(start, end);
+        var top = OptionalTop(args, 10);
+        var response = await graph.Me.CalendarView.GetAsync(cfg =>
+        {
+            cfg.QueryParameters.StartDateTime = start.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+            cfg.QueryParameters.EndDateTime = end.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+            cfg.QueryParameters.Top = top;
+            cfg.QueryParameters.Select = CalendarSelect;
+            cfg.QueryParameters.Orderby = ["start/dateTime"];
+            cfg.Headers.Add("Prefer", "outlook.timezone=\"UTC\"");
+        }, ct);
+        var events = (response?.Value ?? []).Select(e => new
+        {
+            id = e.Id ?? string.Empty,
+            subject = e.Subject,
+            start = e.Start?.DateTime ?? string.Empty,
+            end = e.End?.DateTime ?? string.Empty,
+            isAllDay = e.IsAllDay ?? false,
+            isCancelled = e.IsCancelled ?? false,
+            isOnlineMeeting = e.IsOnlineMeeting ?? false,
+            location = e.Location?.DisplayName,
+            organizerName = e.Organizer?.EmailAddress?.Name,
+        }).ToArray();
+        return ToElement(new
+        {
+            start = start.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            end = end.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            count = events.Length,
+            events,
+        });
+    }
+
+    private static async Task<JsonElement> ListMailMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var top = OptionalTop(args, 10);
+        var unreadOnly = OptionalBool(args, "unread_only", false);
+        var response = await graph.Me.Messages.GetAsync(cfg =>
+        {
+            cfg.QueryParameters.Top = top;
+            cfg.QueryParameters.Select = MailSelect;
+            cfg.QueryParameters.Orderby = ["receivedDateTime desc"];
+            cfg.QueryParameters.Filter = unreadOnly ? "isRead eq false" : null;
+        }, ct);
+        var messages = (response?.Value ?? []).Select(MailMetadata).ToArray();
+        return ToElement(new { count = messages.Length, messages });
+    }
+
+    private static async Task<JsonElement> GetMessageMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var messageId = RequiredString(args, "message_id");
+        var message = await graph.Me.Messages[messageId].GetAsync(cfg => cfg.QueryParameters.Select = MailSelect, ct);
+        if (message is null) throw new ProviderException("not_found", "The requested resource was not found.");
+        return ToElement(MailMetadata(message));
+    }
+
+    private static async Task<JsonElement> SendEmailAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var to = RequiredStringArray(args, "to");
+        if (to.Count is < 1 or > 5 || to.Any(r => r.Length is < 3 or > 254)) throw Invalid("to must contain 1-5 valid email addresses.");
+        var subject = RequiredString(args, "subject");
+        var body = RequiredString(args, "body_text");
+        if (subject.Length is < 1 or > 200) throw Invalid("subject must be 1-200 characters.");
+        if (body.Length is < 1 or > 5000) throw Invalid("body_text must be 1-5000 characters.");
+
+        var requestBody = new SendMailPostRequestBody
+        {
+            Message = new Message
+            {
+                Subject = subject,
+                Body = new ItemBody { ContentType = BodyType.Text, Content = body },
+                ToRecipients = to.Select(address => new Recipient
+                {
+                    EmailAddress = new EmailAddress { Address = address },
+                }).ToList(),
+            },
+            SaveToSentItems = true,
+        };
+        await graph.Me.SendMail.PostAsync(requestBody, cancellationToken: ct);
+        var now = DateTimeOffset.UtcNow;
+        return ToElement(new { accepted = true, messageId = (string?)null, submittedAt = now.ToString("O", CultureInfo.InvariantCulture) });
+    }
+
+    private static async Task<JsonElement> PostTeamsMessageAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var teamId = RequiredString(args, "team_id");
+        var channelId = RequiredString(args, "channel_id");
+        var text = RequiredString(args, "message_text");
+        if (text.Length is < 1 or > 4000) throw Invalid("message_text must be 1-4000 characters.");
+        var created = await graph.Teams[teamId].Channels[channelId].Messages.PostAsync(new ChatMessage
+        {
+            Body = new ItemBody { ContentType = BodyType.Text, Content = text },
+        }, cancellationToken: ct);
+        var now = DateTimeOffset.UtcNow;
+        return ToElement(new { accepted = true, messageId = created?.Id, submittedAt = now.ToString("O", CultureInfo.InvariantCulture) });
+    }
+
+    private static object FileSummary(DriveItem item) => new
+    {
+        id = item.Id ?? string.Empty,
+        name = item.Name ?? string.Empty,
+        driveId = item.ParentReference?.DriveId ?? string.Empty,
+        siteId = item.SharepointIds?.SiteId ?? item.ParentReference?.SiteId,
+        webUrl = item.WebUrl,
+        size = item.Size,
+        lastModifiedDateTime = item.LastModifiedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        isFolder = item.Folder is not null,
+        mimeType = item.File?.MimeType,
+    };
+
+    private static object FileMetadata(DriveItem item) => new
+    {
+        id = item.Id ?? string.Empty,
+        name = item.Name ?? string.Empty,
+        driveId = item.ParentReference?.DriveId ?? string.Empty,
+        siteId = item.SharepointIds?.SiteId ?? item.ParentReference?.SiteId,
+        webUrl = item.WebUrl,
+        size = item.Size,
+        lastModifiedDateTime = item.LastModifiedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        createdDateTime = item.CreatedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        isFolder = item.Folder is not null,
+        mimeType = item.File?.MimeType,
+        createdBy = item.CreatedBy?.User?.DisplayName,
+        modifiedBy = item.LastModifiedBy?.User?.DisplayName,
+    };
+
+    private static object SiteSummary(Site site) => new
+    {
+        id = site.Id ?? string.Empty,
+        name = site.Name ?? string.Empty,
+        displayName = site.DisplayName ?? site.Name ?? string.Empty,
+        webUrl = site.WebUrl,
+        description = site.Description,
+    };
+
+    private static object MailMetadata(Message message) => new
+    {
+        id = message.Id ?? string.Empty,
+        subject = message.Subject,
+        senderName = message.Sender?.EmailAddress?.Name ?? message.From?.EmailAddress?.Name,
+        senderAddress = message.Sender?.EmailAddress?.Address ?? message.From?.EmailAddress?.Address,
+        receivedDateTime = message.ReceivedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        isRead = message.IsRead ?? false,
+        importance = message.Importance?.ToString()?.ToLowerInvariant(),
+        hasAttachments = message.HasAttachments ?? false,
+        conversationId = message.ConversationId,
+    };
+
+    private static (string BaseUrl, string Host) ValidateBaseUrl(string? configured)
+    {
+        var baseUrl = (configured ?? "https://graph.microsoft.com/v1.0").TrimEnd('/');
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            !AllowedGraphHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase) ||
+            !string.Equals(uri.AbsolutePath.TrimEnd('/'), "/v1.0", StringComparison.Ordinal) ||
+            !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new ProviderException("provider_configuration_error", "The Microsoft Graph endpoint is not an approved HTTPS v1.0 endpoint.");
+        }
+        return (baseUrl, uri.Host);
+    }
+
+    private static ProviderException MapGraphError(int? statusCode) => statusCode switch
+    {
+        400 or 422 => new ProviderException("invalid_arguments", "Microsoft Graph rejected the request as invalid."),
+        401 => new ProviderException("downstream_authentication_failed", "Microsoft Graph rejected the downstream credential."),
+        403 => new ProviderException("permission_denied", "Microsoft Graph denied access to this resource."),
+        404 => new ProviderException("not_found", "The requested resource was not found."),
+        408 => new ProviderException("provider_timeout", "Microsoft Graph timed out.", transient: true),
+        409 => new ProviderException("provider_conflict", "Microsoft Graph reported a conflict."),
+        429 => new ProviderException("throttled", "Microsoft Graph throttled the request. Retry later; writes are never retried automatically.", transient: true),
+        >= 500 => new ProviderException("provider_unavailable", "Microsoft Graph is temporarily unavailable.", transient: true),
+        _ => new ProviderException("provider_error", "Microsoft Graph could not complete the operation."),
+    };
+
+    private static JsonElement ToElement(object value) => JsonSerializer.SerializeToElement(value, JsonOptions);
+
+    private static string RequiredString(JsonElement args, string name)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            throw Invalid($"{name} is required.");
+        }
+        return value.GetString() ?? throw Invalid($"{name} is required.");
+    }
+
+    private static string? OptionalString(JsonElement args, string name) =>
+        args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static List<string> RequiredStringArray(JsonElement args, string name)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array)
+        {
+            throw Invalid($"{name} must be an array.");
+        }
+        return value.EnumerateArray().Select(e => e.GetString() ?? throw Invalid($"{name} must contain strings.")).ToList();
+    }
+
+    private static int OptionalTop(JsonElement args, int defaultValue)
+    {
+        if (!args.TryGetProperty("top", out var value)) return defaultValue;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var top) || top is < 1 or > 25) throw Invalid("top must be 1-25.");
+        return top;
+    }
+
+    private static bool OptionalBool(JsonElement args, string name, bool defaultValue)
+    {
+        if (!args.TryGetProperty(name, out var value)) return defaultValue;
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw Invalid($"{name} must be a boolean."),
+        };
+    }
+
+    private static DateTimeOffset ParseUtc(string value, string name)
+    {
+        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
+        {
+            throw Invalid($"{name} must be an ISO-8601 date-time.");
+        }
+        return parsed;
+    }
+
+    private static void ValidateRange(DateTimeOffset start, DateTimeOffset end)
+    {
+        if (end <= start) throw Invalid("end must be after start.");
+        if (end - start > TimeSpan.FromDays(90)) throw Invalid("The requested time range must not exceed 90 days.");
+    }
+
+    private static ProviderException Invalid(string message) => new("invalid_arguments", message);
+
+    private sealed class StaticAccessTokenProvider(string accessToken, string allowedHost) : IAccessTokenProvider
+    {
+        private readonly AllowedHostsValidator _validator = new([allowedHost]);
+        public AllowedHostsValidator AllowedHostsValidator => _validator;
+
+        public Task<string> GetAuthorizationTokenAsync(
+            Uri uri,
+            Dictionary<string, object>? additionalAuthenticationContext = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_validator.IsUrlHostValid(uri) || uri.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new ProviderException("downstream_host_not_allowed", "The downstream request host is not allowed.");
+            }
+            return Task.FromResult(accessToken);
+        }
+    }
+}

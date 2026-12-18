@@ -1,0 +1,11 @@
+m365-agent-gateway
+Copyright 2026 the m365-agent-gateway contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes or depends on third-party software. The principal components and their
+licenses are listed in THIRD-PARTY-NOTICES.md. Notices and license texts for dependencies should be
+included when distributing built artifacts. This project is not affiliated with, endorsed by, or
+sponsored by Microsoft Corporation. Microsoft, Microsoft 365, Microsoft Entra, Microsoft Graph,
+Microsoft Teams, SharePoint, and Microsoft Copilot are trademarks of Microsoft Corporation.
+Use of Microsoft services and APIs is governed by your agreements with Microsoft.

@@ -1,0 +1,87 @@
+namespace M365Gateway.Infrastructure.Configuration;
+
+public sealed class GatewaySettings
+{
+    public const string SectionName = "Gateway";
+
+    public string DataDirectory { get; set; } = "data";
+    public string PublicBaseUrl { get; set; } = "http://localhost:5080";
+    public string DeploymentMode { get; set; } = "LocalDeveloper";
+    public AdminSettings Admin { get; set; } = new();
+    public EntraSettings Entra { get; set; } = new();
+    public PolicySettings Policy { get; set; } = new();
+    public TelemetrySettings Telemetry { get; set; } = new();
+    public RateLimitSettings RateLimit { get; set; } = new();
+}
+
+public sealed class AdminSettings
+{
+    /// <summary>
+    /// Optional operator-supplied bootstrap administrator credential for local development or
+    /// explicitly approved self-hosted bootstrap. Never written to source control.
+    /// </summary>
+    public string? BootstrapKey { get; set; }
+    public bool AllowBootstrapKey { get; set; } = true;
+    public string AdministratorRole { get; set; } = "Gateway.Administrator";
+}
+
+public sealed class EntraSettings
+{
+    public string AuthorityHost { get; set; } = "https://login.microsoftonline.com";
+    public string? GatewayAudience { get; set; }
+    public string ApiScope { get; set; } = "access_as_user";
+    public string[] AllowedClientIds { get; set; } = [];
+    public int ClockSkewSeconds { get; set; } = 60;
+    public string TokenValidationMode { get; set; } = "Live";
+}
+
+public sealed class PolicySettings
+{
+    /// <summary>"BuiltIn" (local default) or "Opa" (remote policy decision point, fail-closed).</summary>
+    public string Engine { get; set; } = "BuiltIn";
+    public string OpaBaseUrl { get; set; } = "http://127.0.0.1:8181";
+    public string OpaDecisionPath { get; set; } = "m365/gateway/decision";
+    public int OpaTimeoutMilliseconds { get; set; } = 1500;
+}
+
+public sealed class TelemetrySettings
+{
+    public string ServiceName { get; set; } = "m365-agent-gateway";
+    public string? OtlpEndpoint { get; set; }
+    public bool EnableConsoleExporter { get; set; }
+}
+
+public sealed class RateLimitSettings
+{
+    public int RetryAfterSeconds { get; set; } = 30;
+}
+
+public enum ConnectionCredentialKind
+{
+    ClientSecret,
+    ClientCertificate,
+    ClientAssertionFile,
+    ManagedIdentity,
+}
+
+public sealed class ConnectionCredentialSettings
+{
+    public ConnectionCredentialKind Kind { get; set; } = ConnectionCredentialKind.ClientSecret;
+    public string? ClientSecret { get; set; }
+    public string? CertificatePath { get; set; }
+    public string? CertificatePassword { get; set; }
+    public string? ClientAssertionFile { get; set; }
+    public string? ManagedIdentityClientId { get; set; }
+
+    public override string ToString() =>
+        $"ConnectionCredentialSettings(kind={Kind}, configured={IsConfigured()})";
+
+    public bool IsConfigured() => Kind switch
+    {
+        ConnectionCredentialKind.ClientSecret => !string.IsNullOrWhiteSpace(ClientSecret),
+        ConnectionCredentialKind.ClientCertificate => !string.IsNullOrWhiteSpace(CertificatePath),
+        ConnectionCredentialKind.ClientAssertionFile => !string.IsNullOrWhiteSpace(ClientAssertionFile),
+        ConnectionCredentialKind.ManagedIdentity => true,
+        _ => false,
+    };
+}

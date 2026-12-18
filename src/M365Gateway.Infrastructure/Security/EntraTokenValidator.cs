@@ -1,0 +1,274 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using M365Gateway.Infrastructure.Configuration;
+
+namespace M365Gateway.Infrastructure.Security;
+
+public sealed class ValidatedEntraToken
+{
+    public required string ObjectId { get; init; }
+    public required string TenantId { get; init; }
+    public string? UserPrincipalName { get; init; }
+    public string? DisplayName { get; init; }
+    public required string ClientAppId { get; init; }
+    public required IReadOnlySet<string> Scopes { get; init; }
+    public required IReadOnlySet<string> Roles { get; init; }
+    public required string TokenId { get; init; }
+    public required DateTimeOffset ExpiresOn { get; init; }
+
+    /// <summary>Validated incoming assertion, retained only for a server-side OBO exchange.</summary>
+    public required string RawToken { get; init; }
+
+    public override string ToString() =>
+        $"ValidatedEntraToken(tenant={TenantId}, client={ClientAppId}, tokenId={TokenId})";
+}
+
+public sealed record EntraValidationResult(bool Success, ValidatedEntraToken? Token, string ErrorCode, string SafeMessage);
+
+public interface IEntraConfigurationSource
+{
+    Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>Fetches tenant-specific OpenID Connect metadata with automatic key refresh.</summary>
+public sealed class EntraConfigurationSource(IOptions<GatewaySettings> settings) : IEntraConfigurationSource
+{
+    private readonly ConcurrentDictionary<string, ConfigurationManager<OpenIdConnectConfiguration>> _managers = new(StringComparer.Ordinal);
+
+    public Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken)
+    {
+        var authority = settings.Value.Entra.AuthorityHost.TrimEnd('/');
+        var manager = _managers.GetOrAdd(tenantId, id =>
+            new ConfigurationManager<OpenIdConnectConfiguration>(
+                $"{authority}/{id}/v2.0/.well-known/openid-configuration",
+                new OpenIdConnectConfigurationRetriever(),
+                new HttpDocumentRetriever { RequireHttps = authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase) }));
+        return manager.GetConfigurationAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// Validates Entra access tokens: signature, issuer, audience, lifetime, tenant, authorized
+/// client, and required scope/role. It never trusts client-supplied identity headers.
+/// </summary>
+public sealed class EntraTokenValidator(
+    IEntraConfigurationSource configurationSource,
+    IOptions<GatewaySettings> settings,
+    TimeProvider timeProvider,
+    ILogger<EntraTokenValidator> logger)
+{
+    private readonly JsonWebTokenHandler _handler = new() { MapInboundClaims = false };
+
+    public async Task<EntraValidationResult> ValidateAsync(
+        string rawToken,
+        IReadOnlyCollection<string> allowedTenantIds,
+        IReadOnlyCollection<string> allowedClientIds,
+        bool requireAdministratorRole,
+        CancellationToken cancellationToken)
+    {
+        var entra = settings.Value.Entra;
+        if (string.IsNullOrWhiteSpace(rawToken) || rawToken.Length > 16384 || !_handler.CanReadToken(rawToken))
+        {
+            return Fail("invalid_token", "The bearer token is invalid.");
+        }
+        if (string.IsNullOrWhiteSpace(entra.GatewayAudience) || allowedTenantIds.Count == 0 || allowedClientIds.Count == 0)
+        {
+            return Fail("token_validation_not_configured", "Microsoft Entra token validation is not configured.");
+        }
+
+        JsonWebToken unvalidated;
+        try
+        {
+            unvalidated = _handler.ReadJsonWebToken(rawToken);
+        }
+        catch (Exception ex) when (ex is ArgumentException or SecurityTokenException)
+        {
+            return Fail("invalid_token", "The bearer token is invalid.");
+        }
+
+        var tid = ReadString(unvalidated, "tid");
+        if (string.IsNullOrWhiteSpace(tid) || !Guid.TryParse(tid, out var tenantGuid) ||
+            !allowedTenantIds.Contains(tid, StringComparer.OrdinalIgnoreCase))
+        {
+            return Fail("tenant_not_allowed", "The token tenant is not registered with this gateway.");
+        }
+
+        tid = tenantGuid.ToString();
+        OpenIdConnectConfiguration configuration;
+        try
+        {
+            configuration = await configurationSource.GetConfigurationAsync(tid, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Unable to load OpenID Connect metadata for tenant {TenantId}: {ErrorType}", tid, ex.GetType().Name);
+            return Fail("configuration_unavailable", "Signing metadata is unavailable for this tenant.");
+        }
+
+        var authority = entra.AuthorityHost.TrimEnd('/');
+        var expectedIssuer = $"{authority}/{tid}/v2.0";
+        var validationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKeys = configuration.SigningKeys,
+            RequireSignedTokens = true,
+            ValidAlgorithms = ["RS256"],
+            ValidateIssuer = true,
+            ValidIssuer = expectedIssuer,
+            ValidateAudience = true,
+            ValidAudience = entra.GatewayAudience,
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            LifetimeValidator = (notBefore, expires, _, parameters) =>
+            {
+                var now = timeProvider.GetUtcNow().UtcDateTime;
+                var skew = parameters.ClockSkew;
+                return expires.HasValue && expires.Value > now.Subtract(skew) && (!notBefore.HasValue || notBefore.Value <= now.Add(skew));
+            },
+            ClockSkew = TimeSpan.FromSeconds(Math.Clamp(entra.ClockSkewSeconds, 0, 300)),
+        };
+
+        TokenValidationResult result;
+        try
+        {
+            result = await _handler.ValidateTokenAsync(rawToken, validationParameters);
+        }
+        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or InvalidOperationException)
+        {
+            return Fail("invalid_token", "The bearer token is invalid.");
+        }
+
+        if (!result.IsValid)
+        {
+            logger.LogWarning("Entra token validation failed for tenant {TenantId}: {ErrorType}", tid, result.Exception?.GetType().Name ?? "unknown");
+            return Fail("invalid_token", "The bearer token is invalid.");
+        }
+
+        var claims = result.Claims;
+        var tokenTenant = ReadClaim(claims, "tid");
+        if (!string.Equals(tokenTenant, tid, StringComparison.OrdinalIgnoreCase))
+        {
+            return Fail("invalid_token", "The bearer token is invalid.");
+        }
+
+        var objectId = ReadClaim(claims, "oid") ?? ReadClaim(claims, "sub");
+        if (string.IsNullOrWhiteSpace(objectId))
+        {
+            return Fail("invalid_token", "The bearer token does not identify a subject.");
+        }
+
+        var clientId = ReadClaim(claims, "azp") ?? ReadClaim(claims, "appid");
+        if (string.IsNullOrWhiteSpace(clientId) || !allowedClientIds.Contains(clientId, StringComparer.OrdinalIgnoreCase))
+        {
+            return Fail("client_not_allowed", "The calling client application is not authorized for this gateway.");
+        }
+        // Entra client IDs are GUIDs; normalize casing so DB binding comparisons are stable.
+        if (Guid.TryParse(clientId, out var clientGuid)) clientId = clientGuid.ToString();
+
+        var scopes = ReadClaim(claims, "scp") is { Length: > 0 } scp
+            ? scp.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+        var roles = claims.TryGetValue("roles", out var rolesValue) && rolesValue is not null
+            ? FlattenClaims(rolesValue).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+
+        if (!scopes.Contains(entra.ApiScope))
+        {
+            return Fail("scope_not_granted", "The access token does not contain the required gateway scope.");
+        }
+
+        if (requireAdministratorRole && !roles.Contains(settings.Value.Admin.AdministratorRole))
+        {
+            return Fail("administrator_role_required", "The access token does not carry the gateway administrator role.");
+        }
+
+        var expires = ReadLong(claims, "exp");
+        var expiresOn = expires.HasValue
+            ? DateTimeOffset.FromUnixTimeSeconds(expires.Value)
+            : timeProvider.GetUtcNow();
+        var tokenId = ReadClaim(claims, "jti") ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)))[..24];
+
+        return new EntraValidationResult(true, new ValidatedEntraToken
+        {
+            ObjectId = objectId,
+            TenantId = tid,
+            UserPrincipalName = ReadClaim(claims, "upn") ?? ReadClaim(claims, "preferred_username"),
+            DisplayName = ReadClaim(claims, "name"),
+            ClientAppId = clientId,
+            Scopes = scopes,
+            Roles = roles,
+            TokenId = tokenId,
+            ExpiresOn = expiresOn,
+            RawToken = rawToken,
+        }, string.Empty, string.Empty);
+    }
+
+    private static EntraValidationResult Fail(string code, string message) => new(false, null, code, message);
+
+    private static string? ReadClaim(IDictionary<string, object> claims, string type)
+    {
+        if (!claims.TryGetValue(type, out var value) || value is null) return null;
+        var values = FlattenClaims(value).ToArray();
+        return values.Length == 0 ? null : values[0];
+    }
+
+    private static long? ReadLong(IDictionary<string, object> claims, string type)
+    {
+        var raw = ReadClaim(claims, type);
+        return long.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
+    private static IEnumerable<string> FlattenClaims(object value) => value switch
+    {
+        string s => [s],
+        IEnumerable<string> many => many,
+        IEnumerable<object> many => many.SelectMany(FlattenClaims),
+        JsonElement { ValueKind: JsonValueKind.Array } array => array.EnumerateArray().Select(e => e.GetString()).OfType<string>(),
+        JsonElement { ValueKind: JsonValueKind.String } element => [element.GetString()!],
+        _ => [],
+    };
+
+    private static string? ReadString(JsonWebToken token, string type) =>
+        token.TryGetClaim(type, out var claim) ? claim.Value : null;
+}
+
+public static class TokenClaims
+{
+    public static (HashSet<string> Scopes, HashSet<string> Roles) FromMsalClaims(string? claimsJson)
+    {
+        var scopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(claimsJson)) return (scopes, roles);
+        try
+        {
+            using var document = JsonDocument.Parse(claimsJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return (scopes, roles);
+            if (document.RootElement.TryGetProperty("scp", out var scp) && scp.ValueKind == JsonValueKind.String)
+            {
+                foreach (var scope in (scp.GetString() ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries)) scopes.Add(scope);
+            }
+            if (document.RootElement.TryGetProperty("roles", out var rolesElement) && rolesElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var role in rolesElement.EnumerateArray())
+                {
+                    if (role.ValueKind == JsonValueKind.String && role.GetString() is { Length: > 0 } value) roles.Add(value);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Fail closed at the caller: missing effective scopes/roles cause a permission denial.
+        }
+        return (scopes, roles);
+    }
+}

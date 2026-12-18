@@ -1,0 +1,382 @@
+export type AuthMode = 'mockDelegated' | 'onBehalfOf' | 'delegated' | 'application' | 'workIqDelegated';
+export type AgentStatus = 'active' | 'disabled' | 'revoked';
+export type ConnectionStatus = 'active' | 'disabled';
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'consumed' | 'completed' | 'cancelled' | 'failed' | 'indeterminate';
+export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
+export type DataSensitivity = 'public' | 'internal' | 'confidential' | 'restricted';
+
+export interface SessionInfo {
+  adminId: string;
+  authType: string;
+  role: string;
+  tenantId?: string | null;
+  environmentName: string;
+  isDevelopment: boolean;
+  deploymentMode: string;
+  version: string;
+}
+
+export interface AuditEventView {
+  id: number;
+  timestamp: string;
+  correlationId: string;
+  requestId?: string | null;
+  eventType: string;
+  actorType: string;
+  actorId: string;
+  agentId?: string | null;
+  tenantId?: string | null;
+  userObjectId?: string | null;
+  toolName?: string | null;
+  operation?: string | null;
+  authenticationMode?: string | null;
+  policyId?: string | null;
+  policyVersion?: number | null;
+  policyDecision?: string | null;
+  reasonCode?: string | null;
+  approvalId?: string | null;
+  outcome?: string | null;
+  errorCategory?: string | null;
+  latencyMs?: number | null;
+  metadata: Record<string, string>;
+  previousHash: string;
+  eventHash: string;
+}
+
+export interface ProviderStatus {
+  connectionId: string;
+  name: string;
+  provider: string;
+  authenticationMode: AuthMode;
+  status: string;
+  liveVerified: boolean;
+  summary: string;
+}
+
+export interface Overview {
+  generatedAt: string;
+  dataMode: string;
+  health: {
+    status: string;
+    database: string;
+    policyEngine: { name: string; healthy: boolean; summary: string };
+    liveMicrosoftValidation: string;
+    syntheticConnectionsActive: number;
+    liveConnectionsActive: number;
+  };
+  metrics: {
+    agentsTotal: number;
+    agentsActive: number;
+    connectionsTotal: number;
+    connectionsActive: number;
+    requests24h: number;
+    completed24h: number;
+    denied24h: number;
+    policyDenials24h: number;
+    approvalRequired24h: number;
+    failed24h: number;
+    errorRate24h: number;
+    pendingApprovals: number;
+    expiredPendingApprovals: number;
+  };
+  providers: ProviderStatus[];
+  recentEvents: AuditEventView[];
+  recentDenials: AuditEventView[];
+  cost: {
+    gatewayRequestsObserved24h: number;
+    microsoftBilledUsage: string;
+    estimatedCurrencyCost: number | null;
+    note: string;
+  };
+  deploymentMode: string;
+}
+
+export interface AgentView {
+  id: string;
+  name: string;
+  description: string;
+  owner: string;
+  clientType: string;
+  connectionId: string;
+  connectionName?: string | null;
+  policyId: string;
+  policyName?: string | null;
+  authenticationMode?: AuthMode | null;
+  allowedTools: string[];
+  allowedTenants: string[];
+  entraClientId?: string | null;
+  status: AgentStatus;
+  enhancedAudit: boolean;
+  keyPrefix: string;
+  toolCount: number;
+  delegatedPermissions: string[];
+  applicationPermissions: string[];
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt?: string | null;
+  keyRotatedAt?: string | null;
+  liveVerified: boolean;
+}
+
+export interface AgentSecretResponse {
+  agent: AgentView;
+  apiKey: string;
+  warning: string;
+}
+
+export interface ConnectionView {
+  id: string;
+  name: string;
+  description: string;
+  provider: string;
+  tenantId: string;
+  tenantName: string;
+  clientId: string;
+  authenticationMode: AuthMode;
+  credentialReference: string;
+  effectiveCredentialReference?: string | null;
+  credentialConfigured: boolean;
+  credentialKind?: string | null;
+  graphBaseUrl: string;
+  status: ConnectionStatus;
+  isSynthetic: boolean;
+  liveVerified: boolean;
+  simulatedDelegatedPermissions: string[];
+  activeAgentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConnectionTestResponse {
+  connectionId: string;
+  status: string;
+  liveVerified: boolean;
+  summary: string;
+  errorCode?: string | null;
+}
+
+export interface ToolView {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  outputSchema: Record<string, unknown> | null;
+  requiredDelegatedPermissions: string[];
+  requiredApplicationPermissions: string[];
+  supportedAuthenticationModes: AuthMode[];
+  operation: 'read' | 'write';
+  risk: RiskLevel;
+  requiresApproval: boolean;
+  rateLimitCategory: string;
+  dataSensitivity: DataSensitivity;
+  provider: string;
+  version: string;
+  timeoutSeconds: number;
+  resourceArgument?: string | null;
+  exampleArguments?: Record<string, unknown> | null;
+  liveValidated: boolean;
+}
+
+export interface ToolsResponse {
+  catalogVersion: string;
+  liveValidation: string;
+  tools: ToolView[];
+}
+
+export interface PolicyDocument {
+  schemaVersion: number;
+  description: string;
+  allowedTools: string[];
+  deniedTools: string[];
+  allowedTenants: string[];
+  allowedAuthModes: AuthMode[];
+  rules: Array<Record<string, unknown>>;
+  rateLimits: Record<string, number>;
+  approvalTtlMinutes: number;
+}
+
+export interface PolicyView {
+  id: string;
+  name: string;
+  description: string;
+  version: number;
+  isActive: boolean;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  assignedAgentCount: number;
+  document: PolicyDocument;
+  warnings: string[];
+}
+
+export interface PolicyHistoryView {
+  id: number;
+  policyId: string;
+  version: number;
+  createdAt: string;
+  createdBy: string;
+  changeNote: string;
+  document: PolicyDocument;
+}
+
+export interface PolicyMutationResponse {
+  policy: PolicyView;
+  warnings: string[];
+}
+
+export interface PolicySimulationResult {
+  allowed: boolean;
+  outcome: string;
+  reasonCode: string;
+  reason: string;
+  matchedRuleId?: string | null;
+  requiresApproval: boolean;
+  engine: string;
+  policyId?: string | null;
+  policyVersion?: number | null;
+  agentId?: string | null;
+  toolName?: string | null;
+  authenticationMode?: string | null;
+  tenantId?: string | null;
+  userObjectId?: string | null;
+  resourceValue?: string | null;
+  errors: string[];
+}
+
+export interface ApprovalView {
+  id: string;
+  status: ApprovalStatus;
+  agentId: string;
+  agentName?: string | null;
+  toolName: string;
+  toolVersion: string;
+  tenantId: string;
+  userObjectId: string;
+  userPrincipalName?: string | null;
+  clientAppId: string;
+  authenticationMode: AuthMode;
+  policyId: string;
+  policyVersion: number;
+  connectionId: string;
+  argumentsHash: string;
+  createdAt: string;
+  expiresAt: string;
+  isExpired: boolean;
+  decidedAt?: string | null;
+  decidedBy?: string | null;
+  decisionComment?: string | null;
+  consumedAt?: string | null;
+  completedAt?: string | null;
+  failureCode?: string | null;
+}
+
+export interface ApprovalDetailView {
+  approval: ApprovalView;
+  arguments?: Record<string, unknown> | null;
+  argumentsError?: string | null;
+}
+
+export interface ApprovalDecisionResponse {
+  success: boolean;
+  reasonCode: string;
+  message: string;
+  approval?: ApprovalView | null;
+}
+
+export interface AuditPageResponse {
+  items: AuditEventView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AuditVerification {
+  valid: boolean;
+  eventsVerified: number;
+  firstBrokenEventId?: number | null;
+  summary: string;
+}
+
+export interface FindingView {
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
+  code: string;
+  title: string;
+  description: string;
+  remediation: string;
+}
+
+export interface PermissionExposureView {
+  agentId: string;
+  name: string;
+  authenticationMode: AuthMode;
+  connectionId: string;
+  risk: 'low' | 'medium' | 'high';
+  tools: string[];
+  delegatedPermissions: string[];
+  applicationPermissions: string[];
+}
+
+export interface CredentialHealthView {
+  connectionId: string;
+  name: string;
+  provider: string;
+  credentialConfigured: boolean;
+  liveVerified: boolean;
+  summary: string;
+}
+
+export interface SecurityOverview {
+  generatedAt: string;
+  auditChainValid: boolean;
+  auditedEventsVerified: number;
+  auditChainSummary: string;
+  findingCounts: Record<string, number>;
+  findings: FindingView[];
+  permissionExposure: PermissionExposureView[];
+  credentialHealth: CredentialHealthView[];
+}
+
+export interface Diagnostics {
+  generatedAt: string;
+  version: string;
+  environmentName: string;
+  deploymentMode: string;
+  dataMode: string;
+  database: { healthy: boolean; provider: string; schemaMode: string };
+  policyEngine: { configured: string; active: string; healthy: boolean; summary: string };
+  mcp: { endpoint: string; transport: string; mode: string; sdk: string; legacySseEnabled: boolean };
+  authentication: {
+    agentKeys: { enabled: boolean; mode: string };
+    bootstrapAdmin: { enabled: boolean; source: string };
+    entraTokenValidation: { configured: boolean; audienceConfigured: boolean; allowedClients: number; liveValidationPerformed: boolean };
+    delegatedInteractiveSessions: { implemented: boolean };
+  };
+  connections: Array<{ id: string; name: string; provider: string; authenticationMode: string; status: string; liveVerified: boolean }>;
+  graphCredentialsConfigured: number;
+  telemetry: { otlpConfigured: boolean; serviceName: string };
+  validationMatrix: Array<{ capability: string; status: string; evidence: string }>;
+}
+
+export interface SettingsView {
+  environmentName: string;
+  deploymentMode: string;
+  dataMode: string;
+  mcpEndpoint: string;
+  adminConsole: string;
+  policy: { engine: string; opaBaseUrl: string; decisionPath: string; timeoutMs: number };
+  tokenValidation: { audienceConfigured: boolean; apiScope: string; allowedClientCount: number; authorityHost: string };
+  bootstrapAdministrator: { enabled: boolean; source: string };
+  graphConnections: { total: number; credentialsConfigured: number };
+  telemetry: { otlpConfigured: boolean; serviceName: string };
+  costMetering: { mode: string; note: string };
+  notes: string[];
+}
+
+export interface ApiErrorPayload {
+  error?: string;
+  code?: string;
+  message?: string;
+  errors?: string[];
+  warnings?: string[];
+}

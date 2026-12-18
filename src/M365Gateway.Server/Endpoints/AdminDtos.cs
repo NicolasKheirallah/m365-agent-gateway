@@ -1,0 +1,266 @@
+using System.Text.Json;
+using M365Gateway.Core.Auth;
+using M365Gateway.Infrastructure.Data;
+
+namespace M365Gateway.Server.Endpoints;
+
+public sealed class CreateAgentRequest
+{
+    public string? Name { get; set; }
+    public string? Description { get; set; }
+    public string? Owner { get; set; }
+    public string? ClientType { get; set; }
+    public string? ConnectionId { get; set; }
+    public string? PolicyId { get; set; }
+    public List<string>? AllowedTools { get; set; }
+    public List<string>? AllowedTenants { get; set; }
+    public string? EntraClientId { get; set; }
+    public bool EnhancedAudit { get; set; }
+}
+
+public sealed class UpdateAgentRequest
+{
+    public string? Name { get; set; }
+    public string? Description { get; set; }
+    public string? Owner { get; set; }
+    public string? ClientType { get; set; }
+    public string? PolicyId { get; set; }
+    public List<string>? AllowedTools { get; set; }
+    public List<string>? AllowedTenants { get; set; }
+    public string? EntraClientId { get; set; }
+    public bool EnhancedAudit { get; set; }
+}
+
+public sealed record AgentView(
+    string Id,
+    string Name,
+    string Description,
+    string Owner,
+    string ClientType,
+    string ConnectionId,
+    string? ConnectionName,
+    string PolicyId,
+    string? PolicyName,
+    AuthenticationMode? AuthenticationMode,
+    IReadOnlyList<string> AllowedTools,
+    IReadOnlyList<string> AllowedTenants,
+    string? EntraClientId,
+    AgentStatus Status,
+    bool EnhancedAudit,
+    string KeyPrefix,
+    int ToolCount,
+    IReadOnlyList<string> DelegatedPermissions,
+    IReadOnlyList<string> ApplicationPermissions,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? LastUsedAt,
+    DateTimeOffset? KeyRotatedAt,
+    bool LiveVerified);
+
+public sealed record AgentSecretResponse(AgentView Agent, string ApiKey, string Warning);
+
+public sealed class CreateConnectionRequest
+{
+    public string? Name { get; set; }
+    public string? Description { get; set; }
+    public string? Provider { get; set; }
+    public string? TenantId { get; set; }
+    public string? TenantName { get; set; }
+    public string? ClientId { get; set; }
+    public AuthenticationMode AuthenticationMode { get; set; }
+    public string? CredentialReference { get; set; }
+}
+
+public sealed class UpdateConnectionRequest
+{
+    public string? Name { get; set; }
+    public string? Description { get; set; }
+    public string? TenantName { get; set; }
+}
+
+public sealed record ConnectionView(
+    string Id,
+    string Name,
+    string Description,
+    string Provider,
+    string TenantId,
+    string TenantName,
+    string ClientId,
+    AuthenticationMode AuthenticationMode,
+    string CredentialReference,
+    string? EffectiveCredentialReference,
+    bool CredentialConfigured,
+    string? CredentialKind,
+    string GraphBaseUrl,
+    ConnectionStatus Status,
+    bool IsSynthetic,
+    bool LiveVerified,
+    IReadOnlyList<string> SimulatedDelegatedPermissions,
+    int ActiveAgentCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record ConnectionTestResponse(
+    string ConnectionId,
+    string Status,
+    bool LiveVerified,
+    string Summary,
+    string? ErrorCode);
+
+public sealed class ValidateToolRequest
+{
+    public JsonElement? Arguments { get; set; }
+}
+
+public sealed class CreatePolicyRequest
+{
+    public string? Name { get; set; }
+    public string? Description { get; set; }
+    public JsonElement? Document { get; set; }
+    public string? ChangeNote { get; set; }
+}
+
+public sealed class UpdatePolicyRequest
+{
+    public int ExpectedVersion { get; set; }
+    public string? Description { get; set; }
+    public JsonElement? Document { get; set; }
+    public string? ChangeNote { get; set; }
+}
+
+public sealed class SimulatePolicyRequest
+{
+    public string? AgentId { get; set; }
+    public string? Tool { get; set; }
+    public JsonElement? Arguments { get; set; }
+    public string? UserObjectId { get; set; }
+    public string? TenantId { get; set; }
+    public DateTimeOffset? NowUtc { get; set; }
+}
+
+public sealed record PolicyView(
+    string Id,
+    string Name,
+    string Description,
+    int Version,
+    bool IsActive,
+    DateTimeOffset CreatedAt,
+    string CreatedBy,
+    DateTimeOffset UpdatedAt,
+    string UpdatedBy,
+    int AssignedAgentCount,
+    JsonElement Document,
+    IReadOnlyList<string> Warnings);
+
+public sealed record PolicyHistoryView(
+    long Id,
+    string PolicyId,
+    int Version,
+    DateTimeOffset CreatedAt,
+    string CreatedBy,
+    string ChangeNote,
+    JsonElement Document);
+
+public sealed record PolicyMutationResponse(PolicyView Policy, IReadOnlyList<string> Warnings);
+
+public sealed class ApprovalDecisionRequest
+{
+    public string? Comment { get; set; }
+}
+
+public sealed record ApprovalView(
+    string Id,
+    ApprovalStatus Status,
+    string AgentId,
+    string? AgentName,
+    string ToolName,
+    string ToolVersion,
+    string TenantId,
+    string UserObjectId,
+    string? UserPrincipalName,
+    string ClientAppId,
+    AuthenticationMode AuthenticationMode,
+    string PolicyId,
+    int PolicyVersion,
+    string ConnectionId,
+    string ArgumentsHash,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    bool IsExpired,
+    DateTimeOffset? DecidedAt,
+    string? DecidedBy,
+    string? DecisionComment,
+    DateTimeOffset? ConsumedAt,
+    DateTimeOffset? CompletedAt,
+    string? FailureCode);
+
+public sealed record ApprovalDetailView(ApprovalView Approval, JsonElement? Arguments, string? ArgumentsError);
+
+public sealed record ApprovalDecisionResponse(bool Success, string ReasonCode, string Message, ApprovalView? Approval);
+
+public sealed record AuditEventView(
+    long Id,
+    DateTimeOffset Timestamp,
+    string CorrelationId,
+    string? RequestId,
+    string EventType,
+    string ActorType,
+    string ActorId,
+    string? AgentId,
+    string? TenantId,
+    string? UserObjectId,
+    string? ToolName,
+    string? Operation,
+    string? AuthenticationMode,
+    string? PolicyId,
+    int? PolicyVersion,
+    string? PolicyDecision,
+    string? ReasonCode,
+    string? ApprovalId,
+    string? Outcome,
+    string? ErrorCategory,
+    long? LatencyMs,
+    JsonElement Metadata,
+    string PreviousHash,
+    string EventHash);
+
+public sealed record AuditPageResponse(
+    IReadOnlyList<AuditEventView> Items,
+    int Total,
+    int Limit,
+    int Offset);
+
+public sealed record FindingView(
+    string Severity,
+    string Code,
+    string Title,
+    string Description,
+    string Remediation);
+
+public sealed record PermissionExposureView(
+    string AgentId,
+    string Name,
+    AuthenticationMode AuthenticationMode,
+    string ConnectionId,
+    string Risk,
+    IReadOnlyList<string> Tools,
+    IReadOnlyList<string> DelegatedPermissions,
+    IReadOnlyList<string> ApplicationPermissions);
+
+public sealed record CredentialHealthView(
+    string ConnectionId,
+    string Name,
+    string Provider,
+    bool CredentialConfigured,
+    bool LiveVerified,
+    string Summary);
+
+public sealed record SecurityOverviewView(
+    DateTimeOffset GeneratedAt,
+    bool AuditChainValid,
+    long AuditedEventsVerified,
+    string AuditChainSummary,
+    IReadOnlyDictionary<string, int> FindingCounts,
+    IReadOnlyList<FindingView> Findings,
+    IReadOnlyList<PermissionExposureView> PermissionExposure,
+    IReadOnlyList<CredentialHealthView> CredentialHealth);

@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "description": "Deny-by-default read-only access for the synthetic demo tenant.",
+  "allowedTools": [
+    "m365_user_profile",
+    "m365_search_files",
+    "m365_get_file_metadata",
+    "m365_list_sites",
+    "m365_get_site",
+    "m365_list_drives",
+    "m365_list_calendar_events",
+    "m365_list_mail_metadata",
+    "m365_get_message_metadata"
+  ],
+  "deniedTools": [],
+  "allowedTenants": [
+    "11111111-1111-1111-1111-111111111111"
+  ],
+  "allowedAuthModes": [
+    "mockDelegated"
+  ],
+  "rules": [
+    {
+      "id": "allow-reads",
+      "effect": "allow",
+      "tools": [
+        "*"
+      ],
+      "operations": [
+        "read"
+      ],
+      "authModes": [],
+      "riskLevels": [
+        "low",
+        "medium"
+      ],
+      "dataSensitivities": [
+        "public",
+        "internal",
+        "confidential"
+      ],
+      "tenants": [],
+      "users": [],
+      "resourcePrefixes": [],
+      "timeWindowsUtc": []
+    }
+  ],
+  "rateLimits": {
+    "read": 60,
+    "search": 30,
+    "write": 5
+  },
+  "approvalTtlMinutes": 15
+}

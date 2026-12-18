@@ -1,0 +1,86 @@
+# Operations runbook
+
+This runbook reflects the implemented single-node gateway. Items marked **unverified** have not
+been exercised in this environment.
+
+## First response checks
+
+1. `GET /health/live` returns process liveness. `GET /health/ready` must be `200` before routing
+   traffic; it checks SQLite connectivity and the active policy engine.
+2. Open `/admin/` and inspect Overview → Security → Diagnostics. Data mode, synthetic/live
+   provenance, policy-engine health, and validations are shown there.
+3. Verify the audit chain (`GET /api/admin/audit/verify` or Security page **Verify audit chain**).
+   A failed chain means tampering or corruption: stop tool execution, preserve the database, and
+   investigate before relying on audit records.
+
+## Common failure signatures
+
+| Symptom | Likely cause | Safe action |
+|---|---|---|
+| `/health/ready` 503 `policyEngine: unavailable` | OPA engine configured but unreachable/unhealthy, or invalid response | Restore OPA; never bypass policy. Check `/api/admin/diagnostics` and OPA logs. |
+| `/health/ready` 503 `database: unavailable` | Missing/unwritable data directory, volume full, SQLite busy | Check volume and file ownership (runtime UID 1654); restart after fixing storage. |
+| `401`/`403` on `/api/admin` with an agent key | Agent keys are scoped to `/mcp`; admin API requires the administrator principal | Use an Entra administrator token (or temporary bootstrap key only for onboarding); agent keys only for `/mcp`. |
+| Tool returns `denied` reason `tool_not_assigned_to_agent` / `auth_mode_not_allowed_by_policy` | Structural assignment/policy outer bound | Fix agent assignment or policy; do not widen casually. |
+| Tool returns `approval_required` repeatedly | No human approval yet, or arguments/binding changed | Compare exact arguments, agent/policy version, and identity; approve deliberately or start a new action. |
+| Approved request returns `denied` / approval unavailable | Approval expired, was rejected, consumed, superseded, or policy version changed | Submit a new request after review; never retry a completed write automatically. |
+| Write returns `indeterminate` | Provider timeout/cancel/transient error or invalid provider response after execution | **Do not auto-retry.** Verify the mailbox/Teams target manually; record disposition. A fresh approval is required for another attempt. |
+| Admin console shows 404 `admin_console_not_built` | UI was not built into `src/M365Gateway.Server/wwwroot/admin` | Run `pnpm --dir apps/admin-console build`; in Docker the build stage does this. |
+| Security findings: `connection_credential_missing` | Active Graph connection has no configured credential | Configure `Gateway:ConnectionCredentials:<id>` with explicit `Kind` and server-managed value, then restart/reload config per host. |
+| Approvals show expired pending count that persists | Approval expiry worker not running / error | Check logs for "Approval expiry sweep failed". Expired requests remain non-approvable regardless; restart or inspect the hosted worker. |
+| Tool returns `insufficient_permissions` / `consent_required` | Entra consent/app-role assignment incomplete | Review tenant consent for the scopes listed in the tool contract; gateway never falls back to another mode. |
+| MCP request `406` | Client does not accept both `application/json` and `text/event-stream` | Use an MCP Streamable HTTP client; legacy SSE is disabled. |
+
+## Data, backup, and recovery
+
+- Persistent state is the SQLite database (`<DataDirectory>/gateway.db`, default
+  `data/gateway.db`), the Data Protection key ring (`<DataDirectory>/keys`), and—on local
+  demo—generated convenience key files. Back up the database and key ring together; without the
+  key ring, encrypted approval arguments cannot be decrypted and must be rejected/re-requested.
+- The schema is created with `EnsureCreated` (no migration history). Treat upgrades as an alpha
+  schema operation: back up, inspect release notes, and do not assume in-place migrations.
+- Use SQLite's online backup or stop the single gateway before copying files to avoid a torn
+  snapshot. Never copy `data/` into git; it is ignored and may contain dev-only raw keys.
+- Restoring an old database restores old audit records; compare against any external copies you
+  retain to detect rollback.
+
+## Secrets and credential handling
+
+- Agent keys are returned once by create/rotate. Store them in your MCP client secret store; only
+  a SHA-256 hash and display prefix remain in the database.
+- The bootstrap admin key is for local/evaluation use. Production requires
+  `Gateway:Admin:AllowBootstrapKey=true` explicitly; prefer Entra administrator tokens with
+  `Gateway.Administrator`. Do not place keys in URLs, logs, or screenshots.
+- Graph credentials belong in `Gateway:ConnectionCredentials:<connectionId>`: choose an explicit
+  `Kind` and configure the matching secret/certificate/assertion or managed identity. The admin API
+  only reports configured/not configured and never returns the credential. Rotate by updating
+  configuration out of band and restarting/reloading; there is no UI credential-entry flow.
+- Data Protection keys are persisted to `<DataDirectory>/keys`. Restrict directory permissions;
+  losing or exposing this key ring affects encrypted approval arguments.
+
+## Change management
+
+- Policies are versioned. Save a new version with a change note; old versions stay in history and
+  are not reactivated. Policy version changes invalidate prior approval bindings.
+- Agent tool/policy/Entra-binding changes take effect on the next call. Key rotation invalidates the
+  prior key immediately. Revocation is terminal and cannot be undone.
+- Connections are immutable for tenant, client ID, and auth mode; create a replacement connection
+  to change those. Disabling a connection makes its agents' requests fail closed.
+- The built-in policy and Rego implementation share a parity case table; any policy-language change
+  must update both and run `node scripts/verify-policies.mjs`.
+
+## Observability
+
+- OpenTelemetry traces/metrics use service name `m365-agent-gateway`; OTLP export is enabled only
+  when `Gateway:Telemetry:OtlpEndpoint` is configured. Counters include tool invocations, policy
+  evaluations, approval transitions, authentication failures, and tool duration.
+- Logs are JSON console logs. Safe codes are logged; tokens, assertions, raw credentials, and
+  arguments are not logged. Audit is in the database, not the log stream.
+- No built-in cost metering: gateway request counts are local observations, not Microsoft billing.
+
+## Incident response (high level)
+
+1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.
+2. Halt traffic or disable the affected connection/agent through admin API; revoke compromised keys.
+3. Rotate gateway client secrets/keys out of band; rotate agent keys; investigate OBO/app consent.
+4. For `indeterminate` writes, reconcile the target mailbox/channel manually and document.
+5. For audit-chain failure, do not "repair" history in place; preserve and investigate.
