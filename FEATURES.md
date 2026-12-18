@@ -17,7 +17,7 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 | `X-Correlation-Id` propagation | Offline-verified | Normalized to safe request ID; audit correlation |
 | Admin API `/api/admin/*` with administrator-only policy | Offline-verified | Session, overview, agents, connections, tools, policies, approvals, audit, security, diagnostics, settings; browser/API tests |
 | MCP OAuth protected-resource discovery, DPoP, dynamic client registration | Not implemented | Bearer credential model documented in [AUTHENTICATION.md](AUTHENTICATION.md) |
-| Admin console `/admin/` | Offline-verified | Fluent UI React v9; 10 views; light/dark; mobile; 17 Vitest + 12 Playwright |
+| Admin console `/admin/` | Offline-verified | Fluent UI React v9; 10 views; light/dark; mobile; 18 Vitest + 13 Playwright |
 
 ## Identity and access
 
@@ -29,7 +29,7 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 | Bootstrap administrator key | Offline-verified | `m365adm_`, local dev file or env; Production requires explicit `AllowBootstrapKey=true` and strong key; not Entra |
 | Entra administrator tokens (`Gateway.Administrator` role) | Offline-verified with fixtures; **live-unverified** | Validated audience/issuer/tenant/allowed client/scope/role; role required for admin API |
 | Entra administrator onboarding before first connection | Offline-verified with signed fixtures | Explicit `Gateway:Entra:AllowedTenants` GUID allowlist lets role-bearing admin tokens register first Graph connection without bootstrap enabled; non-admin tokens gain no agent access; malformed entries ignored |
-| Mode A: interactive delegated sessions | **Not implemented** | `m365dlg_` rejected; `Delegated` connection fails closed; no interactive token cache |
+| Mode A: interactive delegated OAuth sessions | Offline-verified with fixture OAuth/Graph; **live-unverified**; disabled by default | Auth-code + PKCE S256, `form_post` callback, one-time state (SHA-256), minimal scopes from policy-allowed assigned tools, tenant/user/scope binding, encrypted per-session MSAL cache, opaque `m365dlg_` shown once (hash stored), silent refresh + rate/permission checks, revoke/expiry/agent-disable 401s, no fallback. 5 Mode A tests; admin API + Security console list/revoke with confirm dialog and component test |
 | Work IQ delegated tools | **Not implemented** | Research only; 11-tool catalog has no Work IQ tool; see [research](docs/research/WORK_IQ_LIMITATIONS.md) |
 | Mock delegated mode | Synthetic-only | Mock provider only; fails closed if principal/credential does not match; every result labelled synthetic |
 | Tenant isolation | Offline-verified | Token tenant must be registered/active; agent/connection tenant match; policy tenant bound; cross-tenant identity fixtures rejected |
@@ -61,8 +61,9 @@ labels synthetic vs not.
 Authentication-mode support is per tool: `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, and `m365_list_drives` support `mockDelegated`, `onBehalfOf`, `delegated`, and
 `application`; the other tools are delegated modes only (`mockDelegated`, `onBehalfOf`, `delegated`).
-Executable modes in this slice are mock, OBO (fixture-verified offline), and Application
-(fixture-verified offline); `delegated` (Mode A) fails closed as not implemented.
+Executable modes in this slice are mock, OBO (fixture-verified offline), Application
+(fixture-verified offline), and opt-in `delegated` Mode A (fixture-verified offline; live consent
+and Graph refresh unverified). Live Microsoft calls are not claimed for any mode.
 
 ## Policy and approvals
 

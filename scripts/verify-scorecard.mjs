@@ -52,7 +52,7 @@ require(Boolean(liveMatch) && Number(liveMatch?.[1]) <= 3, 'Live integration rea
 require(Boolean(prodMatch) && Number(prodMatch?.[1]) <= 3, 'Production readiness must be scored low (<=3.0) and explicit');
 
 // Evidence table must cite observed checks, with counts matching actual artifacts.
-for (const token of ['59 passed', '17 passed', '13 passed', '3 passed', '16/16 Rego PASS', '0 violations on 6 surfaces', '27 shared parity cases', '22 Security tests', '10 MCP tests', '267 checks passed']) {
+for (const token of ['64 passed', '18 passed', '13 passed', '3 passed', '16/16 Rego PASS', '0 violations on 6 surfaces', '27 shared parity cases', '27 Security tests', '5 Mode A tests', '10 MCP tests', '271 checks passed']) {
   require(text.includes(token), `Evidence table missing observed check: ${token}`);
 }
 const researchCount = filesIn('docs/research').filter((name) => name.endsWith('.md') && name !== 'README.md').length;
@@ -77,6 +77,7 @@ const fixes = [
   'Compose/Helm could misconfigure',
   'OPA/Helm bootstrap downloads',
   'Published MCP output schema wrapped tool data',
+  'Mode A was a fail-closed placeholder',
   'Fluent `FluentProvider`',
   'Tool explorer argument reset',
   'Policy history reversed',

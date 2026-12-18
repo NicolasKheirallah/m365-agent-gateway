@@ -65,9 +65,37 @@ public static class AdminEndpoints
         admin.MapGet("/audit/verify", VerifyAudit);
 
         admin.MapGet("/security", GetSecurityOverview);
+        admin.MapGet("/delegated-sessions", ListDelegatedSessions);
+        admin.MapPost("/delegated-sessions/{id}/revoke", RevokeDelegatedSession);
         admin.MapGet("/diagnostics", GetDiagnostics);
         admin.MapGet("/settings", GetSettings);
         return app;
+    }
+
+    private static async Task<IResult> ListDelegatedSessions(DelegatedOAuthService oauth, CancellationToken ct) =>
+        Results.Ok(await oauth.ListAsync(ct));
+
+    private static async Task<IResult> RevokeDelegatedSession(
+        string id,
+        DelegatedSessionRevokeRequest? request,
+        HttpContext http,
+        DelegatedOAuthService oauth,
+        CancellationToken ct)
+    {
+        var result = await oauth.RevokeAsync(id, AdminId(http), request?.Reason, ct);
+        if (!result.Success || result.Session is null)
+        {
+            var status = result.ErrorCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "session_not_active" => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status503ServiceUnavailable,
+            };
+            return Error(result.ErrorCode ?? "revocation_failed", result.SafeMessage ?? "The delegated session could not be revoked.", status);
+        }
+        var sessions = await oauth.ListAsync(ct);
+        var view = sessions.FirstOrDefault(s => s.Id == result.Session.Id);
+        return Results.Ok(new { success = true, session = view });
     }
 
     private static string AdminId(HttpContext http) =>
@@ -887,6 +915,8 @@ public static class AdminEndpoints
         var now = timeProvider.GetUtcNow();
         var dbHealthy = await db.Database.CanConnectAsync(ct);
         var policyHealth = await policyEngine.CheckHealthAsync(ct);
+        var activeDelegatedSessions = await db.DelegatedSessions.AsNoTracking()
+            .CountAsync(s => s.RevokedAt == null && s.ExpiresAt > now, ct);
         var connections = await db.Connections.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
         var configuredClients = settings.Value.Entra.AllowedClientIds.Count(c => !string.IsNullOrWhiteSpace(c));
         var graphCredentialsConfigured = connections.Where(c => c.Provider == "graph")
@@ -914,7 +944,15 @@ public static class AdminEndpoints
                     allowedTenantsConfigured = settings.Value.Entra.AllowedTenants.Count(t => Guid.TryParse(t, out _)),
                     liveValidationPerformed = false,
                 },
-                delegatedInteractiveSessions = new { implemented = false },
+                delegatedInteractiveSessions = new
+                {
+                    implemented = true,
+                    enabled = settings.Value.DelegatedOAuth.Enabled,
+                    redirectUriConfigured = Uri.TryCreate(settings.Value.DelegatedOAuth.RedirectUri, UriKind.Absolute, out _),
+                    sessionTtlMinutes = settings.Value.DelegatedOAuth.SessionTtlMinutes,
+                    activeSessions = activeDelegatedSessions,
+                    liveValidationPerformed = false,
+                },
             },
             connections = connections.Select(c => new
             {
@@ -937,7 +975,7 @@ public static class AdminEndpoints
                 new { capability = "On-Behalf-Of exchange", status = "live-unverified", evidence = "MSAL OBO code is integrated and fails closed with no fallback. Live tenant exchange and consent were not run." },
                 new { capability = "Application permissions", status = "live-unverified", evidence = "Explicit app-only connections are supported by code; tenant app-role consent and live Graph calls were not run." },
                 new { capability = "Microsoft Graph live reads/writes", status = "live-unverified", evidence = "Graph SDK integration compiles; no live tenant call or write was executed." },
-                new { capability = "Interactive delegated Mode A execution", status = "not-implemented", evidence = "A validated interactive session cannot yet execute tools; no fallback to app-only exists." },
+                new { capability = "Interactive delegated Mode A OAuth", status = "fixture-verified-live-unverified", evidence = "Authorization-code + PKCE flow with form_post callback, one-time state, encrypted MSAL user cache, gateway-only delegated session credential, revocation/expiry, and no fallback are covered by offline tests. Live Entra consent and Graph refresh were not run." },
                 new { capability = "Work IQ delegated tools", status = "not-implemented", evidence = "Documented in research; no adapter is shipped in this slice." },
                 new { capability = "PostgreSQL / Redis / Kubernetes runtime", status = "not-implemented-or-static-only", evidence = "SQLite and single-node rate limiting are the only runtime-verified persistence/coordination paths. Deployment assets may be static examples." },
             },

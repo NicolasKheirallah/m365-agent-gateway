@@ -10,8 +10,9 @@ unchecked items are not claimed. No dates are promised.
       ([docs/research/](docs/research/README.md)).
 - [x] Architecture diagrams, trust boundaries, threat model, ADR set, feature inventory, quality
       scorecard, and research verification scripts.
-- [x] Explicit exclusions: `JsonSchema.Net` licensing, Work IQ not implemented, Mode A not
-      implemented, live verification distinct from offline fixtures.
+- [x] Explicit exclusions: `JsonSchema.Net` licensing, Work IQ not implemented, live verification
+      distinct from offline fixtures. (Mode A was excluded at Phase 0 and implemented later as an
+      opt-in, offline-tested feature.)
 
 ## Phase 1 — Offline-verifiable gateway slice (complete for alpha)
 
@@ -31,6 +32,10 @@ unchecked items are not claimed. No dates are promised.
       lint/template/schema renders offline (Docker/Compose/cluster/CI runtime not exercised).
 - [x] Startup EF Core migrations, SQLite WAL/busy timeout, AllowedTenants Entra-admin onboarding,
       cancellation-safe terminal approval bookkeeping, and client configuration matrix.
+- [x] Opt-in Mode A authorization-code + PKCE flow (`form_post` callback, one-time state, minimal
+      delegated scopes, Data-Protection-encrypted per-session MSAL cache, opaque hashed gateway
+      session tokens, silent refresh, admin list/revoke + Security console dialog); offline
+      OAuth/Graph fixtures only, disabled by default.
 
 ## Phase 2 — Live Microsoft 365 validation (next; requires operator tenant)
 
@@ -48,6 +53,9 @@ unchecked items are not claimed. No dates are promised.
       no agent access and remove/retain the onboarding allowlist deliberately.
 - [ ] Validate expiry and policy change against a running server with real clock; verify worker
       sweep and admin UI list state.
+- [ ] Validate Mode A against a non-production tenant: exact redirect registration, MFA/Conditional
+      Access/consent, partial/denied consent, refresh-token rotation/revocation, silent-consent failure,
+      and gateway session expiry/revoke; record sanitized evidence.
 - [ ] Record results (with sanitized transcript hashes) in a dated live-validation report; only then
       mark OBO/Graph/application paths live-verified.
 
@@ -57,9 +65,10 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
 
 ## Phase 3 — Identity and protocol hardening
 
-- [ ] Implement interactive delegated Mode A (authorization code + PKCE, protected session
-      issuance, encrypted/distributed session storage, revocation); or document that delegated
-      execution remains OBO-only.
+- [x] Implement interactive delegated Mode A OAuth (authorization code + PKCE, one-time protected
+      session issuance, encrypted single-node session cache, admin revoke/expiry; tested offline).
+- [ ] Extend Mode A to live-verified Entra behavior, distributed per-session refresh coordination,
+      and a user-initiated console/start flow; retain no-fallback and least-privilege checks.
 - [ ] Evaluate Work IQ under tenant preview terms; only add tools if least-privilege permission
       mapping and API stability are documented. Keep it out unless approved.
 - [ ] MCP OAuth protected-resource metadata and resource indicator binding; evaluate DPoP; ensure

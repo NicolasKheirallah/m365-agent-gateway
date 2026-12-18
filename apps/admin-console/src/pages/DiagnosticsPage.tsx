@@ -52,7 +52,7 @@ export function DiagnosticsPage() {
       />
       {diagnostics.error && diagnostics.data && <ErrorPanel title="Refresh failed — showing last loaded diagnostics" message={diagnostics.error} onRetry={diagnostics.reload} />}
       <NoticeBar intent="warning" title="No live Microsoft 365 validation is claimed">
-        This deployment has not verified interactive delegated execution, Work IQ, or live Graph calls against a real tenant unless a separate credentialed validation run is recorded. The matrix below distinguishes synthetic, fixture-tested, live-unverified, and not-implemented capabilities.
+        This deployment has not verified live interactive delegated consent, Work IQ, or live Graph calls against a real tenant unless a separate credentialed validation run is recorded. Mode A OAuth is fixture-tested offline only. The matrix below distinguishes synthetic, fixture-tested, live-unverified, and not-implemented capabilities.
       </NoticeBar>
       <div className="diagnostic-meta">
         <span>
@@ -145,10 +145,11 @@ export function DiagnosticsPage() {
             <div>
               <dt>Interactive delegated sessions</dt>
               <dd>
-                <Badge appearance="tint" color="danger">
-                  Not implemented
+                <Badge appearance="tint" color={data.authentication.delegatedInteractiveSessions.enabled ? 'success' : 'subtle'}>
+                  {data.authentication.delegatedInteractiveSessions.enabled ? 'Enabled' : 'Disabled'}
                 </Badge>{' '}
-                Mode A cannot execute tools in this preview and never falls back to app-only or synthetic identity.
+                {data.authentication.delegatedInteractiveSessions.implemented ? 'Implemented (authorization code + PKCE, form_post callback, encrypted per-session MSAL cache).' : 'Not implemented.'}{' '}
+                Active sessions: <strong>{data.authentication.delegatedInteractiveSessions.activeSessions}</strong> · session TTL <strong>{data.authentication.delegatedInteractiveSessions.sessionTtlMinutes} min</strong>. Live tenant sign-in and Graph refresh remain unverified; no fallback to app-only or synthetic identity exists.
               </dd>
             </div>
           </dl>

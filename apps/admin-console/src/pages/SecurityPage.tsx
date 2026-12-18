@@ -1,11 +1,23 @@
 import { useCallback, useState } from 'react';
-import { Badge, Button, MessageBar, MessageBarBody } from '@fluentui/react-components';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  MessageBar,
+  MessageBarBody,
+  Textarea,
+} from '@fluentui/react-components';
 import { ShieldCheckmark24Regular } from '@fluentui/react-icons';
 import { EmptyPanel, ErrorPanel, LoadingPanel, NoticeBar, PageIntro, PermissionChips, StatusBadge } from '../components/Feedback';
-import { apiGet, errorMessage } from '../lib/api';
+import { apiGet, apiPost, errorMessage } from '../lib/api';
 import { authModeLabel, formatDateTime, formatTime, riskTone, sentenceCase, severityTone } from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
-import type { AuditVerification, SecurityOverview } from '../lib/types';
+import type { AuditVerification, DelegatedSessionView, SecurityOverview } from '../lib/types';
 
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -15,6 +27,11 @@ export function SecurityPage() {
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | undefined>(undefined);
   const [verifiedAt, setVerifiedAt] = useState<string | undefined>(undefined);
+  const sessions = useAsync<DelegatedSessionView[]>((signal) => apiGet('/api/admin/delegated-sessions', signal), []);
+  const [revokeTarget, setRevokeTarget] = useState<DelegatedSessionView | null>(null);
+  const [revokeReason, setRevokeReason] = useState('');
+  const [revoking, setRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | undefined>(undefined);
 
   const verify = useCallback(async () => {
     setVerifying(true);
@@ -32,10 +49,35 @@ export function SecurityPage() {
 
   const refresh = useCallback(() => {
     security.reload();
+    sessions.reload();
     setVerification(null);
     setVerifyError(undefined);
-  }, [security]);
+  }, [security, sessions]);
   useRefreshEvent(refresh);
+
+  const openRevoke = useCallback((session: DelegatedSessionView) => {
+    setRevokeReason('');
+    setRevokeError(undefined);
+    setRevokeTarget(session);
+  }, []);
+
+  const confirmRevoke = useCallback(async () => {
+    if (!revokeTarget) return;
+    setRevoking(true);
+    setRevokeError(undefined);
+    try {
+      await apiPost(`/api/admin/delegated-sessions/${encodeURIComponent(revokeTarget.id)}/revoke`, {
+        reason: revokeReason.trim() || undefined,
+      });
+      setRevokeTarget(null);
+      sessions.reload();
+      security.reload();
+    } catch (error) {
+      setRevokeError(errorMessage(error));
+    } finally {
+      setRevoking(false);
+    }
+  }, [revokeReason, revokeTarget, security, sessions]);
 
   if (security.loading && !security.data) {
     return (
@@ -270,6 +312,140 @@ export function SecurityPage() {
           No live Microsoft 365 verification is recorded by this preview. Synthetic connections are labelled <code>mock</code>; a configured Graph credential is not proof of tenant consent or working access.
         </p>
       </section>
+
+      <section className="panel" aria-labelledby="delegated-sessions-heading">
+        <div className="panel-header">
+          <div>
+            <h3 id="delegated-sessions-heading" className="panel-title">
+              Delegated sessions (Mode A)
+            </h3>
+            <p className="panel-subtitle">
+              Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list.
+            </p>
+          </div>
+          {sessions.data && (
+            <Badge appearance="tint" color={sessions.data.some((session) => session.status === 'active') ? 'success' : 'subtle'}>
+              {sessions.data.filter((session) => session.status === 'active').length} active
+            </Badge>
+          )}
+        </div>
+        {sessions.loading && !sessions.data && <LoadingPanel label="Loading delegated sessions…" />}
+        {sessions.error && !sessions.data && <ErrorPanel message={sessions.error} onRetry={sessions.reload} />}
+        {sessions.data && sessions.error && (
+          <ErrorPanel title="Refresh failed — showing last loaded delegated sessions" message={sessions.error} onRetry={sessions.reload} />
+        )}
+        {sessions.data && sessions.data.length === 0 ? (
+          <EmptyPanel
+            title="No delegated sessions"
+            description="Interactive Mode A sign-in is opt-in. When enabled, a user who completes Entra consent receives a one-time gateway session credential; the session appears here until it expires or is revoked."
+          />
+        ) : sessions.data ? (
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="Delegated sessions table">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">User</th>
+                  <th scope="col">Agent and connection</th>
+                  <th scope="col">Delegated permissions</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Expires</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.data.map((session) => {
+                  const userLabel = session.userPrincipalName ?? session.userObjectId;
+                  return (
+                    <tr key={session.id}>
+                      <td>
+                        <span className="cell-primary">{session.displayName ?? 'Delegated user'}</span>
+                        <span className="cell-secondary">{userLabel}</span>
+                        <span className="cell-secondary">{session.userObjectId}</span>
+                      </td>
+                      <td>
+                        <span className="cell-primary">{session.agentName ?? session.agentId}</span>
+                        <span className="cell-secondary">{session.connectionName ?? session.connectionId}</span>
+                        <span className="cell-secondary">Client app {session.clientAppId}</span>
+                      </td>
+                      <td>
+                        <PermissionChips permissions={session.scopes} />
+                      </td>
+                      <td>{formatDateTime(session.createdAt)}</td>
+                      <td>{formatDateTime(session.expiresAt)}</td>
+                      <td>
+                        <Badge appearance="tint" color={session.status === 'active' ? 'success' : session.status === 'revoked' ? 'danger' : 'warning'}>
+                          {sentenceCase(session.status)}
+                        </Badge>
+                        {session.revokedAt && (
+                          <span className="cell-secondary">
+                            {formatDateTime(session.revokedAt)} · {session.revokedBy ?? 'administrator'}
+                          </span>
+                        )}
+                        {session.revokeReason && <span className="cell-secondary">{session.revokeReason}</span>}
+                      </td>
+                      <td>
+                        <Button
+                          appearance="secondary"
+                          size="small"
+                          disabled={session.status !== 'active' || revoking}
+                          aria-label={`Revoke delegated session for ${userLabel}`}
+                          onClick={() => openRevoke(session)}
+                        >
+                          Revoke
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        <p className="panel-footnote">
+          Revoking a session blocks subsequent MCP requests using that session; the user must complete Entra sign-in again. Session activity and revocation are recorded in the audit chain. Microsoft-side refresh tokens cannot be revoked from this console.
+        </p>
+      </section>
+      <Dialog open={revokeTarget !== null} onOpenChange={(_, data) => !data.open && !revoking && setRevokeTarget(null)}>
+        <DialogSurface className="form-dialog" aria-label="Confirm delegated session revocation">
+          <DialogBody>
+            <DialogTitle>Revoke this delegated session?</DialogTitle>
+            <DialogContent>
+              <p className="dialog-lede">
+                The MCP credential issued to <strong>{revokeTarget?.userPrincipalName ?? revokeTarget?.userObjectId}</strong> for agent{' '}
+                <strong>{revokeTarget?.agentName ?? revokeTarget?.agentId}</strong> stops working immediately. This cannot be undone; the user must complete a new delegated sign-in.
+              </p>
+              {revokeError && (
+                <MessageBar intent="error" layout="multiline">
+                  <MessageBarBody role="alert">{revokeError}</MessageBarBody>
+                </MessageBar>
+              )}
+              <div className="form-row">
+                <label className="field-label" htmlFor="delegated-revoke-reason">
+                  Reason for revocation (optional)
+                </label>
+                <Textarea
+                  id="delegated-revoke-reason"
+                  value={revokeReason}
+                  onChange={(_, data) => setRevokeReason(data.value)}
+                  rows={2}
+                  resize="vertical"
+                  maxLength={300}
+                  placeholder="For example: user offboarding or lost client device"
+                />
+              </div>
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" onClick={() => setRevokeTarget(null)} disabled={revoking}>
+                Cancel
+              </Button>
+              <Button appearance="secondary" className="danger-button" onClick={() => void confirmRevoke()} disabled={revoking}>
+                {revoking ? 'Revoking session…' : 'Revoke session'}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
       {!chainValid && (
         <MessageBar intent="error" layout="multiline">
           <MessageBarBody>

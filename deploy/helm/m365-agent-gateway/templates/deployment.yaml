@@ -54,6 +54,18 @@ spec:
             - name: Gateway__Policy__OpaBaseUrl
               value: "http://{{ include "m365-agent-gateway.opaName" . }}:8181"
             {{- end }}
+            {{- with .Values.delegatedOAuth }}
+            - name: Gateway__DelegatedOAuth__Enabled
+              value: {{ .enabled | quote }}
+            {{- if .redirectUri }}
+            - name: Gateway__DelegatedOAuth__RedirectUri
+              value: {{ .redirectUri | quote }}
+            {{- end }}
+            - name: Gateway__DelegatedOAuth__SessionTtlMinutes
+              value: {{ .sessionTtlMinutes | quote }}
+            - name: Gateway__DelegatedOAuth__AuthorizationRequestTtlMinutes
+              value: {{ .authorizationRequestTtlMinutes | quote }}
+            {{- end }}
             - name: Gateway__DataDirectory
               value: /data
             {{- with .Values.extraEnv }}

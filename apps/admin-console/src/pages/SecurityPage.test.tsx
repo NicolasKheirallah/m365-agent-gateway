@@ -1,0 +1,104 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { FluentProvider, webLightTheme } from '@fluentui/react-components';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SecurityPage } from './SecurityPage';
+
+function jsonResponse(body: unknown): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+}
+
+describe('SecurityPage delegated sessions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lists delegated session metadata without credentials and revokes after confirmation', async () => {
+    const user = userEvent.setup();
+    let revoked = false;
+    const revokeBodies: Array<{ reason?: string }> = [];
+    const session = {
+      id: 'dls_fixture',
+      agentId: 'agt_fixture',
+      agentName: 'Delegated fixture agent',
+      connectionId: 'conn_fixture',
+      connectionName: 'Mode A fixture connection',
+      tenantId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      userObjectId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      userPrincipalName: 'delegated.user@contoso.example',
+      displayName: 'Delegated Fixture User',
+      clientAppId: 'bbbbbbbb-bbbb-4bbb-b8bb-bbbbbbbbbbbb',
+      scopes: ['User.Read', 'Mail.Send'],
+      createdAt: '2026-12-18T21:00:00Z',
+      expiresAt: '2026-12-19T05:00:00Z',
+      revokedAt: null,
+      revokedBy: null,
+      revokeReason: null,
+      status: 'active',
+      protectedTokenCache: 'must-never-render',
+      tokenHash: 'must-never-render-hash',
+    };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/admin/security')) {
+        return jsonResponse({
+          generatedAt: '2026-12-18T21:00:00Z',
+          auditChainValid: true,
+          auditedEventsVerified: 4,
+          auditChainSummary: 'Verified 4 audit events in a single unbroken hash chain.',
+          findingCounts: {},
+          findings: [],
+          permissionExposure: [],
+          credentialHealth: [],
+        });
+      }
+      if (url.endsWith('/api/admin/delegated-sessions') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse([
+          revoked
+            ? { ...session, status: 'revoked', revokedAt: '2026-12-18T21:02:00Z', revokedBy: 'bootstrap-admin', revokeReason: 'Lost laptop' }
+            : session,
+        ]);
+      }
+      if (url.endsWith('/api/admin/delegated-sessions/dls_fixture/revoke') && init?.method === 'POST') {
+        revoked = true;
+        revokeBodies.push(JSON.parse(String(init.body)) as { reason?: string });
+        return jsonResponse({ success: true, session: { ...session, status: 'revoked' } });
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+    }));
+
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <SecurityPage />
+      </FluentProvider>,
+    );
+
+    expect(await screen.findByText('delegated.user@contoso.example')).toBeInTheDocument();
+    expect(screen.getByText('Delegated fixture agent')).toBeInTheDocument();
+    expect(screen.getByText('Mode A fixture connection')).toBeInTheDocument();
+    expect(screen.getByText('User.Read', { selector: 'code, span, li, *' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('m365dlg_');
+    expect(document.body.textContent).not.toContain('must-never-render');
+    expect(document.body.textContent).not.toContain('must-never-render-hash');
+
+    const revokeButton = screen.getByRole('button', { name: 'Revoke delegated session for delegated.user@contoso.example' });
+    expect(revokeButton).toBeEnabled();
+    await user.click(revokeButton);
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm delegated session revocation' });
+    expect(dialog).toHaveTextContent('Revoke this delegated session?');
+    await user.type(screen.getByLabelText('Reason for revocation (optional)'), 'Lost laptop');
+    await user.click(screen.getByRole('button', { name: 'Revoke session' }));
+
+    await waitFor(() => expect(revokeBodies).toHaveLength(1));
+    expect(revokeBodies[0]).toEqual({ reason: 'Lost laptop' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByText('Revoked')).toBeInTheDocument();
+    expect(screen.getByText(/Lost laptop/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke delegated session for delegated.user@contoso.example' })).toBeDisabled();
+  });
+});

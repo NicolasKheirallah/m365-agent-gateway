@@ -20,7 +20,7 @@ implemented** = intentionally absent. See [FEATURES.md](../../FEATURES.md) for t
 | Entra administrator onboarding before first connection | `GatewayAuthenticationHandler.cs`, `GatewaySettings.EntraSettings.AllowedTenants` | 4 `AdminOnboardingTests`: Production with bootstrap disabled, first connection registration, non-admin/wrong-tenant/disallowed-client refusals | Offline-verified with signed fixtures; live-unverified |
 | OBO exchange (MSAL) | `Infrastructure/Security/MsalConnectionTokenService.cs` | Fake OBO provider in pipeline tests; failure has no fallback | Live-unverified |
 | Application token acquisition (MSAL / Azure.Identity) | `MsalConnectionTokenService.cs` | Fake application provider in pipeline tests | Live-unverified |
-| Interactive delegated Mode A execution | — | Not implemented; delegated connections fail closed | Not implemented |
+| Interactive delegated Mode A OAuth | `Security/DelegatedOAuthService.cs`, `MsalDelegatedOAuthClient`, `DelegatedOAuthEndpoints.cs`, `AdminEndpoints.cs` | 5 `DelegatedOAuthModeATests`: PKCE/form_post/state one-time, tenant + complete consent, session issuance, read + approved write with silent cache refresh, revoke/expiry/agent disable, no fallback; Security console component test; live-unverified | Offline-verified with fixtures; live-unverified; disabled by default |
 | Work IQ delegated tools | — | Absent from catalog; see research brief | Not implemented |
 | Deny-by-default policy evaluator (built-in) | `Infrastructure/Policy/BuiltInPolicyEvaluator.cs`, `PolicyValidator.cs` | Policy tests + shared parity cases | Offline-verified |
 | OPA/Rego adapter + policy | `OpaPolicyEvaluator.cs`, `policies/rego/` | OPA parity and fail-closed tests; 16 Rego tests | Offline-verified |
@@ -30,7 +30,8 @@ implemented** = intentionally absent. See [FEATURES.md](../../FEATURES.md) for t
 | Hash-chained audit + verification | `Infrastructure/Audit/AuditService.cs` | Tamper-detection test; MCP + approval audit verification | Offline-verified; in-DB tamper-evident only |
 | Versioned EF Core migrations + SQLite WAL | `Infrastructure/Data/GatewayDatabaseBootstrapper.cs`, `Migrations/` | `ReadinessAndMigrationTests`: tables/history, WAL, idempotent bootstrapper; all integration/E2E gateways migrate a fresh DB | Offline-verified SQLite only |
 | Admin API (session, overview, agents, connections, tools, policies, approvals, audit, security, diagnostics, settings) | `Server/Endpoints/AdminEndpoints.cs` | MCP/Security integration tests; Playwright E2E; admin UI | Offline-verified |
-| Fluent UI admin console (10 views) | `apps/admin-console/src/` | 17 Vitest tests; 12 Playwright tests incl. Axe and mobile; 13 screenshots | Offline-verified |
+| Admin Mode A session list/revoke | `AdminEndpoints.cs`, `DelegatedOAuthService.cs` | Mode A tests assert redacted list + immediate revoke/409/audit; E2E Security page empty state; Vitest revoke dialog test | Offline-verified |
+| Fluent UI admin console (10 views) | `apps/admin-console/src/` | 18 Vitest tests; 13 Playwright tests incl. Axe and mobile; 13 screenshots | Offline-verified |
 | Helm chart | `deploy/helm/m365-agent-gateway/` | Helm 3.19.0 strict lint + default/alternate renders + negative schema guards in `verify-deploy.mjs` | Offline-rendered; no cluster install |
 | Dockerfile / Compose / workflows | `Dockerfile`, `deploy/docker-compose.yml`, `.github/` | `scripts/verify-deploy.mjs` static checks | Static-only; runtime not exercised |
 | MCP client config matrix | `docs/CLIENT_COMPATIBILITY.md`, `examples/clients/` | Official docs checked 2026-12-19; JSON/TOML/YAML examples validated; SDK clients executed | Docs/client-config validated only for named CLIs; not run in those CLIs |

@@ -60,7 +60,19 @@ been exercised in this environment.
   only reports configured/not configured and never returns the credential. Rotate by updating
   configuration out of band and restarting/reloading; there is no UI credential-entry flow.
 - Data Protection keys are persisted to `<DataDirectory>/keys`. Restrict directory permissions;
-  losing or exposing this key ring affects encrypted approval arguments.
+  losing or exposing this key ring affects encrypted approval arguments and Mode A delegated session
+  caches.
+- Mode A delegated sessions are high-value bearer credentials. The raw `m365dlg_…` value is shown
+  once in the `no-store`, frame-denied callback page and only its SHA-256 hash is stored; never ask
+  users to paste it into tickets/chat or log it. The per-session MSAL user cache (upstream access
+  and refresh material) is encrypted with Data Protection under purpose `delegated-token-cache-v1`;
+  protect the key ring as you would Graph credentials. Active sessions (max 200 shown) and
+  revocations are on the Security console page and `GET /api/admin/delegated-sessions`; revoke via
+  `POST /api/admin/delegated-sessions/{id}/revoke` or the confirmed dialog. Revocation blocks the
+  gateway session on the next request and writes `delegated.session_revoked`, but does not sign the
+  user out of Microsoft Entra; revoke sessions/app consent there for offboarding. Disabling the
+  agent or connection, disabling `DelegatedOAuth`, or expiry also fails closed. OAuth endpoint
+  limits are in-process per observed IP; add ingress/proxy rate limits.
 
 ## Change management
 

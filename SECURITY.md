@@ -58,9 +58,16 @@ systems you do not own or have permission to test.
 
 ## Known limitations (not vulnerabilities by themselves)
 
-- No live Microsoft Entra/Graph verification, no Mode A interactive sessions, no Work IQ tools.
+- No live Microsoft Entra/Graph verification and no live Mode A consent/refresh validation; Work IQ
+  tools are not implemented. Mode A is opt-in, offline fixture-tested, and uses encrypted
+  per-session MSAL caches with a process-local refresh lock.
 - In-database hash chain is tamper-evident only; DB owners can rewrite history consistently.
 - Single-node SQLite and in-process rate limiting; no HA or distributed guarantees.
+- Mode A OAuth authorize/callback endpoints are unauthenticated by design and rate limited per
+  observed remote IP (30/min in-process); configure proxy-aware limits at the ingress. The
+  one-time session credential is displayed once in the callback page; a compromised browser or
+  extension at that moment can copy it. Revoking a gateway session does not revoke Microsoft-side
+  tokens. Gateway-as-MCP-OAuth-authorization-server, DCR, and DPoP are not implemented.
 - Write responses that fail validation/timeout after execution are `Indeterminate`; verify the
   target manually. No automatic retry is attempted.
 - No cost/billing metering, retention policy, SBOM automation, or independent penetration test.

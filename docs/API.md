@@ -19,7 +19,7 @@ Authorization: Bearer <credential>
 | Agent API key | `m365agt_…` | `/mcp` only | Shown once at creation/rotation; stored as SHA-256 hash. Rejected for `OnBehalfOf`, `Delegated`, and `WorkIqDelegated` connections. |
 | Bootstrap admin key | `m365adm_…` | `/api/admin/*` only | Local operator key; disabled by default in Production unless explicitly enabled with a high-entropy value. Not an Entra identity. |
 | Microsoft Entra user token | JWT (RS256) | `/mcp` when `azp` matches an OBO-bound agent; `/api/admin/*` when the `Gateway.Administrator` role is present and the client/tenant are allowed | Validated locally against tenant OpenID metadata. Live tenant validation is not claimed. |
-| Interactive delegated session token | `m365dlg_…` | None | Rejected as not enabled; Mode A is not implemented. |
+| Interactive delegated session token | `m365dlg_…` | `/mcp` only when `DelegatedOAuth` is enabled | Issued once by the Mode A callback; SHA-256 stored; bound to user, agent, connection, tenant, client app, and scopes; revoke/expiry/disabled agent return `401`. Rejected on `/api/admin/*`. |
 | Admin Entra token | JWT with `Gateway.Administrator` role | `/api/admin/*` | Tenant must have an active Graph connection and `azp` must be an allowed client ID. |
 
 Authentication failures return generic `401`/`403` JSON with `Cache-Control: no-store`; token
@@ -89,6 +89,16 @@ Read tools: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, 
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
 
+## Interactive delegated OAuth endpoints (opt-in)
+
+These unauthenticated browser endpoints are active only when `Gateway:DelegatedOAuth:Enabled=true`
+and a safe exact `RedirectUri` is configured. See [AUTHENTICATION.md](../AUTHENTICATION.md#mode-a-interactive-delegated-oauth-opt-in).
+
+| Method & path | Purpose |
+|---|---|
+| `GET /oauth/delegated/authorize?agentId=<id>` | Creates a short-lived one-time state + PKCE challenge and redirects (`302`) to the Entra v2 authorize endpoint (`response_mode=form_post`). Returns `400` HTML when disabled/unconfigured/agent unavailable; rate limited per remote IP. |
+| `POST /oauth/delegated/callback` | Entra `form_post` callback (16 KiB limit). Atomically consumes one-time state, exchanges the code server-side, validates tenant/user/consent, and on success renders a one-time `no-store` HTML page containing the opaque `m365dlg_…` gateway session credential. Never returns upstream Microsoft tokens or secrets. Replays/failures return `400` HTML and no session. |
+
 ## Admin API
 
 All routes are under `/api/admin` and require `Gateway.Administrator`. The console stores its
@@ -105,7 +115,7 @@ credential in `sessionStorage` only (cleared when the tab closes).
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
 | `POST /agents/{id}/rotate-key` | Rotate and return new key once |
 | `GET /connections` | Connection views including credential-configured status and active agent count |
-| `POST /connections` | Create explicit Graph connection (`onBehalfOf` or `application` only) |
+| `POST /connections` | Create explicit Graph connection (`onBehalfOf`, `application`, or `delegated` only when delegated OAuth is enabled with an absolute redirect URI) |
 | `PUT /connections/{id}` | Update display name/description/tenant name only |
 | `POST /connections/{id}/disable` / `enable` | Change connection status |
 | `POST /connections/{id}/test` | Non-executing configuration test (mock synthetic-ok, OBO unverified, application credential check/token acquisition; no Graph call) |
@@ -118,6 +128,8 @@ credential in `sessionStorage` only (cleared when the tab closes).
 | `GET /approvals?status=pending\|history\|decided\|all` | Pending (unexpired), decided history, approved-unconsumed, or all |
 | `GET /approvals/{id}` | Approval view plus decrypted exact arguments for review (admin only) |
 | `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment |
+| `GET /delegated-sessions` | Recent Mode A sessions (max 200) with status, bound user/agent/connection/client app, permission names, and timestamps. Never returns token hashes, upstream caches, or credentials. |
+| `POST /delegated-sessions/{id}/revoke` | Revoke an active Mode A session (`{ "reason": "optional" }`); `409` if already revoked/expired, `404` if absent. Audit records `delegated.session_revoked`. |
 | `GET /audit` | Filtered audit query (`agentId`, `tool`, `decision`, `outcome`, `since`, `limit`≤200, `offset`) |
 | `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |

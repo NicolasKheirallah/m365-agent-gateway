@@ -3,9 +3,9 @@
 This document describes the implemented authentication paths and how to configure them. It is not a
 substitute for Microsoft Entra documentation; see the dated research in
 [AUTHENTICATION_MODELS.md](docs/research/AUTHENTICATION_MODELS.md). **No live tenant flow has been
-validated in this repository.** Modes B (**On-Behalf-Of**) and C (**Application**) are implemented
-and fixture-tested offline. **Not implemented:** interactive delegated Mode A sessions and Work IQ
-tools; these paths fail closed.
+validated in this repository.** Modes B (**On-Behalf-Of**), C (**Application**), and opt-in Mode A
+(**interactive delegated OAuth**, authorization code + PKCE) are implemented and fixture-tested
+offline. **Not implemented:** Work IQ tools; that path fails closed.
 
 ## Surface-to-credential matrix
 
@@ -14,7 +14,7 @@ tools; these paths fail closed.
 | Gateway agent API key (`m365agt_…`) | Yes — only connections in `MockDelegated` or `Application` mode | No (agent role only) | Revoked/disabled agents rejected; OBO connections reject agent keys |
 | Bootstrap admin key (`m365adm_…`) | No (admin role only; `/mcp` requires `AgentOnly`) | Yes when enabled and key valid | Local operator credential, **not** an Entra identity |
 | Entra user access token (RS256) | Yes — only when a unique active agent has `entraClientId == azp` on an active OBO Graph connection in the token tenant | Yes if `roles` contains `Gateway.Administrator` (and client/tenant allowed) | Client ID must be in `Gateway:Entra:AllowedClientIds`; admin role tokens are mapped to admin, never to an agent |
-| `m365dlg_…` interactive session token | No | No | Explicitly rejected: not implemented |
+| `m365dlg_…` interactive delegated session token | Yes — only when `DelegatedOAuth.Enabled` and session is active, unexpired, unrevoked, bound to an active `Delegated` Graph connection/agent/policy | No (agent role only) | Issued once by `/oauth/delegated/callback`; only SHA-256 stored; revoked/expired/disabled agent fail `401`; never falls back to app-only or synthetic |
 
 Authentication failures return generic `401 Unauthorized` JSON (`WWW-Authenticate: Bearer`) or
 `403 Forbidden` and write a safe `auth.failure` audit event with a reason/category. Token material,
@@ -160,9 +160,6 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
 
 ## Explicitly not implemented
 
-- **Mode A interactive delegated sessions:** no authorization-code/PKCE login flow, session token
-  issuance, UI consent, or interactive token cache. Connection mode `Delegated` and tokens with
-  prefix `m365dlg_` fail closed.
 - **Work IQ delegated auth/tools:** no adapter, scopes, or endpoints.
 - **MCP OAuth protected-resource metadata / resource indicators / DPoP:** bearer JWT validation is
   local; no OAuth authorization-server discovery or client registration.
@@ -170,6 +167,131 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
   exchanges its own credentials server-side.
 - **Cross-tenant app-only allowlists:** Application connections use the configured tenant + server
   credential; choose tenant and app roles carefully.
+
+## Mode A: interactive delegated OAuth (opt-in)
+
+Mode A is an **operator-enabled** authorization-code + PKCE flow for a signed-in Microsoft Entra
+user. It is disabled by default; when disabled, creating a `Delegated` Graph connection is rejected
+and `m365dlg_` tokens are rejected. No live Entra consent or Graph refresh has been verified in this
+repository; behavior below is exercised with offline OAuth/Graph doubles.
+
+### Configuration
+
+```json
+{
+  "Gateway": {
+    "Entra": {
+      "AuthorityHost": "https://login.microsoftonline.com",
+      "AllowedTenants": ["<tenant-guid>"],
+      "AllowedClientIds": ["<gateway-admin-app-client-id>"]
+    },
+    "DelegatedOAuth": {
+      "Enabled": true,
+      "RedirectUri": "https://gateway.example.com/oauth/delegated/callback",
+      "SessionTtlMinutes": 480,
+      "AuthorizationRequestTtlMinutes": 10
+    }
+  }
+}
+```
+
+- Register `RedirectUri` **exactly** as a Web redirect URI on the gateway API app registration in
+  the target Entra tenant. HTTPS is required outside `Development`; plain HTTP is accepted only for
+  loopback hosts in `Development`. Embedded userinfo, query strings, and fragments are rejected;
+  there is no client-supplied redirect or open redirect.
+- Configure the same app's server-side credential under
+  `Gateway:ConnectionCredentials:<connectionId>` (`Kind=ClientSecret`, `ClientCertificate`, or
+  `ClientAssertionFile`). `ManagedIdentity` cannot perform interactive user sign-in and is rejected
+  for this flow. Configure the app's delegated Graph permissions/consent policy for the scopes
+  requested by assigned tools.
+- `SessionTtlMinutes` must be 5–1440 (default 480); `AuthorizationRequestTtlMinutes` must be 1–30
+  (default 10). Invalid timing or an unsafe callback URI fails closed at the OAuth endpoints.
+- Use a `graph` connection with `authenticationMode=Delegated`, a policy whose `allowedAuthModes`
+  includes `delegated` and whose `allowedTenants` includes the connection tenant, and an active agent
+  assigned that connection/tenant and the delegated tools. No `entraClientId` agent binding is
+  required for Mode A.
+
+### Sign-in and session issuance
+
+1. An operator gives the intended user the URL
+   `GET /oauth/delegated/authorize?agentId=<agent-id>` (served with `cache-control: no-store` and
+   `referrer-policy: no-referrer`). The agent ID is an identifier, not a credential; the user still
+   signs in and is subject to tenant/user/resource/time policy at execution.
+2. The gateway computes the **minimum delegated permission set** from tools assigned to that agent
+   that the active policy can potentially allow in `Delegated` mode (contributing tools must be
+   assigned, supported by delegated mode, permitted by tool allow/deny patterns, have a positive
+   rate-limit category, and have a potentially matching allow rule including operation, risk,
+   sensitivity, and tenant if constrained). It generates a 256-bit one-time `state` (stored only
+   as SHA-256) and PKCE verifier/challenge (S256; verifier encrypted at rest), then redirects to
+   Microsoft Entra's v2 authorize endpoint with `response_type=code`, `response_mode=form_post`,
+   `prompt=select_account`, `openid profile offline_access`, and Graph scopes for those
+   permissions. The URL contains no client secret and no PKCE verifier. Requests are rate limited
+   (30/minute per remote IP in this single-node preview).
+3. Entra submits `POST /oauth/delegated/callback` (`form_post`, 16 KiB body limit) so the
+   authorization code and state are never placed in a URL or request log. The gateway validates
+   form shape, atomically consumes state before any exchange (one-time even on denial/failure),
+   checks request expiry and current agent/connection/policy binding/permission set, decrypts the
+   PKCE verifier, and exchanges the code server-side with the connection's configured client
+   credential.
+4. The gateway validates the returned access-token `tid` against the connection tenant and requires
+   a GUID `oid`, a cacheable MSAL account/cache, and that **every requested delegated permission is
+   granted**. Wrong tenant, missing/incomplete consent, cancellation, timeout, or exchange failure
+   issue no session.
+5. On success the browser receives a `no-store`, `X-Frame-Options: DENY`, CSP-restricted HTML page
+   showing a newly generated opaque gateway credential `m365dlg_…` **once**. That is the only
+   credential returned. Upstream Microsoft access/refresh tokens remain server-side encrypted.
+6. Configure an MCP client to send `Authorization: Bearer m365dlg_…`. The credential works only on
+   `/mcp` (role `Gateway.Agent`); it cannot call admin APIs and is never displayed in the admin
+   session list.
+
+### Session validation, refresh, and revocation
+
+- The gateway credential is 32 random bytes (base64url) prefixed `m365dlg_`; only its SHA-256 hash is
+  stored. Sessions are bound to `AgentId`, `ConnectionId`, tenant, `UserObjectId`, and the gateway
+  `ClientAppId`.
+- Every `/mcp` request revalidates session existence, token hash, non-revoked/non-expired status,
+  active agent/connection, `Delegated` mode, tenant/client binding, and active policy
+  `allowedAuthModes`/`allowedTenants`. `tools/list` is limited to tools the session's granted
+  permission scopes cover.
+- Before a tool executes, the pipeline acquires a Microsoft Graph token using MSAL
+  `AcquireTokenSilent` for exactly the tool's required delegated permissions, serialized per
+  session with an in-process semaphore. The refreshed MSAL v3 user cache is re-encrypted with
+  ASP.NET Data Protection (`delegated-token-cache-v1`) and persisted; required permissions must be
+  present in the access token's effective scopes or the call fails with `permission_denied`. The
+  upstream access token never leaves server memory or appears in envelopes/audit.
+- If Entra requires interaction/consent, the code returns a safe `consent_required` failure; start
+  a new Mode A sign-in. There is no fallback to OBO, application, mock, or user-token passthrough.
+- **Admin APIs:** `GET /api/admin/delegated-sessions` lists up to 200 recent sessions with status
+  `active`/`expired`/`revoked`, user/display/UPN, bound agent/connection/client app, granted
+  permission names, timestamps, and revoke metadata — never token hash, cache, or raw credential.
+  `POST /api/admin/delegated-sessions/{id}/revoke` with optional `{ "reason": "..." }` revokes an
+  active session immediately (`409` if not active). The Security console page lists sessions and
+  provides a confirmed revoke dialog. Revoke/expiry/agent disable takes effect on the next request
+  (`401`) without downstream calls.
+- **Audit:** `delegated.authorization_requested`, `delegated.authorization_failed`,
+  `delegated.session_issued`, and `delegated.session_revoked` record safe metadata (session ID,
+  connection/client app identifiers, failure reason code) in the hash chain. State, code, PKCE
+  verifier, OAuth tokens/cache, and gateway session credentials are never audited or logged.
+
+### Deliberate limits
+
+- Interactive Mode A has **no live-tenant validation** in this repository; MSAL auth-code/silent
+  operations and real Entra consent, Conditional Access, MFA, and refresh-token behavior must be
+  validated in a non-production tenant before production use. The console lists/revokes sessions
+  but does not initiate the browser flow; operators distribute the authorize URL.
+- The per-session refresh lock is process-local. The persistent SQLite deployment is single-node;
+  multi-replica operation would require a distributed lock/coordination story. A Data Protection
+  key-ring loss makes stored session caches unreadable (fail closed; users re-authenticate).
+- Session lifetime is fixed by `SessionTtlMinutes`; there is no sliding renewal of the gateway
+  credential. Users re-authenticate after expiry. Revocation blocks gateway credentials but does
+  not revoke Microsoft-side sign-ins/refresh tokens; use Entra revocation for that.
+- The gateway is not itself an MCP OAuth authorization server: it does not implement dynamic client
+  registration, protected-resource metadata, resource indicators, or DPoP for MCP clients. The
+  one-time credential is configured in the client's secret store as a bearer token.
+- OAuth start endpoints are unauthenticated by design (the user signs in at Entra) and rate limited
+  in-process. Behind a reverse proxy, client IP attribution must be configured at the ingress;
+  upstream proxy limits should also be applied. Stale authorization requests are pruned after 24
+  hours beyond expiry opportunistically on new starts.
 
 ## Token and secret handling checklist
 

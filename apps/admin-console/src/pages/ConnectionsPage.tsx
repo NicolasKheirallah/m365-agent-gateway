@@ -28,7 +28,7 @@ interface ConnectionForm {
   tenantId: string;
   tenantName: string;
   clientId: string;
-  authenticationMode: 'onBehalfOf' | 'application';
+  authenticationMode: 'onBehalfOf' | 'application' | 'delegated';
 }
 
 const EMPTY_FORM: ConnectionForm = {
@@ -160,7 +160,7 @@ export function ConnectionsPage() {
         }
       />
       <NoticeBar intent="info" title="Credentials never pass through this console">
-        Store Graph client secrets, certificates, or assertions out of band under <code>Gateway:ConnectionCredentials:&lt;connectionId&gt;</code>. The API reports only whether a credential is configured, never its value. Interactive delegated sessions are not implemented in this preview.
+        Store Graph client secrets, certificates, or assertions out of band under <code>Gateway:ConnectionCredentials:&lt;connectionId&gt;</code>. The API reports only whether a credential is configured, never its value. Interactive delegated Mode A is opt-in and disabled by default; users receive a one-time gateway session credential after Entra sign-in.
       </NoticeBar>
       {notice && (
         <MessageBar intent={notice.intent} layout="multiline" className="feedback-bar">
@@ -358,7 +358,7 @@ export function ConnectionsPage() {
                     selectedOptions={[form.authenticationMode]}
                     onOptionSelect={(_, data) => {
                       const mode = data.optionValue as AuthMode | undefined;
-                      if (mode === 'onBehalfOf' || mode === 'application') setForm({ ...form, authenticationMode: mode });
+                      if (mode === 'onBehalfOf' || mode === 'application' || mode === 'delegated') setForm({ ...form, authenticationMode: mode });
                     }}
                   >
                     <Option value="onBehalfOf" text="On-Behalf-Of (delegated)">
@@ -367,12 +367,17 @@ export function ConnectionsPage() {
                     <Option value="application" text="Application permissions">
                       Application permissions · explicit app-only identity with agent API keys
                     </Option>
+                    <Option value="delegated" text="Delegated (interactive Mode A)">
+                      Delegated · opt-in authorization-code + PKCE user sessions
+                    </Option>
                   </Dropdown>
                   <span className="field-help">
                     {form.authenticationMode === 'onBehalfOf'
                       ? 'Requires an agent bound to a calling client ID (azp). User tokens are validated then exchanged with MSAL OBO. No fallback to application identity.'
-                      : 'Uses a server-side client credential for app roles. User tokens are rejected for Application-mode connections; agents authenticate with gateway-issued API keys.'}{' '}
-                    Interactive delegated sessions are not implemented. Authentication mode is immutable after creation.
+                      : form.authenticationMode === 'delegated'
+                        ? 'Requires Gateway:DelegatedOAuth enabled with a registered callback URI and a server-side client credential. Users complete Entra sign-in once and receive a short-lived gateway session credential; no agent API key is used. Disabled or unconfigured OAuth rejects creation.'
+                        : 'Uses a server-side client credential for app roles. User tokens are rejected for Application-mode connections; agents authenticate with gateway-issued API keys.'}{' '}
+                    Authentication mode is immutable after creation.
                   </span>
                 </div>
                 <div className="form-row form-row-wide">

@@ -142,6 +142,16 @@ Environment variables use double underscores for configuration sections. See
   (managed identity supported for Application connections only; OBO requires an MSAL client
   credential). Keep credential out of the database/admin UI; rotation requires updating config and
   reloading/restarting per your host.
+- **Mode A interactive delegated OAuth (optional, disabled by default):**
+  `Gateway__DelegatedOAuth__Enabled=true` with exact
+  `Gateway__DelegatedOAuth__RedirectUri=https://<gateway-host>/oauth/delegated/callback` (HTTPS
+  outside local Development), optional `SessionTtlMinutes` (5–1440, default 480) and
+  `AuthorizationRequestTtlMinutes` (1–30, default 10). Register that URI on the gateway API app;
+  supply its client secret/certificate/assertion under
+  `Gateway__ConnectionCredentials__<connectionId>__*` (managed identity is rejected for user
+  sign-in). Add ingress rate limits for `/oauth/delegated/*` in addition to the gateway's
+  in-process 30/minute/IP limiter. Helm exposes these as `delegatedOAuth.*`; the schema rejects
+  non-HTTPS callbacks. See [AUTHENTICATION.md](AUTHENTICATION.md#mode-a-interactive-delegated-oauth-opt-in).
 - **Agent keys:** generated via admin API and shown once; deliver to MCP clients over a secure
   channel. There is no bulk agent provisioning CLI yet.
 - **Telemetry:** optional `Gateway__Telemetry__OtlpEndpoint`; logs are JSON console.
@@ -163,7 +173,12 @@ Not executed in this repository; complete in your tenant and record evidence:
 5. For Application connections: create/assign Microsoft Graph **application** roles required by
    the four app-capable read tools; credential via client secret/certificate/assertion/managed
    identity. Writes are not supported app-only.
-6. Verify with read-only calls in a non-production tenant first, inspect audit/approval records, and
+6. For opt-in Mode A: register the exact `https://<gateway>/oauth/delegated/callback` redirect URI
+   on the gateway API app, configure its client credential and delegated Graph permissions
+   (`openid profile offline_access` plus tool scopes), then create a `Delegated` Graph connection
+   while OAuth is enabled. Test MFA/Conditional Access, consent denial/partial consent, refresh,
+   gateway revoke and expiry in a non-production tenant before real data.
+7. Verify with read-only calls in a non-production tenant first, inspect audit/approval records, and
    record the live validation in your own change log. This repository's scorecard does not claim it.
 
 ## Validation boundaries and hardening before real use

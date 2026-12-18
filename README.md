@@ -19,11 +19,15 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 - **Eleven reviewed tools** — nine read tools and two approval-gated writes (`m365_send_email`,
   `m365_post_teams_message`) with pinned JSON input/output schemas, least-privilege permission
   contracts, risk, sensitivity, and timeouts. No raw Graph request tool exists.
-- **Two authentication paths that execute today**:
+- **Three authentication paths that execute today** (all fixture-tested; no live tenant run):
   - synthetic mock agent keys → labelled synthetic data (local demo/evaluation);
   - validated Entra user tokens bound to an **On-Behalf-Of** agent, or explicit agent keys for
-    **Application** connections with server-side credentials.
-  There is **no fallback** between identities, and interactive delegated Mode A is **not implemented**.
+    **Application** connections with server-side credentials;
+  - opt-in **Mode A interactive delegated OAuth** (authorization code + PKCE, `form_post` callback)
+    issuing one-time opaque `m365dlg_` gateway sessions bound to user, agent, connection, tenant,
+    and permission scopes; upstream MSAL tokens stay encrypted server-side and revoke/expiry are
+    enforced on every request.
+  There is **no fallback** between identities.
 - **Deny-by-default policy engine** with structural invariants, a strict versioned JSON policy
   document, per-agent/category rate limits, and two decision points: built-in C# and optional
   OPA/Rego (shared parity cases; OPA errors/timeouts fail closed).
@@ -46,11 +50,11 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 
 | Check | Result | Scope |
 |---|---|---|
-| Backend xUnit tests | **59 passed** | Unit + in-process gateway integration; categories MCP 10, Security 22, Policy 13, OPA 4; includes migrations/WAL and readiness checks |
+| Backend xUnit tests | **64 passed** | Unit + in-process gateway integration; categories MCP 10, Security 27, Policy 13, OPA 4; includes migrations/WAL, readiness, and Mode A OAuth tests |
 | MCP protocol | **10 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry/sweep, tools-list tenant consistency |
-| Entra/token/approval security | **22 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding with configured tenants |
+| Entra/token/approval security | **27 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, and Mode A PKCE/state/scope/session/revoke/expiry/refresh tests |
 | Policy / OPA | **13 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point |
-| Admin console unit tests | **17 passed** (Vitest) | Formatting, API client/session behavior, policy templates, login component |
+| Admin console unit tests | **18 passed** (Vitest) | Formatting, API client/session behavior, policy templates, login component, delegated-session revoke workflow |
 | Admin console E2E | **13 passed** (Playwright + Chrome) | Full UI workflows, approvals, policies, accessibility, mobile, screenshot capture, and stdio bridge round trip through the official TypeScript SDK |
 | Stdio bridge unit checks | **3 passed** (`node:test`) | No stdout diagnostics, no credential printing, HTTPS requirement for remote URLs |
 | Accessibility | **0 axe WCAG A/AA violations** on 6 core surfaces | Automated check only; not a manual audit |
@@ -63,14 +67,16 @@ Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QU
 
 ## Not implemented / not claimed
 
-- Interactive delegated **Mode A** execution (connections fail closed; no `m365dlg_` sessions).
+- Live-tenant verification of Mode A consent, Conditional Access, or Graph token refresh (the
+  flow is implemented and offline-tested only; it is disabled by default).
 - **Work IQ** tools (research only; see [WORK_IQ_LIMITATIONS.md](docs/research/WORK_IQ_LIMITATIONS.md)).
 - Live Microsoft Graph reads/writes, live OBO exchange, app-role consent, or tenant validation.
 - PostgreSQL, Redis/Valkey, distributed rate limiting, multi-replica coordination, or HA.
 - Historical schema upgrade/rollback rehearsals beyond the initial migration (startup applies
   versioned EF Core migrations; SQLite only).
 - Microsoft billing/cost metering (the console reports `not_metered`).
-- MCP OAuth protected-resource discovery, DPoP, arbitrary policy bundles, or an OPA management plane.
+- Gateway-as-MCP-OAuth-authorization-server (dynamic client registration / resource metadata), DPoP,
+  arbitrary policy bundles, or an OPA management plane.
 - WORM/external audit sink; the hash chain is tamper-evident, not tamper-proof against database write
   access.
 - Production readiness, SLAs, security certification, or a legal/compliance assessment.

@@ -350,7 +350,14 @@ export interface Diagnostics {
     agentKeys: { enabled: boolean; mode: string };
     bootstrapAdmin: { enabled: boolean; source: string };
     entraTokenValidation: { configured: boolean; audienceConfigured: boolean; allowedClients: number; liveValidationPerformed: boolean };
-    delegatedInteractiveSessions: { implemented: boolean };
+    delegatedInteractiveSessions: {
+      implemented: boolean;
+      enabled: boolean;
+      redirectUriConfigured: boolean;
+      sessionTtlMinutes: number;
+      activeSessions: number;
+      liveValidationPerformed: boolean;
+    };
   };
   connections: Array<{ id: string; name: string; provider: string; authenticationMode: string; status: string; liveVerified: boolean }>;
   graphCredentialsConfigured: number;
@@ -371,6 +378,27 @@ export interface SettingsView {
   telemetry: { otlpConfigured: boolean; serviceName: string };
   costMetering: { mode: string; note: string };
   notes: string[];
+}
+
+export interface DelegatedSessionView {
+  id: string;
+  agentId: string;
+  agentName?: string | null;
+  connectionId: string;
+  connectionName?: string | null;
+  tenantId: string;
+  userObjectId: string;
+  userPrincipalName?: string | null;
+  displayName?: string | null;
+  clientAppId: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt: string;
+  lastRefreshedAt?: string | null;
+  revokedAt?: string | null;
+  revokedBy?: string | null;
+  revokeReason?: string | null;
+  status: 'active' | 'expired' | 'revoked';
 }
 
 export interface ApiErrorPayload {

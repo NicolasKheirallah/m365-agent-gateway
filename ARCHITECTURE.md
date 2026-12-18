@@ -65,7 +65,8 @@ project built into `src/M365Gateway.Server/wwwroot/admin` (generated artifact, n
 ## Tool execution sequence (implemented order)
 
 1. **Authenticate at ingress.** `GatewayBearer` resolves a bootstrap admin key (`m365adm_`), agent
-   key (`m365agt_`), rejects delegated-session tokens (`m365dlg_`), or validates an Entra JWT.
+   key (`m365agt_`), validates an opt-in delegated session credential (`m365dlg_`, SHA-256 lookup +
+   active agent/connection/policy binding + expiry/revocation), or validates an Entra JWT.
    Agent keys map only to active agents whose connection mode accepts gateway keys. Entra user
    tokens map only to active OBO agents by `EntraClientId == azp` and tenant. Admin role tokens get
    the administrator principal; they are not accepted for MCP tool calls.
@@ -139,7 +140,7 @@ and [docs/API.md](docs/API.md).
 
 | Attribute | Implemented mechanism | Limit / gap |
 |---|---|---|
-| Security | Local JWT validation, explicit modes, no fallback, deny-by-default, approval binding, redaction, CSP/security headers | Live tenant validation unverified; no DPoP/OAuth resource discovery; Mode A/Work IQ absent; DB-owner trust |
+| Security | Local JWT validation, explicit modes incl. opt-in Mode A auth-code + PKCE with one-time state/form_post callback/encrypted MSAL cache/revocable hashed sessions, no fallback, deny-by-default, approval binding, redaction, CSP/security headers | Live tenant validation unverified; no DPoP/MCP OAuth server/resource discovery; Work IQ absent; Mode A refresh lock is process-local; DB-owner/Data Protection key trust |
 | Reliability | Fail-closed errors, timeouts, atomic DB updates, expiry worker (pending and approved-unconsumed), bounded terminal bookkeeping after client cancel, migrations/WAL, readiness health | Single process/SQLite; no HA; no auto-retry; invalid write output is indeterminate |
 | Observability | JSON logs, OTLP traces/metrics when configured, audit query/verify, diagnostics page | No built-in cost metering; no WORM external audit; no alerting bundle |
 | Performance | Stateless MCP, async I/O, compiled provider SDK, lazy-loaded console pages | Initial Fluent chunk ~560 kB (165 kB gzip); no load/concurrency benchmark; SQLite single writer |

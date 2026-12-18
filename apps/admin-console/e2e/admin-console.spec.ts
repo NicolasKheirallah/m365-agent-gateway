@@ -217,6 +217,7 @@ test.describe('Agent Gateway admin console', () => {
     await page.getByLabel(/Tenant ID/).fill('99999999-9999-4999-8999-999999999999');
     await page.getByLabel(/Gateway app client ID/).fill('88888888-8888-4888-8888-888888888888');
     await page.getByLabel(/Authentication mode/).click();
+    await expect(page.getByRole('option', { name: /Delegated · opt-in authorization-code/ })).toBeVisible();
     await page.getByRole('option', { name: /Application permissions/ }).click();
     await dialog.getByRole('button', { name: 'Create connection' }).click();
     await expect(page.getByText(/Created E2E Graph Fixture/)).toBeVisible();
@@ -258,10 +259,13 @@ test.describe('Agent Gateway admin console', () => {
     await expect(page.getByText('Hash chain verified just now')).toBeVisible();
     await expect(page.getByText('Synthetic delegated (mock)').first()).toBeVisible();
     await expect(page.getByText('Not live verified').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Delegated sessions (Mode A)' })).toBeVisible();
+    await expect(page.getByText('No delegated sessions')).toBeVisible();
 
     await goTo(page, 'Diagnostics');
     await expect(page.locator('.matrix-table')).toBeVisible();
-    await expect(page.locator('.matrix-table')).toContainText('Interactive delegated Mode A execution');
+    await expect(page.locator('.matrix-table')).toContainText('Interactive delegated Mode A OAuth');
+    await expect(page.locator('.matrix-table')).toContainText(/Fixture verified live unverified/i);
     await expect(page.locator('.matrix-table')).toContainText('Not implemented');
     await expect(page.locator('.matrix-table')).toContainText(/exercised by automated tests/i);
     await expect(page.locator('.matrix-table')).toContainText(/live unverified/i);

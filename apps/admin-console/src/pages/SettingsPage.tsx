@@ -205,7 +205,7 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
             </div>
           </dl>
           <p className="panel-footnote">
-            Connections support explicit On-Behalf-Of and Application modes only. Interactive delegated Mode A is not implemented. Client secrets, certificates, assertions, and managed identity settings live in server configuration or environment variables and are never returned by the Admin API.
+            Connections support explicit On-Behalf-Of, Application, and opt-in interactive delegated Mode A (disabled unless configured). Client secrets, certificates, assertions, and managed identity settings live in server configuration or environment variables and are never returned by the Admin API.
           </p>
         </section>
 

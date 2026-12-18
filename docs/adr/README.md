@@ -16,3 +16,4 @@ the current evidence state.
 | [0008](0008-offline-verification-and-live-unverified.md) | Offline fixture verification is distinct from live Microsoft verification | Accepted |
 | [0009](0009-apache-2-license-and-dependency-licensing.md) | Apache-2.0 project license and reviewed dependency exclusions | Accepted |
 | [0010](0010-audit-hash-chain-and-limits.md) | Append-only hash-chained audit in the application database, with explicit limits | Accepted for alpha; WORM external sink proposed |
+| [0011](0011-opt-in-mode-a-delegated-oauth-sessions.md) | Opt-in Mode A authorization-code + PKCE with opaque hashed gateway sessions and encrypted per-session MSAL caches | Accepted for alpha; live validation and distributed refresh lock pending |

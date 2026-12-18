@@ -9,9 +9,23 @@ public sealed class GatewaySettings
     public string DeploymentMode { get; set; } = "LocalDeveloper";
     public AdminSettings Admin { get; set; } = new();
     public EntraSettings Entra { get; set; } = new();
+    public DelegatedOAuthSettings DelegatedOAuth { get; set; } = new();
     public PolicySettings Policy { get; set; } = new();
     public TelemetrySettings Telemetry { get; set; } = new();
     public RateLimitSettings RateLimit { get; set; } = new();
+}
+
+/// <summary>
+/// Opt-in Mode A interactive delegated OAuth (authorization code + PKCE). Disabled unless the
+/// operator configures an exact Entra callback URI and explicitly enables the flow.
+/// </summary>
+public sealed class DelegatedOAuthSettings
+{
+    public bool Enabled { get; set; }
+    /// <summary>Exact callback URI registered on the gateway API app. HTTPS required outside Development; loopback HTTP permitted only for local development.</summary>
+    public string RedirectUri { get; set; } = string.Empty;
+    public int SessionTtlMinutes { get; set; } = 480;
+    public int AuthorizationRequestTtlMinutes { get; set; } = 10;
 }
 
 public sealed class AdminSettings

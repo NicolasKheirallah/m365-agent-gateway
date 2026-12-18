@@ -23,13 +23,13 @@ const required = [
   ['AUTHENTICATION.md', 3500, [/On-Behalf-Of/, /no fallback/i, /Not implemented/, /AllowedClientIds/, /ManagedIdentity/]],
   ['POLICY_ENGINE.md', 3000, [/deny-by-default/i, /OPA/, /fail closed|fail-closed|fails closed/i, /approval/i]],
   ['THREAT_MODEL.md', 3000, [/Residual/i, /\bT1\b/, /WORM/, /unverified/i]],
-  ['QUALITY_SCORECARD.md', 5000, [/not production-ready/i, /Evidence/i, /Gaps/i, /59 passed/, /17 passed/, /13 passed/, /unverified/i, /13 PNGs/]],
+  ['QUALITY_SCORECARD.md', 5000, [/not production-ready/i, /Evidence/i, /Gaps/i, /64 passed/, /18 passed/, /13 passed/, /Mode A/, /unverified/i, /13 PNGs/]],
   ['docs/CLIENT_COMPATIBILITY.md', 2500, [/Claude Code/, /Codex/, /OpenCode/, /Hermes Agent/, /Streamable HTTP/, /not executed/i, /docs\.claude\.com|code\.claude\.com|opencode\.ai|hermesagent\.com|learn\.chatgpt\.com/i]],
   ['docs/API.md', 3000, [/approval_required/, /indeterminate/, /\/api\/admin/i, /Authorization: Bearer/]],
   ['docs/OPERATIONS.md', 2000, [/health\/live/, /health\/ready/, /backup/i, /Indeterminate/i]],
   ['docs/architecture/README.md', 2500, [/```mermaid/, /Trust boundar/i, /Not implemented/i]],
   ['docs/architecture/FEATURE_INVENTORY.md', 1800, [/Live-unverified/, /Not implemented/, /Static-only/]],
-  ['docs/adr/README.md', 500, [/ADR|0001/, /0010/]],
+  ['docs/adr/README.md', 500, [/ADR|0001/, /0010/, /0011/]],
   ['docs/research/README.md', 1000, [/AUTHENTICATION_MODELS/, /THREAT_MODEL/, /WORK_IQ/]],
   ['docs/screenshots/README.md', 1000, [/01-overview-light/, /10-policy-simulation-dark/, /11-overview-mobile/]],
   ['deploy/README.md', 1200, [/static/i, /single replica|one replica/i, /Helm/]],
@@ -64,8 +64,8 @@ for (const [file, minBytes, patterns] of required) {
 }
 
 // ADR set: ten records with standard sections.
-const adrFiles = filesIn('docs/adr').filter((name) => /^0010-.*\.md$|^000[1-9]-.*\.md$/.test(name));
-if (adrFiles.length < 10) issues.push(`Expected at least 10 ADR records (found ${adrFiles.length})`);
+const adrFiles = filesIn('docs/adr').filter((name) => /^00\d{2}-.*\.md$/.test(name));
+if (adrFiles.length < 11) issues.push(`Expected at least 11 ADR records (found ${adrFiles.length})`);
 for (const name of adrFiles) {
   const text = readFileSync(path.join(root, 'docs/adr', name), 'utf8');
   for (const heading of ['**Status:**', '## Context', '## Decision', '## Consequences']) {

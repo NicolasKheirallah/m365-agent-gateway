@@ -99,6 +99,15 @@ policy:
   # Set explicitly to force an engine; an Opa selection without a reachable OPA fails closed.
   engine: ""
 
+# Opt-in Mode A interactive delegated OAuth (authorization code + PKCE, form_post callback).
+# Set enabled=true only with an exact HTTPS callback URI registered on the gateway Entra app
+# and Gateway__ConnectionCredentials__<connectionId>__* supplied via existingSecret/extraEnv.
+delegatedOAuth:
+  enabled: false
+  redirectUri: ""
+  sessionTtlMinutes: 480
+  authorizationRequestTtlMinutes: 10
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

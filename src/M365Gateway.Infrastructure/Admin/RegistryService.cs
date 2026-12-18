@@ -2,9 +2,11 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Policy;
 using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Security;
@@ -56,7 +58,8 @@ public sealed record PolicyMutation(PolicyEntity? Policy, IReadOnlyList<string> 
 public sealed partial class RegistryService(
     GatewayDbContext db,
     TimeProvider timeProvider,
-    IAuditService audit) : IDisposable
+    IAuditService audit,
+    IOptions<GatewaySettings> settings) : IDisposable
 {
     [GeneratedRegex("^[a-z][a-z0-9-]{2,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex PolicyNamePattern();
@@ -242,9 +245,12 @@ public sealed partial class RegistryService(
         }
         if (!Guid.TryParse(draft.TenantId, out var tenantGuid) || tenantGuid == Guid.Empty) errors.Add("TenantId must be a valid Microsoft Entra tenant GUID.");
         if (!Guid.TryParse(draft.ClientId, out var clientGuid) || clientGuid == Guid.Empty) errors.Add("ClientId must be a valid Entra application (client) GUID.");
-        if (draft.AuthenticationMode is not (AuthenticationMode.OnBehalfOf or AuthenticationMode.Application))
+        var delegatedEnabled = settings.Value.DelegatedOAuth.Enabled &&
+            Uri.TryCreate(settings.Value.DelegatedOAuth.RedirectUri, UriKind.Absolute, out _);
+        if (draft.AuthenticationMode is not (AuthenticationMode.OnBehalfOf or AuthenticationMode.Application or AuthenticationMode.Delegated) ||
+            (draft.AuthenticationMode == AuthenticationMode.Delegated && !delegatedEnabled))
         {
-            errors.Add("Graph connections support OnBehalfOf or Application authentication mode. Interactive delegated mode is not enabled in this release.");
+            errors.Add("Graph connections support OnBehalfOf, Application, or explicitly enabled interactive Delegated authentication mode.");
         }
         var graphBaseUrl = "https://graph.microsoft.com/v1.0";
         if (errors.Count > 0) return RegistryResult<ConnectionEntity>.Fail([.. errors]);

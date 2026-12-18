@@ -101,6 +101,7 @@ check(values?.serviceAccount?.automountServiceAccountToken === false && values?.
 check(values?.service?.type === 'ClusterIP', 'Helm service should be ClusterIP (TLS at ingress)', 'Helm values');
 check(values?.env?.ASPNETCORE_ENVIRONMENT === 'Production' && !/AllowBootstrapKey/i.test(JSON.stringify(values?.env ?? {})), 'Helm production env must not enable bootstrap admin keys', 'Helm values');
 check(values?.opa?.enabled === true && values?.opa?.image?.tag === '1.23.3', 'Helm OPA sidecar should be enabled and version pinned', 'Helm values');
+check(values?.delegatedOAuth?.enabled === false && values?.delegatedOAuth?.redirectUri === '', 'Helm Mode A delegated OAuth must default to disabled with no redirect URI', 'Helm values');
 const expectedTemplates = ['_helpers.tpl', 'serviceaccount.yaml', 'pvc.yaml', 'opa.yaml', 'deployment.yaml', 'service.yaml', 'ingress.yaml', 'networkpolicy.yaml', 'NOTES.txt'];
 for (const name of expectedTemplates) {
   check(existsSync(path.join(root, chartDir, 'templates', name)), `Missing Helm template ${name}`, 'Helm templates');
@@ -279,6 +280,7 @@ check(Boolean(gatewayDeployment && opaDeployment), 'Rendered manifests must incl
 check(Boolean(gatewayContainer), 'Rendered gateway Deployment must expose a gateway container', 'Helm render gateway container');
 check(gatewayDeployment?.spec?.replicas === 1 && gatewayDeployment?.spec?.strategy?.type === 'Recreate', 'Rendered gateway Deployment must use one replica and Recreate strategy', 'Helm render single-node');
 check(renderedEnv.Gateway__Policy__Engine === 'Opa', 'Default Helm render with OPA enabled must select policy engine Opa', 'Helm render policy');
+check(renderedEnv.Gateway__DelegatedOAuth__Enabled === 'false' && renderedEnv.Gateway__DelegatedOAuth__RedirectUri === undefined, 'Default Helm render must leave Mode A delegated OAuth disabled without a callback URI', 'Helm render delegated OAuth');
 check(Boolean(renderedOpaService) && renderedEnv.Gateway__Policy__OpaBaseUrl === `http://${renderedOpaService.metadata.name}:8181`, 'Rendered OPA base URL must point at the rendered OPA Service', 'Helm render policy URL');
 check(renderedConfigMap?.data?.['gateway.rego']?.trimEnd() === policyRoot.trimEnd(), 'Rendered OPA ConfigMap policy must match policies/rego/gateway.rego', 'Helm render policy content');
 check(gatewayContainer?.readinessProbe?.httpGet?.path === '/health/ready' && gatewayContainer?.livenessProbe?.httpGet?.path === '/health/live', 'Rendered gateway probes must target /health/ready and /health/live', 'Helm render probes');
@@ -296,6 +298,12 @@ check(renderedOpaContainer?.securityContext?.readOnlyRootFilesystem === true && 
 const variant = renderHelm('sidecar disabled + ingress + external secret/claim', {
   opa: { enabled: false },
   policy: { engine: '' },
+  delegatedOAuth: {
+    enabled: true,
+    redirectUri: 'https://gateway.example.test/oauth/delegated/callback',
+    sessionTtlMinutes: 30,
+    authorizationRequestTtlMinutes: 10,
+  },
   ingress: {
     enabled: true,
     className: 'nginx',
@@ -316,12 +324,15 @@ check(variantKinds.includes('Ingress') && variantKinds.includes('NetworkPolicy')
 check(!variantKinds.includes('PersistentVolumeClaim') && variantGateway?.spec?.template?.spec?.volumes?.some((volume) => volume.persistentVolumeClaim?.claimName === 'precreated-data'), 'Existing-claim render must not create a PVC and must mount the provided claim', 'Helm render existing claim');
 check(variantContainer?.envFrom?.some((entry) => entry.secretRef?.name === 'm365-gateway-secrets'), 'Rendered gateway must mount existingSecret via envFrom', 'Helm render secret');
 check(variantEnv.Gateway__Telemetry__OtlpEndpoint === 'http://otel-collector:4317', 'Rendered gateway must include extraEnv entries', 'Helm render extraEnv');
+check(variantEnv.Gateway__DelegatedOAuth__Enabled === 'true' && variantEnv.Gateway__DelegatedOAuth__RedirectUri === 'https://gateway.example.test/oauth/delegated/callback' && variantEnv.Gateway__DelegatedOAuth__SessionTtlMinutes === '30', 'Variant render must pass configured Mode A OAuth settings as environment values', 'Helm render delegated OAuth');
 
 // Schema guardrails must reject unsafe single-node/image overrides before rendering to a cluster.
 const rejectedReplicas = renderHelm('replicaCount=2 should fail schema', { replicaCount: 2 }, { expectSuccess: false });
 check(rejectedReplicas.error.includes('replicaCount'), 'Helm values schema must reject replicaCount other than 1', 'Helm schema guardrails');
 const rejectedLatestTag = renderHelm('image.tag=latest should fail schema', { image: { repository: 'm365-agent-gateway', tag: 'latest' } }, { expectSuccess: false });
 check(rejectedLatestTag.error.includes('latest') || rejectedLatestTag.error.includes('tag'), 'Helm values schema must reject the :latest image tag', 'Helm schema guardrails');
+const rejectedHttpCallback = renderHelm('delegatedOAuth.redirectUri=http should fail schema', { delegatedOAuth: { enabled: true, redirectUri: 'http://gateway.example.test/oauth/delegated/callback' } }, { expectSuccess: false });
+check(rejectedHttpCallback.error.includes('redirectUri') || rejectedHttpCallback.error.includes('pattern'), 'Helm values schema must reject a plain-HTTP Mode A callback URI', 'Helm schema guardrails');
 
 const totalChecks = checks.length;
 if (problems.length > 0) {

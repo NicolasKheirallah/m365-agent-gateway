@@ -47,6 +47,7 @@ public sealed class ToolExecutionPipeline(
     IAuditService audit,
     IOnBehalfOfTokenProvider onBehalfOfTokens,
     IApplicationTokenProvider applicationTokens,
+    IDelegatedTokenProvider delegatedTokens,
     IProviderRegistry providerRegistry,
     TimeProvider timeProvider,
     ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
@@ -90,6 +91,8 @@ public sealed class ToolExecutionPipeline(
             if (!(document.AllowedAuthModes ?? []).Contains(mode)) continue;
             if (!tool.SupportedAuthenticationModes.Contains(mode)) continue;
             if (tool.RequiredPermissionsFor(mode).Count == 0) continue;
+            if (mode == AuthenticationMode.Delegated &&
+                tool.RequiredDelegatedPermissions.Any(p => !principal.Scopes.Contains(p))) continue;
             if (document.RateLimits is null || !document.RateLimits.TryGetValue(tool.RateLimitCategory, out var limit) || limit <= 0) continue;
             var hasPotentialAllowRule = (document.Rules ?? []).Any(r =>
                 r.Effect == RuleEffect.Allow &&
@@ -525,8 +528,19 @@ public sealed class ToolExecutionPipeline(
                 break;
 
             case AuthenticationMode.Delegated:
-                reasonCode = "delegated_session_unavailable";
-                return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("delegated_session_unavailable", "Interactive delegated execution is not enabled for this connection. No application fallback was attempted."), null, null, "gateway", false, null, "authentication_error");
+                if (principal.CredentialKind != CredentialKind.DelegatedSession || string.IsNullOrWhiteSpace(principal.SessionId))
+                {
+                    reasonCode = "delegated_session_unavailable";
+                    return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("delegated_session_unavailable", "A valid interactive delegated session is required; no application fallback was attempted."), null, null, "gateway", false, null, "authentication_error");
+                }
+                var delegated = await delegatedTokens.AcquireAsync(connection.Id, principal.SessionId, requiredPermissions, cancellationToken);
+                if (!delegated.Success || delegated.Credential is null)
+                {
+                    return await DownstreamFailureAsync(delegated.ErrorCode, delegated.SafeMessage, "delegated");
+                }
+                downstream = delegated.Credential;
+                granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                break;
 
             default:
                 reasonCode = "auth_mode_not_available";

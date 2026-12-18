@@ -26,6 +26,20 @@ schemas, and behavior may change. This is **not** a production release.
   HTTPS required for remote gateway URLs, safe upstream error mapping, 3 `node:test` guards, and
   an executed official TypeScript `StdioClientTransport` E2E that lists tools and calls a synthetic
   profile.
+- **Opt-in Mode A interactive delegated OAuth** (disabled by default): authorization code + PKCE
+  S256, `response_mode=form_post` callback (16 KiB, 30/min/IP limiter), one-time hashed state
+  consumed before exchange, policy-derived minimal delegated scopes, tenant/oid/full-consent
+  validation, one-time `m365dlg_` gateway session credential rendered in a no-store/CSP/DENY page
+  (only SHA-256 stored), Data-Protection-encrypted per-session MSAL user cache refreshed under a
+  per-session lock, per-request binding/expiry/revocation checks, no fallback, hash-chained audit
+  events, admin list/revoke APIs, and a confirmed Security console revoke dialog with a Vitest
+  component test. Five offline fixture tests (`DelegatedOAuthModeATests`) cover issue/replay,
+  wrong tenant/partial consent/denial/state expiry, read + approved write, cache rotation,
+  revoke/expiry/disabled agent, and safety of disabled/unsafe configuration. Live Entra consent
+  and refresh remain unverified.
+- EF Core migration `AddDelegatedOAuthSessions` adds the encrypted cache/account/revocation columns,
+  unique session token hash index, and `DelegatedOAuthRequests` table. Helm `delegatedOAuth.*`
+  values/schema (HTTPS-only callback), schema guard test, Compose/.env/Production examples.
 
 ### Fixed / hardened
 
@@ -45,8 +59,9 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Still pending
 
-Live tenant validation, delegated interactive Mode A/OAuth AS, Work IQ, PostgreSQL/distributed
-coordination, Docker/Compose/Kubernetes/CI runtime execution, independent security audit, and
+Live tenant validation (including Mode A consent/MFA/refresh), gateway-as-MCP-OAuth-authorization-server,
+Work IQ, PostgreSQL/distributed coordination (including distributed Mode A refresh locks),
+Docker/Compose/Kubernetes/CI runtime execution, independent security audit, and
 production-readiness claims remain outstanding. See [ROADMAP.md](ROADMAP.md).
 
 ## [0.1.0-alpha] - 2026-12-18

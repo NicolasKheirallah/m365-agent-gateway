@@ -59,8 +59,9 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Single(applied);
+                Assert.Equal(2, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
+                Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -71,10 +72,19 @@ public sealed class ReadinessAndMigrationTests
                     {
                         while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
                     }
-                    foreach (var table in new[] { "AuditEvents", "Connections", "DelegatedSessions", "Policies", "Agents", "PolicyRevisions", "Approvals", "__EFMigrationsHistory" })
+                    foreach (var table in new[] { "AuditEvents", "Connections", "DelegatedSessions", "DelegatedOAuthRequests", "Policies", "Agents", "PolicyRevisions", "Approvals", "__EFMigrationsHistory" })
                     {
                         Assert.Contains(table, tables);
                     }
+                    command.CommandText = "PRAGMA table_info('DelegatedSessions')";
+                    var sessionColumns = new HashSet<string>(StringComparer.Ordinal);
+                    await using (var columnReader = await command.ExecuteReaderAsync())
+                    {
+                        while (await columnReader.ReadAsync()) sessionColumns.Add(columnReader.GetString(1));
+                    }
+                    Assert.Contains("ProtectedTokenCache", sessionColumns);
+                    Assert.Contains("MsalAccountId", sessionColumns);
+                    Assert.Contains("LastRefreshedAt", sessionColumns);
                 }
                 await db.Database.CloseConnectionAsync();
             }

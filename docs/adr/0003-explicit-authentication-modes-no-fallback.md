@@ -19,8 +19,9 @@ placeholder unsupported modes `Delegated` and `WorkIqDelegated`.
   the connection tenant, and exchange it through MSAL OBO. Failure never falls back to app identity.
 - `Application` connections accept only gateway agent API keys and acquire app tokens server-side.
   Entra user tokens are rejected for these connections.
-- `Delegated` (interactive Mode A) and `WorkIqDelegated` fail closed and are not implemented in this
-  slice.
+- `Delegated` is now implemented as opt-in Mode A per [ADR 0011](0011-opt-in-mode-a-delegated-oauth-sessions.md)
+  (disabled by default; `m365dlg_` sessions only). `WorkIqDelegated` still fails closed and is not
+  implemented.
 
 The authentication handler resolves agent keys to connections and only accepts a user token when an
 active agent and active `OnBehalfOf` Graph connection match the client application ID and tenant.

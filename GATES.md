@@ -14,12 +14,12 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 10 ADRs, 13 screenshots, 43 Markdown files, 165 relative links resolved. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 44 Markdown files, 169 relative links resolved. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
-  EXPECT: `Passed!  - Failed:     0, Passed:    59`
-  EVIDENCE (2026-12-19): Release build 0 warnings/0 errors (`TreatWarningsAsErrors=true`), full suite 59 passed / 0 failed / 0 skipped. Includes migrations/WAL/idempotence, readiness fault handling, Entra-admin onboarding, valid-write replay, and cancelled-write terminal bookkeeping. Exercises deterministic offline fixtures, not live Microsoft services.
+  EXPECT: `Passed!  - Failed:     0, Passed:    64`
+  EVIDENCE (2026-12-19): Release build 0 warnings/0 errors (`TreatWarningsAsErrors=true`), full suite 64 passed / 0 failed / 0 skipped. Includes migrations/WAL/idempotence for two migrations, readiness fault handling, Entra-admin onboarding, valid-write replay, cancelled-write terminal bookkeeping, and 5 Mode A fixture tests. Exercises deterministic offline fixtures, not live Microsoft services.
 
 - [x] G1.2: MCP Streamable HTTP protocol tests pass end to end with a real SDK client: initialize, list filtered tools, call read tool, deny, validate, rate limit, approval round trip.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=MCP --logger "console;verbosity=minimal"`
@@ -29,7 +29,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.3: Security gates pass: forged/invalid tokens, tenant isolation, no token passthrough/fallback, approval replay/argument substitution/expiry/policy change, audit chain integrity.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=Security --logger "console;verbosity=minimal"`
   EXPECT: Passed!
-  EVIDENCE (2026-12-19): 22 passed / 0 failed. Includes forged/expired/wrong-tenant JWT cases, Entra validation, OBO/application fixture flows, no fallback, approval substitution/replay/policy-version/expiry, valid write once, in-flight cancellation → Indeterminate, indeterminate write output, and four Entra-admin onboarding tests using explicit `AllowedTenants` with bootstrap disabled. Signed fixtures are locally generated; **live Entra validation is NOT verified**.
+  EVIDENCE (2026-12-19): 27 passed / 0 failed. Includes forged/expired/wrong-tenant JWT cases, Entra validation, OBO/application fixture flows, no fallback, approval substitution/replay/policy-version/expiry, valid write once, in-flight cancellation → Indeterminate, indeterminate write output, four Entra-admin onboarding tests, and five Mode A tests (PKCE/form_post/state one-time, wrong tenant/partial consent/denial/state expiry, read + approved write/cache refresh, revoke/expiry/agent-disable, disabled/unsafe config). **Live Entra validation is NOT verified**.
 
 - [x] G1.4: OPA/Rego and in-process policy engines pass shared policy cases plus Rego unit tests.
   CHECK: `node scripts/verify-policies.mjs`
@@ -39,22 +39,22 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.5: Admin console typechecks, unit tests, builds, and passes Playwright E2E in light, dark, mobile, and keyboard-accessible flows with screenshots captured.
   CHECK: `node scripts/verify-ui.mjs`
   EXPECT: admin console verification passed
-  EVIDENCE (2026-12-19): passed — 3 stdio bridge unit checks (`node:test`), TypeScript strict clean, 17 Vitest passed, Vite production build emitted to ignored `Server/wwwroot/admin`, Server Release build, 13 Playwright tests passed against the migrated/WAL startup (11 admin specs incl. Axe WCAG A/AA 0 violations on 6 surfaces with prefers-reduced-motion, keyboard tabs/command palette, light/dark, mobile overflow, MCP approval round trip + 1 stdio bridge spec via official TypeScript `StdioClientTransport` listing tools/calling a synthetic profile without exposing the agent key), 13 valid PNG screenshots. Axe surface check repeated 4×, 4 passed. Automated accessibility testing is not a manual WCAG audit.
+  EVIDENCE (2026-12-19): passed — 3 stdio bridge unit checks (`node:test`), TypeScript strict clean, 18 Vitest passed (incl. SecurityPage delegated-session revoke dialog), Vite production build emitted to ignored `Server/wwwroot/admin`, Server Release build, 13 Playwright tests passed against the migrated/WAL startup (11 admin specs incl. Axe WCAG A/AA 0 violations on 6 surfaces, Security Mode A empty-state/session panel, Diagnostics updated matrix, MCP approval round trip + 1 stdio bridge spec via official TypeScript `StdioClientTransport`), 13 valid PNG screenshots. Axe surface check repeated 4×, 4 passed. Automated accessibility testing is not a manual WCAG audit.
 
 - [x] G1.6: Deployment assets validate syntactically (Dockerfiles, Compose, Helm, GitHub Actions) without claiming a container/Kubernetes cluster was run.
   CHECK: `node scripts/verify-deploy.mjs`
   EXPECT: deployment asset verification passed
-  EVIDENCE (2026-12-19): passed — 267 checks across Dockerfile, .dockerignore, Compose (gateway+OPA), Helm chart (9 templates/helpers/policy byte-equality), rendered manifests, 2 workflows, Dependabot, env/appsettings/client/bridge/policy examples. Helm 3.19.0 `lint --strict` and default/alternate `template` renders pass offline; `values.schema.json` rejects multiple replicas and `:latest`; rendered probes, single replica, policy URL/engine coupling, envFrom secret, existing claim, and ingress/network policy are asserted. OPA/Helm bootstrap downloads are vendor-SHA-256 verified. **Runtime was NOT exercised:** Docker image build, Compose up, Kubernetes cluster install, and GitHub Actions execution were not run.
+  EVIDENCE (2026-12-19): passed — 271 checks across Dockerfile, .dockerignore, Compose (gateway+OPA), Helm chart (9 templates/helpers/policy byte-equality), rendered manifests, 2 workflows, Dependabot, env/appsettings/client/bridge/policy examples. Helm 3.19.0 `lint --strict` and default/alternate `template` renders pass offline; `values.schema.json` rejects multiple replicas, `:latest`, and non-HTTPS Mode A callbacks; rendered probes, single replica, policy URL/engine coupling, Mode A delegatedOAuth env default-disabled/HTTPS-variant, envFrom secret, existing claim, and ingress/network policy are asserted. OPA/Helm bootstrap downloads are vendor-SHA-256 verified. **Runtime was NOT exercised:** Docker image build, Compose up, Kubernetes cluster install, and GitHub Actions execution were not run.
 
 - [x] G2.1: Critical self-review completed; findings fixed or recorded; quality scorecard and evidence audit regenerated from tested commit state.
   CHECK: `node scripts/verify-scorecard.mjs`
   EXPECT: scorecard verification passed
-  EVIDENCE (2026-12-19): passed — scorecard 11 scored areas with evidence/gaps, honest readiness levels (offline slice 8.4/10; live integration 1.5/10; production readiness 2.8/10; **NOT production-ready**), 18 critical/self-review findings recorded (incl. OPA serializer, expiry worker, indeterminate/cancelled writes, startup migrations/WAL, Entra-admin onboarding, Helm rendering/schema, checksum-verified tool downloads, FluentProvider overlay, policy tabs/Axe, axe transition stabilization, MCP output-schema `$defs`), 6 priority gaps. This is a self-assessment, not external audit.
+  EVIDENCE (2026-12-19): passed — scorecard 11 scored areas with evidence/gaps, honest readiness levels (offline slice 8.6/10; live integration 1.5/10; production readiness 3.0/10; **NOT production-ready**), 18 critical/self-review findings recorded (incl. OPA serializer, expiry worker, indeterminate/cancelled writes, startup migrations/WAL, Entra-admin onboarding, Helm rendering/schema, checksum-verified tool downloads, FluentProvider overlay, policy tabs/Axe, axe transition stabilization, MCP output-schema `$defs`, opt-in Mode A OAuth sessions), 6 priority gaps. This is a self-assessment, not external audit.
 
 - [x] G2.2: Working tree clean of secrets and generated artifacts that must not ship; git commit exists; final diff inspected.
   CHECK: `node scripts/verify-hygiene.mjs`
   EXPECT: repository hygiene verification passed
-  EVIDENCE (2026-12-19): verified after the stdio-interoperability follow-up commit — see commit/run record. Final diff (`git show --stat`) inspected before reporting; .gitignore excludes local data, .env, .tools, nested node_modules, bin/obj, test output, generated Server/wwwroot/admin, and local SQLite WAL/SHM files. Known E2E fixture keys are fixed non-functional test values and clearly labelled; local Development keys are not in the commit.
+  EVIDENCE (2026-12-19): verified after the Mode A delegated-session commit — see commit/run record. Final diff (`git show --stat`) inspected before reporting; .gitignore excludes local data, .env, .tools, nested node_modules, bin/obj, test output, generated Server/wwwroot/admin, and local SQLite WAL/SHM files. Known E2E/test fixture credentials are fixed non-functional test values and clearly labelled; local Development keys and any real OAuth tokens/caches are not in the commit.
 
 ## Evidence notes and limits of passing gates
 

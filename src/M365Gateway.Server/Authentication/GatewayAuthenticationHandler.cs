@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using M365Gateway.Core.Auth;
+using M365Gateway.Core.Policy;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
@@ -34,6 +35,7 @@ public sealed class GatewayAuthenticationHandler(
     EntraTokenValidator entraValidator,
     GatewayDbContext db,
     IOptions<GatewaySettings> settings,
+    TimeProvider timeProvider,
     IAuditService audit)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
@@ -72,10 +74,111 @@ public sealed class GatewayAuthenticationHandler(
 
         if (token.StartsWith("m365dlg_", StringComparison.Ordinal))
         {
-            return await RejectAsync("delegated_session_not_enabled", "delegated-session", "delegated-session");
+            return await AuthenticateDelegatedSessionAsync(token);
         }
 
         return await AuthenticateEntraTokenAsync(token);
+    }
+
+    private async Task<AuthenticateResult> AuthenticateDelegatedSessionAsync(string token)
+    {
+        if (!settings.Value.DelegatedOAuth.Enabled)
+        {
+            return await RejectAsync("delegated_session_not_enabled", "delegated-session", "delegated-session");
+        }
+        if (!DelegatedSessionTokens.IsPlausible(token))
+        {
+            return await RejectAsync("invalid_delegated_session", "delegated-session", "delegated-session");
+        }
+
+        var hash = DelegatedSessionTokens.HashToken(token);
+        var session = await db.DelegatedSessions.AsNoTracking().FirstOrDefaultAsync(s => s.TokenHash == hash, Context.RequestAborted);
+        if (session is null || !AgentKeyService.VerifyHash(token, session.TokenHash))
+        {
+            return await RejectAsync("invalid_delegated_session", "delegated-session", "delegated-session");
+        }
+        if (session.RevokedAt is not null)
+        {
+            return await RejectAsync("delegated_session_revoked", "delegated-session", "delegated-session");
+        }
+        if (session.ExpiresAt <= timeProvider.GetUtcNow())
+        {
+            return await RejectAsync("delegated_session_expired", "delegated-session", "delegated-session");
+        }
+
+        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == session.AgentId, Context.RequestAborted);
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == session.ConnectionId, Context.RequestAborted);
+        var policy = agent is null ? null : await db.Policies.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == agent.PolicyId && p.IsActive, Context.RequestAborted);
+        if (agent is null || agent.Status != AgentStatus.Active || connection is null || connection.Status != ConnectionStatus.Active ||
+            connection.Provider != "graph" || connection.AuthenticationMode != AuthenticationMode.Delegated ||
+            agent.ConnectionId != session.ConnectionId ||
+            !string.Equals(connection.TenantId, session.TenantId, StringComparison.Ordinal) ||
+            !string.Equals(connection.ClientId, session.ClientAppId, StringComparison.OrdinalIgnoreCase) ||
+            policy is null)
+        {
+            return await RejectAsync("delegated_session_unavailable", "delegated-session", "delegated-session");
+        }
+
+        PolicyDocument document;
+        try
+        {
+            document = PolicyJson.Deserialize(policy.DocumentJson);
+        }
+        catch (JsonException)
+        {
+            return await RejectAsync("delegated_session_unavailable", "delegated-session", "delegated-session");
+        }
+        var agentTenants = ParseStringSet(agent.AllowedTenantsJson);
+        if (!(document.AllowedAuthModes ?? []).Contains(AuthenticationMode.Delegated) ||
+            !(document.AllowedTenants ?? []).Contains(connection.TenantId) ||
+            !agentTenants.Contains(connection.TenantId))
+        {
+            return await RejectAsync("delegated_session_unavailable", "delegated-session", "delegated-session");
+        }
+
+        var principal = new GatewayPrincipal
+        {
+            CredentialKind = CredentialKind.DelegatedSession,
+            AgentId = agent.Id,
+            TenantId = connection.TenantId,
+            UserObjectId = session.UserObjectId,
+            UserDisplayName = session.UserDisplayName,
+            UserPrincipalName = session.UserPrincipalName,
+            ClientAppId = connection.ClientId,
+            AuthenticationMode = AuthenticationMode.Delegated,
+            Scopes = ParseStringSet(session.ScopesJson),
+            Roles = new HashSet<string>(StringComparer.Ordinal) { GatewayRoles.Agent },
+            SessionId = session.Id,
+            CredentialId = session.Id,
+        };
+        return Success(principal,
+        [
+            new Claim(ClaimTypes.NameIdentifier, session.UserObjectId),
+            new Claim(ClaimTypes.Role, GatewayRoles.Agent),
+            new Claim("agent_id", agent.Id),
+            new Claim("tenant_id", connection.TenantId),
+            new Claim("delegated_session_id", session.Id),
+        ]);
+    }
+
+    private static HashSet<string> ParseStringSet(string? json)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json)) return result;
+        try
+        {
+            var values = JsonSerializer.Deserialize<string[]>(json);
+            if (values is not null)
+            {
+                foreach (var value in values) if (!string.IsNullOrWhiteSpace(value)) result.Add(value);
+            }
+        }
+        catch (JsonException)
+        {
+            // Corrupt session scopes fail closed as empty rather than granting permissions.
+        }
+        return result;
     }
 
     private async Task<AuthenticateResult> AuthenticateAgentKeyAsync(string token)

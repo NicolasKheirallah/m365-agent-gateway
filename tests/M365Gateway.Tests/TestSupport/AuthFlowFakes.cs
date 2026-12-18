@@ -2,6 +2,7 @@ using System.Text.Json;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Identity;
 using M365Gateway.Core.Providers;
+using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Security;
 
 namespace M365Gateway.Tests.TestSupport;
@@ -62,6 +63,105 @@ public sealed class RecordingApplicationTokenProvider : IApplicationTokenProvide
     }, string.Empty, string.Empty);
 
     public static TokenAcquisitionResult Fail(string code, string message) => new(false, null, code, message);
+}
+
+/// <summary>
+/// Offline OAuth double for Mode A. It never contacts Microsoft Entra and records only
+/// non-credential call metadata needed to verify PKCE, scope, cache, and session behavior.
+/// </summary>
+public sealed class RecordingDelegatedOAuthClient(TimeProvider timeProvider) : IDelegatedOAuthClient
+{
+    public const string DefaultUserId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    public const string FixtureProtectedCache = "fixture-protected-cache-never-returned";
+    public const string FixtureRotatedCache = "fixture-rotated-protected-cache-never-returned";
+    public const string FixtureAccessToken = "delegated-fixture-access-token-never-returned";
+
+    public int ExchangeCalls { get; private set; }
+    public int SilentCalls { get; private set; }
+    public string? LastState { get; private set; }
+    public string? LastCodeChallenge { get; private set; }
+    public string? LastCodeChallengeMethod { get; private set; }
+    public string? LastRedirectUri { get; private set; }
+    public string? LastBuiltUrl { get; private set; }
+    public string? LastCode { get; private set; }
+    public string? LastCodeVerifier { get; private set; }
+    public IReadOnlyList<string> LastExchangePermissions { get; private set; } = [];
+    public string? LastSilentCache { get; private set; }
+    public string? LastSilentAccountId { get; private set; }
+    public IReadOnlyList<string> LastSilentPermissions { get; private set; } = [];
+    public Func<ConnectionEntity, IReadOnlyList<string>, DelegatedExchangeResult>? ExchangeResponder { get; set; }
+    public Func<ConnectionEntity, string, string, IReadOnlyList<string>, DelegatedSilentTokenResult>? SilentResponder { get; set; }
+
+    public string BuildAuthorizationUrl(
+        ConnectionEntity connection,
+        IReadOnlyList<string> graphPermissions,
+        string state,
+        string codeChallenge,
+        string redirectUri)
+    {
+        LastState = state;
+        LastCodeChallenge = codeChallenge;
+        LastRedirectUri = redirectUri;
+        LastExchangePermissions = graphPermissions;
+        LastBuiltUrl = MsalDelegatedOAuthClient.BuildAuthorizationUrl(
+            "https://login.microsoftonline.com", connection, graphPermissions, state, codeChallenge, redirectUri);
+        return LastBuiltUrl;
+    }
+
+    public Task<DelegatedExchangeResult> ExchangeAuthorizationCodeAsync(
+        ConnectionEntity connection,
+        IReadOnlyList<string> graphPermissions,
+        string code,
+        string codeVerifier,
+        string redirectUri,
+        CancellationToken cancellationToken)
+    {
+        ExchangeCalls++;
+        LastCode = code;
+        LastCodeVerifier = codeVerifier;
+        LastRedirectUri = redirectUri;
+        LastExchangePermissions = graphPermissions;
+        var result = ExchangeResponder?.Invoke(connection, graphPermissions) ?? SuccessExchange(connection, graphPermissions);
+        return Task.FromResult(result);
+    }
+
+    public Task<DelegatedSilentTokenResult> AcquireTokenSilentlyAsync(
+        ConnectionEntity connection,
+        string protectedTokenCache,
+        string accountId,
+        IReadOnlyList<string> graphPermissions,
+        CancellationToken cancellationToken)
+    {
+        SilentCalls++;
+        LastSilentCache = protectedTokenCache;
+        LastSilentAccountId = accountId;
+        LastSilentPermissions = graphPermissions;
+        var result = SilentResponder?.Invoke(connection, protectedTokenCache, accountId, graphPermissions) ?? SuccessSilent(graphPermissions);
+        return Task.FromResult(result);
+    }
+
+    public DelegatedExchangeResult SuccessExchange(ConnectionEntity connection, IReadOnlyList<string> permissions) =>
+        new()
+        {
+            Success = true,
+            ProtectedTokenCache = FixtureProtectedCache,
+            AccountId = "fixture-delegated-account.tenant",
+            ObjectId = DefaultUserId,
+            TenantId = connection.TenantId,
+            UserPrincipalName = "delegated.user@contoso.example",
+            DisplayName = "Delegated Fixture User",
+            GrantedScopes = permissions.ToHashSet(StringComparer.OrdinalIgnoreCase),
+        };
+
+    public DelegatedSilentTokenResult SuccessSilent(IReadOnlyList<string> permissions) =>
+        new()
+        {
+            Success = true,
+            AccessToken = FixtureAccessToken,
+            ExpiresOn = timeProvider.GetUtcNow().AddMinutes(20),
+            GrantedScopes = permissions.ToHashSet(StringComparer.OrdinalIgnoreCase),
+            ProtectedTokenCache = FixtureRotatedCache,
+        };
 }
 
 public sealed class FixtureGraphProvider : IMicrosoft365Provider

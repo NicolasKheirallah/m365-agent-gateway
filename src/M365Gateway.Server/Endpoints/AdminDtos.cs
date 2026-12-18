@@ -264,3 +264,8 @@ public sealed record SecurityOverviewView(
     IReadOnlyList<FindingView> Findings,
     IReadOnlyList<PermissionExposureView> PermissionExposure,
     IReadOnlyList<CredentialHealthView> CredentialHealth);
+
+public sealed class DelegatedSessionRevokeRequest
+{
+    public string? Reason { get; set; }
+}

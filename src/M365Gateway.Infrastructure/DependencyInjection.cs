@@ -64,6 +64,9 @@ public static class DependencyInjection
         services.AddScoped<MsalConnectionTokenService>();
         services.AddScoped<IOnBehalfOfTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
         services.AddScoped<IApplicationTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
+        services.AddScoped<IDelegatedOAuthClient, MsalDelegatedOAuthClient>();
+        services.AddScoped<IDelegatedTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
+        services.AddScoped<DelegatedOAuthService>();
 
         services.AddSingleton<BuiltInPolicyEvaluator>();
         services.AddSingleton<OpaPolicyEvaluator>();

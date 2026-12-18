@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography.X509Certificates;
 using Azure.Core;
 using Azure.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -41,10 +42,12 @@ public sealed class MsalConnectionTokenService(
     IOptions<GatewaySettings> settings,
     GatewayDbContext db,
     TimeProvider timeProvider,
-    ILogger<MsalConnectionTokenService> logger) : IOnBehalfOfTokenProvider, IApplicationTokenProvider
+    IDelegatedOAuthClient delegatedOAuthClient,
+    ILogger<MsalConnectionTokenService> logger) : IOnBehalfOfTokenProvider, IApplicationTokenProvider, IDelegatedTokenProvider
 {
     public const string GraphScopePrefix = "https://graph.microsoft.com/";
     private readonly ConcurrentDictionary<string, IConfidentialClientApplication> _apps = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _sessionGates = new(StringComparer.Ordinal);
 
     public async Task<TokenAcquisitionResult> ExchangeAsync(
         string connectionId,
@@ -171,6 +174,94 @@ public sealed class MsalConnectionTokenService(
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return Fail("token_timeout", "Downstream token acquisition timed out.");
+        }
+    }
+
+    public async Task<TokenAcquisitionResult> AcquireAsync(
+        string connectionId,
+        string sessionId,
+        IReadOnlyList<string> graphPermissions,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return Fail("session_invalid", "A delegated session credential is required for this operation.");
+        }
+        if (graphPermissions.Count == 0)
+        {
+            return Fail("no_delegated_permissions", "This operation has no delegated permission contract.");
+        }
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == connectionId, cancellationToken);
+        if (connection is null || connection.Status != ConnectionStatus.Active || connection.Provider != "graph")
+        {
+            return Fail("connection_unavailable", "The Microsoft 365 connection is not active.");
+        }
+        if (connection.AuthenticationMode != Core.Auth.AuthenticationMode.Delegated)
+        {
+            return Fail("auth_mode_mismatch", "This connection is not configured for interactive delegated sessions.");
+        }
+
+        var gate = _sessionGates.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            var now = timeProvider.GetUtcNow();
+            var session = await db.DelegatedSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+            if (session is null || session.ConnectionId != connection.Id ||
+                !string.Equals(session.TenantId, connection.TenantId, StringComparison.Ordinal) ||
+                !string.Equals(session.ClientAppId, connection.ClientId, StringComparison.OrdinalIgnoreCase) ||
+                session.RevokedAt is not null || session.ExpiresAt <= now ||
+                string.IsNullOrWhiteSpace(session.ProtectedTokenCache) || string.IsNullOrWhiteSpace(session.MsalAccountId))
+            {
+                return Fail("session_invalid", "The delegated session is expired, revoked, or not active for this connection.");
+            }
+
+            var result = await delegatedOAuthClient.AcquireTokenSilentlyAsync(
+                connection, session.ProtectedTokenCache, session.MsalAccountId, graphPermissions, cancellationToken);
+            if (!result.Success || string.IsNullOrWhiteSpace(result.AccessToken) || result.ExpiresOn <= timeProvider.GetUtcNow())
+            {
+                var errorCode = string.IsNullOrWhiteSpace(result.ErrorCode) ? "token_acquisition_failed" : result.ErrorCode;
+                var safeMessage = string.IsNullOrWhiteSpace(result.SafeMessage)
+                    ? "A delegated Microsoft Graph token could not be acquired."
+                    : result.SafeMessage;
+                return Fail(errorCode, safeMessage);
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.ProtectedTokenCache))
+            {
+                var refreshedAt = timeProvider.GetUtcNow();
+                var updated = await db.DelegatedSessions
+                    .Where(s => s.Id == sessionId && s.RevokedAt == null && s.ExpiresAt > refreshedAt)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(s => s.ProtectedTokenCache, result.ProtectedTokenCache!)
+                        .SetProperty(s => s.LastRefreshedAt, refreshedAt), cancellationToken);
+                if (updated != 1)
+                {
+                    return Fail("session_invalid", "The delegated session was revoked or expired during token acquisition.");
+                }
+            }
+
+            return new TokenAcquisitionResult(true, new DownstreamCredential
+            {
+                AccessToken = result.AccessToken,
+                ExpiresOn = result.ExpiresOn,
+                GrantedScopes = result.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase),
+                GrantedRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                IsSynthetic = false,
+            }, string.Empty, string.Empty);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Fail("token_timeout", "Delegated Microsoft Graph token acquisition timed out.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Delegated token acquisition failed for connection {ConnectionId} ({ErrorType}).", connectionId, ex.GetType().Name);
+            return Fail("token_acquisition_failed", "A delegated Microsoft Graph token could not be acquired.");
+        }
+        finally
+        {
+            gate.Release();
         }
     }
 

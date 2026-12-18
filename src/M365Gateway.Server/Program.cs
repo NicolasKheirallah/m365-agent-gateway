@@ -166,6 +166,7 @@ app.MapGet("/health/ready", async (GatewayDbContext db, IPolicyEngine policyEngi
 });
 
 app.MapAdminEndpoints();
+app.MapDelegatedOAuthEndpoints();
 app.MapMcp("/mcp").RequireAuthorization(GatewayAuthenticationDefaults.AgentPolicy);
 
 var wwwRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
