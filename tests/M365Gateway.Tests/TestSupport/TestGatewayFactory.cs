@@ -17,9 +17,13 @@ public sealed class TestGatewayFactory : WebApplicationFactory<Program>
     public const string TestAudience = "api://m365-gateway-tests";
     public const string TestClientId = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 
-    public TestGatewayFactory(Action<IServiceCollection>? configureServices = null, IDictionary<string, string?>? extraConfig = null)
+    public TestGatewayFactory(
+        Action<IServiceCollection>? configureServices = null,
+        IDictionary<string, string?>? extraConfig = null,
+        string environmentName = "Development")
     {
         _configureServices = configureServices;
+        _environmentName = environmentName;
         Clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 18, 21, 0, 0, TimeSpan.Zero));
         DataDirectory = Path.Combine(Path.GetTempPath(), "m365-gateway-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(DataDirectory);
@@ -30,6 +34,7 @@ public sealed class TestGatewayFactory : WebApplicationFactory<Program>
     }
 
     private readonly Action<IServiceCollection>? _configureServices;
+    private readonly string _environmentName;
     public MutableTimeProvider Clock { get; }
     public string DataDirectory { get; }
     public string AdminKey { get; }
@@ -39,7 +44,7 @@ public sealed class TestGatewayFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(_environmentName);
         var settings = new Dictionary<string, string?>
         {
             ["Gateway:DataDirectory"] = DataDirectory,

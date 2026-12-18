@@ -9,7 +9,7 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 
 | Feature | Status | Evidence / notes |
 |---|---|---|
-| `POST /mcp` MCP Streamable HTTP, stateless, official C# SDK 2.5.0 | Offline-verified | 8 MCP tests with official SDK client; E2E fixture client uses official TypeScript SDK; legacy SSE disabled |
+| `POST /mcp` MCP Streamable HTTP, stateless, official C# SDK 2.5.0 | Offline-verified | 10 MCP tests with official SDK client; E2E fixture client uses official TypeScript SDK; legacy SSE disabled |
 | `tools/list` filtered by authenticated agent/policy/connection | Offline-verified | Read-only vs standard agent tool counts; E2E startup check |
 | `tools/call` structured envelope (`content` text + `structuredContent`) | Offline-verified | Envelope includes `data`, safe `error`, `approval`, `meta` provenance/audit |
 | `X-Correlation-Id` propagation | Offline-verified | Normalized to safe request ID; audit correlation |
@@ -26,6 +26,7 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 | Gateway agent API keys | Offline-verified | `m365agt_` 256-bit random, shown once, SHA-256 stored; rejected on admin API and on OBO/Delegated/WorkIq connections; rotate/disable/enable/revoke |
 | Bootstrap administrator key | Offline-verified | `m365adm_`, local dev file or env; Production requires explicit `AllowBootstrapKey=true` and strong key; not Entra |
 | Entra administrator tokens (`Gateway.Administrator` role) | Offline-verified with fixtures; **live-unverified** | Validated audience/issuer/tenant/allowed client/scope/role; role required for admin API |
+| Entra administrator onboarding before first connection | Offline-verified with signed fixtures | Explicit `Gateway:Entra:AllowedTenants` GUID allowlist lets role-bearing admin tokens register first Graph connection without bootstrap enabled; non-admin tokens gain no agent access; malformed entries ignored |
 | Mode A: interactive delegated sessions | **Not implemented** | `m365dlg_` rejected; `Delegated` connection fails closed; no interactive token cache |
 | Work IQ delegated tools | **Not implemented** | Research only; 11-tool catalog has no Work IQ tool; see [research](docs/research/WORK_IQ_LIMITATIONS.md) |
 | Mock delegated mode | Synthetic-only | Mock provider only; fails closed if principal/credential does not match; every result labelled synthetic |
@@ -89,7 +90,9 @@ Executable modes in this slice are mock, OBO (fixture-verified offline), and App
 | Security findings, permission exposure, credential health | Offline-verified | Deterministic local checks; includes synthetic/info findings; E2E |
 | Diagnostics validation matrix | Offline-verified | Explicit synthetic/exercised/live-unverified/not-implemented rows; console |
 | Cost/billing metering | **Not implemented** | API/UI explicitly say `not_metered`; gateway counters are not billing |
-| Production migrations, backup automation | **Not implemented** | `EnsureCreated` alpha schema; manual backup runbook |
+| Versioned schema migrations, SQLite WAL, busy timeout | Offline-verified | Initial EF Core migration applied at startup; migration test verifies tables/history/WAL/idempotence; runtime and integration tests use migrations |
+| Migration rollback automation, backup automation | **Not implemented** | No historical upgrade rehearsals or automated backup; manual backup runbook |
+| MCP client compatibility examples / matrix | Docs verified against official sources; **not executed in those clients** | Official C# and TypeScript SDK clients are exercised; Claude Code, Codex, OpenCode, Hermes configs documented in [CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) |
 
 ## Admin console views
 
@@ -114,7 +117,7 @@ horizontally within labelled regions on narrow screens.
 |---|---|---|
 | Multi-stage Dockerfile (Node admin build + .NET publish + non-root ASP.NET runtime, healthcheck) | Static-validated only | Docker unavailable here; image not built/run |
 | Compose with gateway + OPA sidecar, loopback port, read-only containers, health/WAL caveats | Static-validated only | Compose not run; `.env` required for real values |
-| Helm chart (one replica, Recreate, PVC, probes, OPA deployment/service/ConfigMap, optional ingress/network policy/PDB) | Static-validated only | Helm/Kubernetes unavailable; not rendered/installed |
+| Helm chart (one replica, Recreate, PVC, probes, OPA deployment/service/ConfigMap, optional ingress/network policy/PDB, values schema) | **Linted/rendered offline; not installed** | Helm 3.19.0 strict lint and default/alternate renders validated by `verify-deploy.mjs`; schema rejects replicas>1 and `:latest`; no cluster was available |
 | GitHub Actions CI + security workflows + Dependabot | Static-validated only | Workflows not executed on GitHub here |
 | SQLite persistence / local data protection keys | Offline-verified in tests | Single-node only; alpha schema |
 | PostgreSQL, Redis/Valkey, distributed rate limit/locks, HA | **Not implemented** | Required before multi-replica operation |

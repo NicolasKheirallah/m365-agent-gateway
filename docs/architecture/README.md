@@ -53,7 +53,7 @@ adapter.
 | Module | Responsibility | Evidence |
 |---|---|---|
 | `src/M365Gateway.Core` | Auth modes, principal, tool catalog contracts, provider abstraction, policy document/decision records | Pure contracts; compiled into all projects |
-| `src/M365Gateway.Infrastructure` | EF Core SQLite persistence, Entra token validation, MSAL token services, policy engines, approvals, audit chain, rate limiter, mock and Graph providers, execution pipeline, admin services | 49 backend tests (xUnit) |
+| `src/M365Gateway.Infrastructure` | EF Core SQLite persistence + migrations/WAL, Entra token validation, MSAL token services, policy engines, approvals, audit chain, rate limiter, mock and Graph providers, execution pipeline, admin services | 59 backend tests (xUnit) |
 | `src/M365Gateway.Server` | ASP.NET Core host, bearer authentication handler, stateless MCP endpoint, admin API, security headers, health endpoints, static console hosting | Included in MCP/Security integration tests via `WebApplicationFactory` |
 | `apps/admin-console` | React 19 + Fluent UI React v9 operator console; TypeScript strict; Vite build emitted into `Server/wwwroot/admin` | 17 Vitest tests; Playwright E2E, Axe, screenshots |
 | `policies/rego` | Rego mirror of the deny-by-default policy contract and native Rego tests | `opa check --strict`, 16/16 `opa test`, 4 C# OPA tests including parity |
@@ -194,7 +194,9 @@ erDiagram
 
 The connection credential itself is **not** stored in the database by the admin API; it is read from
 `Gateway:ConnectionCredentials:<connectionId>` configuration at runtime. The schema is created with
-`EnsureCreated` for alpha and has no migration history yet.
+versioned EF Core migrations at startup; SQLite WAL and a busy timeout are configured, and unique
+indexes protect key hashes, Entra client bindings, and each audit event's predecessor hash. Rollback
+automation and multi-version upgrade rehearsals remain pending.
 
 ## Deployment topology
 
@@ -208,10 +210,11 @@ flowchart LR
     GW -. "live-unverified" .-> MS["Microsoft Entra + Graph"]
 ```
 
-Docker Compose (`deploy/docker-compose.yml`) and Helm (`deploy/helm/m365-agent-gateway`) are
-**static assets only** in this repository state: neither Docker nor Helm/Kubernetes was available
-to run them. Both pin one replica and a persistent `/data` volume. Redis, PostgreSQL, and a
-Kubernetes operator are not implemented. See [DEPLOYMENT.md](../../DEPLOYMENT.md) and
+Docker Compose (`deploy/docker-compose.yml`) was not executed here; Helm
+(`deploy/helm/m365-agent-gateway`) is linted and rendered offline with Helm 3.19.0 and a schema that
+forbids multi-replica overrides, but no Kubernetes cluster was available. Both pin one replica and
+a persistent `/data` volume. Redis, PostgreSQL, and a Kubernetes operator are not implemented. See
+[DEPLOYMENT.md](../../DEPLOYMENT.md) and
 [deploy/README.md](../../deploy/README.md).
 
 ## Related documents

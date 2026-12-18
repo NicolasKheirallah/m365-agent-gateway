@@ -12,5 +12,6 @@ Next steps:
    kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "m365-agent-gateway.fullname" . }} 8080:{{ .Values.service.port }}
 4. Check /health/ready and open /admin/.
 
-Status: the chart has been statically validated only (no Helm/Kubernetes runtime was available
-in the build environment). See DEPLOYMENT.md and QUALITY_SCORECARD.md.
+Status: the chart is linted and rendered offline with Helm 3.19.0 including values.schema.json
+guards, but has not been installed on a Kubernetes cluster in the authoring environment.
+See DEPLOYMENT.md and QUALITY_SCORECARD.md.

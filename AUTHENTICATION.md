@@ -49,12 +49,18 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
   shared environments.
 - The bootstrap admin is an operator for managing gateway records; it is **not** Microsoft Entra,
   is not an agent, and cannot call `/mcp`. Use Entra administrator role tokens for shared
-  deployments once onboarding is complete. A fresh Production database has no Graph connection
-  yet, so Entra admin tokens cannot be validated until an operator registers one: enable bootstrap
-  access explicitly with a high-entropy key for initial onboarding, register the Graph
-  connection(s), verify an Entra admin token works, then remove the bootstrap key, set
-  `AllowBootstrapKey=false`, and restart. See
-  [DEPLOYMENT.md](DEPLOYMENT.md#first-administrator-access-important).
+  deployments once onboarding is complete. Two onboarding paths exist:
+  - **Entra administrator onboarding (preferred):** add the tenant GUID and administrator client
+    ID to `Gateway:Entra:AllowedTenants` / `AllowedClientIds`, configure audience and role, and
+    deploy with no bootstrap key. A validated `Gateway.Administrator` token can register the first
+    Graph connection. Allowed tenants alone grant no user/agent access: OBO mapping still needs a
+    unique active agent bound to an active Graph connection.
+  - **Bootstrap onboarding (local evaluation / break-glass):** enable bootstrap explicitly with a
+    high-entropy key to register the first Graph connection and configure Entra; verify Entra
+    administrator access works, then remove the bootstrap key, set `AllowBootstrapKey=false`, and
+    restart. Security diagnostics flag active bootstrap access in Production as high severity.
+
+  See [DEPLOYMENT.md](DEPLOYMENT.md#first-administrator-access-important).
 
 ## Entra access tokens
 
@@ -68,6 +74,7 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
       "GatewayAudience": "api://<gateway-app-client-id>",
       "ApiScope": "access_as_user",
       "AllowedClientIds": ["<calling-client-app-id>"],
+      "AllowedTenants": ["<onboarding-tenant-guid>"],
       "ClockSkewSeconds": 60
     }
   }
@@ -75,7 +82,7 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
 ```
 
 Environment form: `Gateway__Entra__GatewayAudience`, `Gateway__Entra__AllowedClientIds__0`,
-`Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
+`Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
 
 ### Validation performed
 
@@ -83,8 +90,10 @@ Environment form: `Gateway__Entra__GatewayAudience`, `Gateway__Entra__AllowedCli
 
 1. Token is readable, bounded (≤16 KiB), signed, and uses **RS256** only (unsigned, `none`, and
    HMAC/other algorithms are rejected).
-2. Tenant (`tid`) is a GUId present in the active Graph connection tenants. Unregistered or
-   non-GUID tenants are rejected **before** metadata is fetched.
+2. Tenant (`tid`) is a GUID present in the active Graph connection tenants or the explicit
+   `AllowedTenants` onboarding allowlist. Unregistered or non-GUID tenants are rejected
+   **before** metadata is fetched. Allowed onboarding tenants do not authenticate non-admin users
+   or agents without a matching active agent/connection registration.
 3. OpenID Connect signing metadata is fetched from
    `{AuthorityHost}/{tid}/v2.0/.well-known/openid-configuration` and cached per tenant. Signature,
    issuer `{AuthorityHost}/{tid}/v2.0`, audience (`GatewayAudience`), not-before/expiry with

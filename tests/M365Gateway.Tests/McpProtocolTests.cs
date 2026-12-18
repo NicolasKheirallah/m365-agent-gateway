@@ -411,4 +411,84 @@ public sealed class McpProtocolTests
         using var verify = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/audit/verify"));
         Assert.True(verify.RootElement.GetProperty("valid").GetBoolean());
     }
+
+    [Fact]
+    public async Task Approved_unconsumed_approval_expires_and_rejecting_an_expired_request_is_refused()
+    {
+        using var factory = new TestGatewayFactory();
+        await using var agent = await ConnectAsync(factory, factory.AgentKey);
+        using var admin = factory.CreateAdminClient();
+
+        // Approved but never consumed: expiry sweep must move it out of Approved so history and
+        // retries cannot imply the approval is still executable indefinitely.
+        var approvedCall = await CallAsync(agent, "m365_send_email", EmailArgs("Approved then expired"));
+        var approvedId = approvedCall.Envelope.Approval!.ApprovalId;
+        using var approve = await admin.PostAsJsonAsync($"/api/admin/approvals/{approvedId}/approve", new { comment = "Approved; agent never retried." });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        // Pending request that expires without a decision.
+        var pendingCall = await CallAsync(agent, "m365_send_email", EmailArgs("Pending then expired"));
+        var pendingId = pendingCall.Envelope.Approval!.ApprovalId;
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(16));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+            Assert.Equal(2, await approvals.ExpireDueAsync(CancellationToken.None));
+        }
+
+        var approvedDetail = await GetAdminJsonAsync(factory, $"/api/admin/approvals/{approvedId}");
+        Assert.Equal("expired", approvedDetail.GetProperty("approval").GetProperty("status").GetString());
+        var pendingDetail = await GetAdminJsonAsync(factory, $"/api/admin/approvals/{pendingId}");
+        Assert.Equal("expired", pendingDetail.GetProperty("approval").GetProperty("status").GetString());
+
+        using var rejectExpired = await admin.PostAsJsonAsync($"/api/admin/approvals/{pendingId}/reject", new { comment = "Too late" });
+        Assert.Equal(HttpStatusCode.Conflict, rejectExpired.StatusCode);
+        using var rejectBody = JsonDocument.Parse(await rejectExpired.Content.ReadAsStringAsync());
+        Assert.False(rejectBody.RootElement.GetProperty("success").GetBoolean());
+        Assert.Equal("approval_expired", rejectBody.RootElement.GetProperty("reasonCode").GetString());
+        // The refused rejection must not rewrite the terminal Expired state.
+        Assert.Equal("expired", (await GetAdminJsonAsync(factory, $"/api/admin/approvals/{pendingId}")).GetProperty("approval").GetProperty("status").GetString());
+
+        // Replaying the previously approved and expired call needs a fresh human approval.
+        var retried = await CallAsync(agent, "m365_send_email", EmailArgs("Approved then expired"));
+        Assert.Equal(ToolResultStatuses.ApprovalRequired, retried.Envelope.Status);
+        Assert.NotEqual(approvedId, retried.Envelope.Approval?.ApprovalId);
+
+        var audit = await GetAdminJsonAsync(factory, "/api/admin/audit?tool=m365_send_email&limit=100");
+        var expiredEvents = audit.GetProperty("items").EnumerateArray()
+            .Where(item => item.GetProperty("eventType").GetString() == "approval.expired")
+            .ToArray();
+        Assert.Contains(expiredEvents, item => item.GetProperty("approvalId").GetString() == approvedId);
+        Assert.Contains(expiredEvents, item => item.GetProperty("approvalId").GetString() == pendingId);
+        Assert.True((await GetAdminJsonAsync(factory, "/api/admin/audit/verify")).GetProperty("valid").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Tools_list_does_not_advertise_tools_when_the_active_policy_tenant_bound_excludes_the_connection()
+    {
+        using var factory = new TestGatewayFactory();
+        using var admin = factory.CreateAdminClient();
+        var policy = await GetAdminJsonAsync(factory, "/api/admin/policies/pol_standard");
+        var version = policy.GetProperty("version").GetInt32();
+        var document = JsonNode.Parse(policy.GetProperty("document").GetRawText())!;
+        document["allowedTenants"] = new JsonArray("99999999-9999-4999-8999-999999999999");
+        using var update = await admin.PutAsync(
+            "/api/admin/policies/pol_standard",
+            new StringContent(JsonSerializer.Serialize(new
+            {
+                expectedVersion = version,
+                description = "Tenant-bound policy used to verify list/execution consistency.",
+                document,
+                changeNote = "E2E test: exclude the mock connection tenant.",
+            }, JsonOptions), Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        await using var standard = await ConnectAsync(factory, factory.AgentKey);
+        Assert.Empty(await standard.ListToolsAsync());
+        var profile = await CallAsync(standard, "m365_user_profile");
+        Assert.True(profile.Raw.IsError);
+        Assert.Equal(ToolResultStatuses.Denied, profile.Envelope.Status);
+        Assert.Equal("policy_denied", profile.Envelope.Error?.Code);
+    }
 }

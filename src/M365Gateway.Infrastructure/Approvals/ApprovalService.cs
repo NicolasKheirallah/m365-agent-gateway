@@ -212,10 +212,14 @@ public sealed class ApprovalService(
     public async Task MarkCompletedAsync(ApprovalEntity approval, string correlationId, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        await db.Approvals.Where(a => a.Id == approval.Id && a.Status == ApprovalStatus.Consumed)
+        var updated = await db.Approvals.Where(a => a.Id == approval.Id && a.Status == ApprovalStatus.Consumed)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Status, ApprovalStatus.Completed)
                 .SetProperty(a => a.CompletedAt, now), cancellationToken);
+        if (updated != 1)
+        {
+            throw new InvalidOperationException($"Approval {approval.Id} could not transition from Consumed to Completed.");
+        }
         await AppendApprovalAudit(approval, "approval.completed", "completed", correlationId, "approved_action_completed", cancellationToken);
     }
 
@@ -227,11 +231,15 @@ public sealed class ApprovalService(
         }
 
         var now = timeProvider.GetUtcNow();
-        await db.Approvals.Where(a => a.Id == approval.Id && a.Status == ApprovalStatus.Consumed)
+        var updated = await db.Approvals.Where(a => a.Id == approval.Id && a.Status == ApprovalStatus.Consumed)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Status, terminalStatus)
                 .SetProperty(a => a.FailureCode, failureCode)
                 .SetProperty(a => a.CompletedAt, now), cancellationToken);
+        if (updated != 1)
+        {
+            throw new InvalidOperationException($"Approval {approval.Id} could not transition from Consumed to {terminalStatus}.");
+        }
         await AppendApprovalAudit(approval, "approval.execution_failed", terminalStatus == ApprovalStatus.Indeterminate ? "indeterminate" : "failed",
             correlationId, failureCode, cancellationToken);
     }
@@ -252,7 +260,7 @@ public sealed class ApprovalService(
         if (updated != 1)
         {
             if (entity is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
-            if (entity.Status == ApprovalStatus.Pending && entity.ExpiresAt <= now)
+            if (entity.Status == ApprovalStatus.Expired || (entity.Status == ApprovalStatus.Pending && entity.ExpiresAt <= now))
             {
                 return new ApprovalOperationResult(false, entity, "approval_expired", "The approval request has expired.");
             }
@@ -268,7 +276,7 @@ public sealed class ApprovalService(
         var now = timeProvider.GetUtcNow();
         var safeComment = NormalizeComment(comment);
         var updated = await db.Approvals
-            .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending)
+            .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Status, ApprovalStatus.Rejected)
                 .SetProperty(a => a.DecidedAt, now)
@@ -279,6 +287,10 @@ public sealed class ApprovalService(
         if (updated != 1)
         {
             if (entity is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+            if (entity.Status == ApprovalStatus.Expired || (entity.Status == ApprovalStatus.Pending && entity.ExpiresAt <= now))
+            {
+                return new ApprovalOperationResult(false, entity, "approval_expired", "The approval request has expired.");
+            }
             return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
         }
 
@@ -290,14 +302,14 @@ public sealed class ApprovalService(
     {
         var now = timeProvider.GetUtcNow();
         var due = await db.Approvals.AsNoTracking()
-            .Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now)
-            .Select(a => new { a.Id, a.AgentId, a.ToolName, a.TenantId, a.UserObjectId, a.PolicyId, a.PolicyVersion })
+            .Where(a => (a.Status == ApprovalStatus.Pending || a.Status == ApprovalStatus.Approved) && a.ExpiresAt <= now)
+            .Select(a => new { a.Id, a.Status, a.AgentId, a.ToolName, a.TenantId, a.UserObjectId, a.PolicyId, a.PolicyVersion })
             .ToListAsync(cancellationToken);
         var count = 0;
         foreach (var item in due)
         {
             var updated = await db.Approvals
-                .Where(a => a.Id == item.Id && a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now)
+                .Where(a => a.Id == item.Id && (a.Status == ApprovalStatus.Pending || a.Status == ApprovalStatus.Approved) && a.ExpiresAt <= now)
                 .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, ApprovalStatus.Expired), cancellationToken);
             if (updated == 1)
             {
@@ -317,6 +329,10 @@ public sealed class ApprovalService(
                     ApprovalId = item.Id,
                     Outcome = "expired",
                     ReasonCode = "approval_expired",
+                    Metadata = new Dictionary<string, string>
+                    {
+                        ["previousStatus"] = item.Status.ToString().ToLowerInvariant(),
+                    },
                 }, cancellationToken);
             }
         }

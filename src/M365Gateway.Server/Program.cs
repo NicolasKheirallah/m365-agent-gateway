@@ -122,8 +122,9 @@ app.MapGet("/health/live", (TimeProvider timeProvider) => Results.Json(new
     timestamp = timeProvider.GetUtcNow(),
 }));
 
-app.MapGet("/health/ready", async (GatewayDbContext db, IPolicyEngine policyEngine, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+app.MapGet("/health/ready", async (GatewayDbContext db, IPolicyEngine policyEngine, TimeProvider timeProvider, ILoggerFactory loggerFactory, CancellationToken cancellationToken) =>
 {
+    var logger = loggerFactory.CreateLogger("ReadinessProbe");
     var databaseOk = false;
     try
     {
@@ -131,8 +132,9 @@ app.MapGet("/health/ready", async (GatewayDbContext db, IPolicyEngine policyEngi
         dbTimeout.CancelAfter(TimeSpan.FromSeconds(2));
         databaseOk = await db.Database.CanConnectAsync(dbTimeout.Token);
     }
-    catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException)
+    catch (Exception ex)
     {
+        logger.LogDebug("Database readiness probe failed ({ErrorType}).", ex.GetType().Name);
         databaseOk = false;
     }
 
@@ -143,8 +145,9 @@ app.MapGet("/health/ready", async (GatewayDbContext db, IPolicyEngine policyEngi
         policyTimeout.CancelAfter(TimeSpan.FromSeconds(3));
         policyHealth = await policyEngine.CheckHealthAsync(policyTimeout.Token);
     }
-    catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException)
+    catch (Exception ex)
     {
+        logger.LogDebug("Policy readiness probe failed ({ErrorType}).", ex.GetType().Name);
         policyHealth = new PolicyEngineHealth(false, "Policy health check unavailable.", policyEngine.Name, timeProvider.GetUtcNow());
     }
 

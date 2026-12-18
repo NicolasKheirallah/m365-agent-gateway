@@ -1,10 +1,12 @@
 # Deployment
 
-> **Runtime not verified here.** Docker, Docker Compose, Helm, Kubernetes, and `az` were not
-> available in the authoring environment. The assets below are **statically validated** by
+> **Runtime not verified here.** Docker, Docker Compose, a Kubernetes cluster, and `az` were not
+> available in the authoring environment. Assets are statically validated and the Helm chart is
+> linted/rendered offline (including schema guards and alternate values) by
 > `node scripts/verify-deploy.mjs`; no image was built, no container was started, and no chart was
-> rendered/installed. Treat the commands as operator instructions to validate in your environment,
-> not as a tested deployment claim. The gateway is **not production-ready** in this alpha.
+> installed on a cluster. Treat the commands as operator instructions to validate in your
+> environment, not as a tested deployment claim. The gateway is **not production-ready** in this
+> alpha.
 
 ## Supported topology in this slice
 
@@ -82,32 +84,36 @@ Supply tenant-specific settings without committing them:
   `Gateway__ConnectionCredentials__<connectionId>__Kind`/`__ClientSecret`). The chart mounts it via
   `envFrom`.
 - Or set `extraEnv` entries with `valueFrom.secretKeyRef` using Kubernetes `EnvVar` shape.
-- `extraEnv` entries are appended after chart defaults, so `Gateway__Policy__Engine`/OPA URL can be
-  overridden, but ensure OPA remains reachable or switch engine deliberately.
+- `policy.engine` selects `Opa` (default when `opa.enabled=true`) or `BuiltIn` (default when the
+  sidecar is disabled). Setting `policy.engine=Opa` with no reachable OPA fails closed/readiness.
+  `extraEnv` entries are appended after chart defaults for additional settings.
 - No Secret template is shipped; create secrets with your secret manager/External Secrets. Never
   put credentials in `values.yaml` or git.
 - `persistence.existingClaim` lets you use a pre-provisioned PVC. `persistence.storageClass` selects
   a class for the generated PVC. Do not enable multiple replicas.
 - The ingress is disabled by default. Terminate TLS at ingress/proxy; do not expose plain HTTP
   broadly. `networkPolicy.enabled=true` restricts OPA ingress to gateway pods (verify your CNI).
-  The chart has not been rendered with Helm; template syntax/helpers/policy equality are statically
-  checked only.
+  Helm 3.19.0 `lint --strict` and offline `template` renders for default and alternate values pass
+  in `verify-deploy.mjs`, and `values.schema.json` rejects multiple replicas or `:latest` tags.
+  No Kubernetes API server/admission/CNI behavior was exercised.
 
 ## First administrator access (important)
 
-A fresh Production database is empty and **no Production seeding runs**. Entra administrator tokens
-only validate when an active Graph connection tenant exists, and connections are created through the
-admin API. Therefore initial onboarding requires one of:
+A fresh Production database is empty and **no Production seeding runs**. Initial onboarding paths:
 
-1. **Explicit bootstrap onboarding (documented path):** set a high-entropy
-   `Gateway__Admin__BootstrapKey` and `Gateway__Admin__AllowBootstrapKey=true` for the initial
-   deployment, sign in at `/admin/`, create the Graph connection(s) and policy/agent records,
-   configure Entra admin access, verify an Entra admin token works, then remove the bootstrap key
-   and set `AllowBootstrapKey=false` and restart. Security findings flag an active bootstrap admin
-   in Production as high severity; do not leave it enabled.
-2. **Pre-provisioned database** created by an operator-controlled bootstrap/migration procedure
-   (not automated in this alpha) that already contains an active Graph connection so Entra admin
-   validation can succeed.
+1. **Entra administrator onboarding (preferred):** configure `Gateway__Entra__AllowedTenants__0`
+   with the operator tenant GUID, `Gateway__Entra__AllowedClientIds__0` with the administrator
+   calling client ID, `Gateway__Entra__GatewayAudience`, and the `Gateway.Administrator` app role /
+   assignment. Deploy without a bootstrap key. A validated administrator token can then register
+   the first Graph connection through the API/console. Allowed tenants alone do not authenticate
+   non-admin users or agents; OBO still requires a unique active agent bound to an active Graph
+   connection. Remove the tenant from the onboarding allowlist later if desired.
+2. **Explicit bootstrap onboarding (fallback / break-glass):** if Entra admin tokens cannot be
+   configured yet, set a high-entropy `Gateway__Admin__BootstrapKey` and
+   `Gateway__Admin__AllowBootstrapKey=true` for the initial deployment, sign in at `/admin/`,
+   create the Graph connection(s) and policy/agent records, configure and verify Entra admin
+   access, then remove the bootstrap key, set `AllowBootstrapKey=false`, and restart. Security
+   findings flag an active bootstrap admin in Production as high severity; do not leave it on.
 
 Never use the Development generated key file in a shared/production deployment. `appsettings.json`
 defaults `AllowBootstrapKey=false` in Production, so an accidentally configured bootstrap key
@@ -120,12 +126,17 @@ Environment variables use double underscores for configuration sections. See
 [docs/OPERATIONS.md](docs/OPERATIONS.md) for the runbook.
 
 - **Storage:** `Gateway__DataDirectory=/data` (or mount that path) and optionally
-  `ConnectionStrings__Gateway`. Back up SQLite + `<DataDirectory>/keys` together. Schema is created
-  with `EnsureCreated`; migrations are not implemented.
+  `ConnectionStrings__Gateway`. Back up SQLite + `<DataDirectory>/keys` together. Startup applies
+  versioned EF Core migrations and enables SQLite WAL; the generated default connection string
+  sets a 30s busy timeout and foreign keys. Single replica only. No migration rollback automation
+  exists; rehearse upgrades/restores on a copy first. Databases from pre-migration alpha builds
+  (`EnsureCreated`, no migration history) must be recreated from configuration or manually
+  baselined; do not point an old database at a new build without review.
 - **Policy:** `Gateway__Policy__Engine=BuiltIn` (no external dependency) or `Opa` with
   `Gateway__Policy__OpaBaseUrl`, `OpaDecisionPath`, `OpaTimeoutMilliseconds`. OPA failure denies.
 - **Entra:** `Gateway__Entra__GatewayAudience`, `Gateway__Entra__AllowedClientIds__0...`,
-  `Gateway__Entra__ApiScope` (default `access_as_user`), `AuthorityHost` (HTTPS in production).
+  `Gateway__Entra__AllowedTenants__0...` (onboarding only), `Gateway__Entra__ApiScope` (default
+  `access_as_user`), `AuthorityHost` (HTTPS in production).
 - **Graph credentials:** `Gateway__ConnectionCredentials__<connectionId>__Kind` plus matching
   value. Kinds: `ClientSecret`, `ClientCertificate`, `ClientAssertionFile`, `ManagedIdentity`
   (managed identity supported for Application connections only; OBO requires an MSAL client
@@ -159,12 +170,13 @@ Not executed in this repository; complete in your tenant and record evidence:
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install
   --frozen-lockfile`); it validates YAML/JSON syntax, Dockerfile stages/users/healthcheck, Compose
-  safeguards, Helm helper/policy consistency, workflow permissions, and no literal credentials.
-  It cannot prove the image builds, Helm renders, or pod runs.
+  safeguards, Helm helper/policy consistency, Helm 3.19.0 lint/template/schema rendering, client
+  config examples, workflow permissions, and no literal credentials. It cannot prove the Docker
+  image builds, Compose starts, or a pod runs on Kubernetes.
 - After deployment in your environment, verify: `/health/ready`; `/admin/` loads over HTTPS; CSP and
   security headers present at the external ingress; admin/agent credential separation (agent key
   gets 403 on admin API); tool call through a real MCP client; approval pause + retry; audit chain
   verification; backup/restore; logs contain no bearer tokens/arguments; OPA failure denies.
-- Production hardening not implemented: DB migrations, HA/multi-replica coordination, WORM audit
+- Production hardening not implemented: migration rollback/upgrade rehearsals, HA/multi-replica coordination, WORM audit
   sink, secret manager plugin, automated certificate rotation, ingress/TLS templates, SBOM/signing,
   automated backup, container runtime validation.

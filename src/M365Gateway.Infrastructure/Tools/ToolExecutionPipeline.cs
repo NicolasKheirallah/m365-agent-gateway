@@ -75,10 +75,13 @@ public sealed class ToolExecutionPipeline(
         }
 
         var agentTools = ParseStringSet(agent.AllowedToolsJson);
+        var agentTenants = ParseStringSet(agent.AllowedTenantsJson);
+        if (!agentTenants.Contains(connection.TenantId)) return [];
         var allowedPatterns = document.AllowedTools ?? [];
         var deniedPatterns = document.DeniedTools ?? [];
         var mode = connection.AuthenticationMode;
         var result = new List<ToolDefinition>();
+        if (!(document.AllowedTenants ?? []).Contains(connection.TenantId)) return [];
         foreach (var tool in ToolCatalog.All)
         {
             if (!agentTools.Contains(tool.Name)) continue;
@@ -112,9 +115,11 @@ public sealed class ToolExecutionPipeline(
         var requestId = "req_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
         var correlation = NormalizeCorrelation(correlationId) ?? requestId;
         var now = timeProvider.GetUtcNow();
+        var telemetryTool = ToolCatalog.TryGet(toolName, out _) ? toolName : "unknown";
+        var providerStarted = false;
         using var activity = GatewayTelemetry.ActivitySource.StartActivity("tool.invocation");
         activity?.SetTag("gateway.request_id", requestId);
-        activity?.SetTag("mcp.tool.name", toolName);
+        activity?.SetTag("mcp.tool.name", telemetryTool);
 
         AgentEntity? agent = null;
         ConnectionEntity? connection = null;
@@ -169,7 +174,7 @@ public sealed class ToolExecutionPipeline(
             activity?.SetStatus(status == ToolResultStatuses.Completed ? ActivityStatusCode.Ok : ActivityStatusCode.Error, outcome);
             var tags = new TagList
             {
-                { "tool", toolName },
+                { "tool", telemetryTool },
                 { "status", status },
                 { "auth_mode", authMode?.ToString() ?? "none" },
             };
@@ -177,6 +182,10 @@ public sealed class ToolExecutionPipeline(
             GatewayTelemetry.ToolDuration.Record(elapsed, tags);
 
             long? auditId = null;
+            using var terminalAuditCts = (bestEffortAudit || providerStarted)
+                ? new CancellationTokenSource(TimeSpan.FromSeconds(10))
+                : null;
+            var auditToken = terminalAuditCts?.Token ?? cancellationToken;
             try
             {
                 var entry = await audit.AppendAsync(new AuditDraft
@@ -207,12 +216,12 @@ public sealed class ToolExecutionPipeline(
                         ["provider"] = provider ?? "gateway",
                         ["matchedRule"] = matchedRule ?? string.Empty,
                     },
-                }, cancellationToken);
+                }, auditToken);
                 auditId = entry.Id;
             }
-            catch (Exception ex) when (bestEffortAudit)
+            catch (Exception ex) when (bestEffortAudit || providerStarted)
             {
-                logger.LogCritical("Audit append failed after terminal action ({ErrorType}). Manual reconciliation is required.", ex.GetType().Name);
+                logger.LogCritical("Audit append failed after provider execution ({ErrorType}). Manual reconciliation is required.", ex.GetType().Name);
             }
 
             return BuildEnvelope(status, error, data, approval, dataSource, isSynthetic, provider, auditId);
@@ -578,6 +587,7 @@ public sealed class ToolExecutionPipeline(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(tool.TimeoutSeconds, 1, 120)));
         ProviderResult? providerResult;
+        providerStarted = true;
         try
         {
             providerResult = await provider.ExecuteAsync(executionIdentity, arguments, downstream, timeoutCts.Token);
@@ -647,7 +657,8 @@ public sealed class ToolExecutionPipeline(
         {
             try
             {
-                await approvals.MarkCompletedAsync(approvedToConsume, correlation, cancellationToken);
+                using var completionCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await approvals.MarkCompletedAsync(approvedToConsume, correlation, completionCts.Token);
             }
             catch (Exception ex)
             {
@@ -672,7 +683,10 @@ public sealed class ToolExecutionPipeline(
             if (approvedToConsume is null) return;
             try
             {
-                await approvals.MarkFailedAsync(approvedToConsume, markIndeterminate ? ApprovalStatus.Indeterminate : ApprovalStatus.Failed, failureCode, correlation, cancellationToken);
+                // The provider may already have accepted a write. Terminal approval bookkeeping
+                // must not be abandoned because the MCP client disconnected/cancelled.
+                using var terminalCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await approvals.MarkFailedAsync(approvedToConsume, markIndeterminate ? ApprovalStatus.Indeterminate : ApprovalStatus.Failed, failureCode, correlation, terminalCts.Token);
             }
             catch (Exception ex)
             {

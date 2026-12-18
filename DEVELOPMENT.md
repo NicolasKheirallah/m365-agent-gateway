@@ -8,10 +8,15 @@
 | Node.js / pnpm | 22.23.2 / 12.29.0 | Corepack can activate pnpm; admin console lockfile is `apps/admin-console/pnpm-lock.yaml` |
 | Chrome | stable | Playwright config uses channel `chrome` (no bundled browser download needed for local E2E) |
 | OPA | 1.23.3 | Required for policy checks and C# OPA parity/fail-closed tests; `bash scripts/bootstrap-tools.sh` downloads to `.tools/opa` |
+| Helm | 3.19.0 | Required by `verify-deploy.mjs` for chart lint/render/schema checks (no cluster); `bootstrap-tools.sh` downloads/checksums to `.tools/helm` |
+| dotnet-ef | 10.0.16 | Pinned in root `dotnet-tools.json`; `dotnet tool restore`, then `dotnet ef` from the repository root |
 | Docker / Helm / kubectl | not installed in authoring environment | Only deployment assets can be edited/static-validated here; runtime deployment is not verified |
 
 All commands run from the repository root unless noted. On Windows use Git Bash/WSL; the bootstrap
 script supports Linux/Darwin x64/arm64 and fails with instructions otherwise.
+
+`bootstrap-tools.sh` verifies the vendor-published SHA-256 for every OPA/Helm download. Both tools
+go under git-ignored `.tools/`.
 
 ## First-time setup
 
@@ -70,6 +75,10 @@ dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --filter
 .tools/opa check --strict policies/rego/gateway.rego policies/rego/gateway_test.rego
 .tools/opa test policies/rego -v
 
+# Helm offline validation (no cluster required; OPA downloaded for policy checks first)
+.tools/helm lint deploy/helm/m365-agent-gateway --strict
+.tools/helm template gateway deploy/helm/m365-agent-gateway -n m365-gateway >/tmp/gateway-rendered.yaml
+
 # Admin console
 pnpm --dir apps/admin-console typecheck
 pnpm --dir apps/admin-console test
@@ -95,6 +104,23 @@ BuiltIn policy engine. Playwright launches Chrome channel. The E2E suite include
 The E2E specs use the official TypeScript MCP SDK as a fixture client to generate real pending
 approvals against `/mcp`; the C# MCP tests use the official C# SDK. Neither claims live Microsoft
 connectivity.
+
+### Database migrations
+
+Startup applies EF Core migrations via `GatewayDatabaseBootstrapper` (and enables SQLite WAL). The
+initial migration lives in `src/M365Gateway.Infrastructure/Migrations/`. To add one:
+
+```bash
+dotnet tool restore
+dotnet build src/M365Gateway.Server/M365Gateway.Server.csproj -c Release --nologo
+dotnet ef migrations add <Name> --project src/M365Gateway.Infrastructure \
+  --startup-project src/M365Gateway.Server --output-dir Migrations --configuration Release --no-build
+```
+
+`--configuration Release` matters: the design-time startup assembly must include the EF Design
+dependencies from the Release build. Review generated migration/snapshot changes. Startup
+migrations are for the supported single replica; rehearse upgrades on a copy and never commit a
+SQLite database.
 
 ## Test architecture
 
@@ -158,6 +184,8 @@ honest: synthetic-only, offline-verified, live-unverified, not implemented, stat
   adjust to a Playwright-installed Chromium in your environment.
 - **OPA tests fail with binary not found:** run `bash scripts/bootstrap-tools.sh` or set
   `OPA_BINARY` to an executable OPA 1.23.x binary.
+- **Helm chart check fails with Helm not found:** run `bash scripts/bootstrap-tools.sh` or set
+  `HELM_BINARY`. Chart schema validation requires Helm 3.19.x; no Kubernetes cluster is required.
 - **OPA parity timeouts:** ensure loopback port binding is allowed and `OPA_BINARY` runs directly;
   the test harness starts `opa run --server --addr 127.0.0.1:<free port>` and waits for the policy
   to load.

@@ -123,11 +123,21 @@ public sealed class GatewayAuthenticationHandler(
     {
         var entra = settings.Value.Entra;
         var allowedClients = entra.AllowedClientIds.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var allowedTenants = await db.Connections.AsNoTracking()
+        var activeConnectionTenants = await db.Connections.AsNoTracking()
             .Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active)
             .Select(c => c.TenantId)
-            .Distinct()
             .ToArrayAsync(Context.RequestAborted);
+        // Explicitly configured tenant GUIDs enable initial Entra-administrator onboarding on a
+        // fresh database before the first Graph connection exists. They do not grant agent/user
+        // access by themselves: non-admin tokens still require a registered active agent bound to
+        // an active Graph connection in the same tenant.
+        var allowedTenants = activeConnectionTenants
+            .Concat(entra.AllowedTenants)
+            .Select(NormalizeGuidOrNull)
+            .Where(id => id is not null)
+            .Select(id => id!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
         var validation = await entraValidator.ValidateAsync(token, allowedTenants, allowedClients, requireAdministratorRole: false, Context.RequestAborted);
         if (!validation.Success || validation.Token is null)
@@ -250,6 +260,9 @@ public sealed class GatewayAuthenticationHandler(
         token = parsed.Parameter.Trim();
         return true;
     }
+
+    private static string? NormalizeGuidOrNull(string? value) =>
+        Guid.TryParse(value, out var id) ? id.ToString() : null;
 
     protected override Task HandleChallengeAsync(AuthenticationProperties properties) =>
         WriteErrorAsync(StatusCodes.Status401Unauthorized, "unauthorized", "Authentication is required.");

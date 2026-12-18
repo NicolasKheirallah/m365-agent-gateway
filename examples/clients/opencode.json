@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "m365-agent-gateway": {
+        "type": "remote",
+        "url": "http://localhost:5080/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:M365_GATEWAY_AGENT_KEY}"
+        }
+      }
+    }
+  }
+}

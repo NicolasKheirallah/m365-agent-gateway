@@ -899,14 +899,21 @@ public static class AdminEndpoints
             environmentName = environment.EnvironmentName,
             deploymentMode = settings.Value.DeploymentMode,
             dataMode = connections.Any(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active) ? "mixed-or-live-unverified" : "synthetic-demo",
-            database = new { healthy = dbHealthy, provider = "sqlite", schemaMode = "EnsureCreated-alpha" },
+            database = new { healthy = dbHealthy, provider = "sqlite", schemaMode = "migrations", journalMode = "wal" },
             policyEngine = new { configured = settings.Value.Policy.Engine, active = policyHealth.Engine, healthy = policyHealth.Healthy, summary = policyHealth.Summary },
             mcp = new { endpoint = "/mcp", transport = "Streamable HTTP", mode = "stateless", sdk = "ModelContextProtocol.AspNetCore 2.5.0", legacySseEnabled = false },
             authentication = new
             {
                 agentKeys = new { enabled = true, mode = "hashed opaque agent API keys" },
                 bootstrapAdmin = new { enabled = bootstrapAdmin.Enabled, source = bootstrapAdmin.Source },
-                entraTokenValidation = new { configured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience), audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience), allowedClients = configuredClients, liveValidationPerformed = false },
+                entraTokenValidation = new
+                {
+                    configured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience),
+                    audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience),
+                    allowedClients = configuredClients,
+                    allowedTenantsConfigured = settings.Value.Entra.AllowedTenants.Count(t => Guid.TryParse(t, out _)),
+                    liveValidationPerformed = false,
+                },
                 delegatedInteractiveSessions = new { implemented = false },
             },
             connections = connections.Select(c => new
@@ -958,7 +965,14 @@ public static class AdminEndpoints
             mcpEndpoint = "/mcp",
             adminConsole = "/admin/",
             policy = new { engine = settings.Value.Policy.Engine, opaBaseUrl = settings.Value.Policy.OpaBaseUrl, decisionPath = settings.Value.Policy.OpaDecisionPath, timeoutMs = settings.Value.Policy.OpaTimeoutMilliseconds },
-            tokenValidation = new { audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience), apiScope = settings.Value.Entra.ApiScope, allowedClientCount = allowedClients, authorityHost = settings.Value.Entra.AuthorityHost },
+            tokenValidation = new
+            {
+                audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience),
+                apiScope = settings.Value.Entra.ApiScope,
+                allowedClientCount = allowedClients,
+                allowedTenantCount = settings.Value.Entra.AllowedTenants.Count(t => Guid.TryParse(t, out _)),
+                authorityHost = settings.Value.Entra.AuthorityHost,
+            },
             bootstrapAdministrator = new { enabled = bootstrapAdmin.Enabled, source = bootstrapAdmin.Source },
             graphConnections = new { total = connections.Count(c => c.Provider == "graph"), credentialsConfigured = graphCredentialsConfigured },
             telemetry = new { otlpConfigured = !string.IsNullOrWhiteSpace(settings.Value.Telemetry.OtlpEndpoint), serviceName = settings.Value.Telemetry.ServiceName },

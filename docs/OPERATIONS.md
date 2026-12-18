@@ -22,7 +22,7 @@ been exercised in this environment.
 | `401`/`403` on `/api/admin` with an agent key | Agent keys are scoped to `/mcp`; admin API requires the administrator principal | Use an Entra administrator token (or temporary bootstrap key only for onboarding); agent keys only for `/mcp`. |
 | Tool returns `denied` reason `tool_not_assigned_to_agent` / `auth_mode_not_allowed_by_policy` | Structural assignment/policy outer bound | Fix agent assignment or policy; do not widen casually. |
 | Tool returns `approval_required` repeatedly | No human approval yet, or arguments/binding changed | Compare exact arguments, agent/policy version, and identity; approve deliberately or start a new action. |
-| Approved request returns `denied` / approval unavailable | Approval expired, was rejected, consumed, superseded, or policy version changed | Submit a new request after review; never retry a completed write automatically. |
+| Approved request returns `denied` / approval unavailable | Approval expired (including approved-but-unconsumed), was rejected, consumed, superseded, or policy version changed | Submit a new request after review; never retry a completed write automatically. Expiry sweep marks both overdue pending and approved-unconsumed requests expired. |
 | Write returns `indeterminate` | Provider timeout/cancel/transient error or invalid provider response after execution | **Do not auto-retry.** Verify the mailbox/Teams target manually; record disposition. A fresh approval is required for another attempt. |
 | Admin console shows 404 `admin_console_not_built` | UI was not built into `src/M365Gateway.Server/wwwroot/admin` | Run `pnpm --dir apps/admin-console build`; in Docker the build stage does this. |
 | Security findings: `connection_credential_missing` | Active Graph connection has no configured credential | Configure `Gateway:ConnectionCredentials:<id>` with explicit `Kind` and server-managed value, then restart/reload config per host. |
@@ -36,10 +36,14 @@ been exercised in this environment.
   `data/gateway.db`), the Data Protection key ring (`<DataDirectory>/keys`), and—on local
   demo—generated convenience key files. Back up the database and key ring together; without the
   key ring, encrypted approval arguments cannot be decrypted and must be rejected/re-requested.
-- The schema is created with `EnsureCreated` (no migration history). Treat upgrades as an alpha
-  schema operation: back up, inspect release notes, and do not assume in-place migrations.
+- Startup applies versioned EF Core migrations (`__EFMigrationsHistory`) and enables SQLite WAL.
+  The generated connection uses a 30s busy timeout and foreign keys. Back up before upgrading and
+  rehearse restore; no rollback automation exists. Pre-migration alpha databases created with
+  `EnsureCreated` have no migration history—recreate from configuration or manually baseline a
+  reviewed copy instead of pointing a new build at them.
 - Use SQLite's online backup or stop the single gateway before copying files to avoid a torn
-  snapshot. Never copy `data/` into git; it is ignored and may contain dev-only raw keys.
+  snapshot; include any `-wal`/`-shm` files if copying outside SQLite's backup API. Never copy
+  `data/` into git; it is ignored and may contain dev-only raw keys.
 - Restoring an old database restores old audit records; compare against any external copies you
   retain to detect rollback.
 
@@ -47,9 +51,10 @@ been exercised in this environment.
 
 - Agent keys are returned once by create/rotate. Store them in your MCP client secret store; only
   a SHA-256 hash and display prefix remain in the database.
-- The bootstrap admin key is for local/evaluation use. Production requires
-  `Gateway:Admin:AllowBootstrapKey=true` explicitly; prefer Entra administrator tokens with
-  `Gateway.Administrator`. Do not place keys in URLs, logs, or screenshots.
+- The bootstrap admin key is a local/evaluation and break-glass credential. Production requires
+  `Gateway:Admin:AllowBootstrapKey=true` explicitly; preferred onboarding is an Entra administrator
+  token with `Gateway.Administrator` in an explicitly configured
+  `Gateway:Entra:AllowedTenants` tenant. Do not place keys in URLs, logs, or screenshots.
 - Graph credentials belong in `Gateway:ConnectionCredentials:<connectionId>`: choose an explicit
   `Kind` and configure the matching secret/certificate/assertion or managed identity. The admin API
   only reports configured/not configured and never returns the credential. Rotate by updating
@@ -72,7 +77,8 @@ been exercised in this environment.
 
 - OpenTelemetry traces/metrics use service name `m365-agent-gateway`; OTLP export is enabled only
   when `Gateway:Telemetry:OtlpEndpoint` is configured. Counters include tool invocations, policy
-  evaluations, approval transitions, authentication failures, and tool duration.
+  evaluations, approval transitions, authentication failures, and tool duration. Unknown tool
+  names are collapsed to an `unknown` metric/span label to avoid client-controlled cardinality.
 - Logs are JSON console logs. Safe codes are logged; tokens, assertions, raw credentials, and
   arguments are not logged. Audit is in the database, not the log stream.
 - No built-in cost metering: gateway request counts are local observations, not Microsoft billing.

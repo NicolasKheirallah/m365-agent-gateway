@@ -1,16 +1,18 @@
 # Deployment assets
 
-**Static-only status.** The Dockerfile, Compose stack, Helm chart, workflows, and examples have been
-validated structurally by [scripts/verify-deploy.mjs](../scripts/verify-deploy.mjs) in an
-environment without Docker, Helm, Kubernetes, or `az`. None of them has been executed against a
-runtime. See [DEPLOYMENT.md](../DEPLOYMENT.md) for complete operator guidance and honest limits.
+**Offline validation, no cluster run.** The Dockerfile, Compose stack, Helm chart, workflows, and
+examples are validated by [scripts/verify-deploy.mjs](../scripts/verify-deploy.mjs). The Helm chart
+is linted (`--strict`) and rendered with Helm 3.19.0 for default and alternate values, including
+negative schema guards; no Docker image was built, no Compose stack was started, and no chart was
+installed on a Kubernetes cluster (none was available). See
+[DEPLOYMENT.md](../DEPLOYMENT.md) for complete operator guidance and honest limits.
 
 | Path | Purpose |
 |---|---|
 | [../Dockerfile](../Dockerfile) | Multi-stage build: Fluent console → Release server publish → non-root ASP.NET runtime on 8080 with `/data` volume and healthcheck |
 | [../.dockerignore](../.dockerignore) | Excludes git, secrets, data, build outputs, docs, tests, deploy, scripts from build context |
 | [docker-compose.yml](docker-compose.yml) | Single-node gateway + local OPA sidecar; loopback-published 8080; named `gateway-data` volume; read-only/cap-drop/no-new-privileges; optional root `.env` via env_file |
-| [helm/m365-agent-gateway/](helm/m365-agent-gateway) | Chart v2, pinned to one replica/Recreate; PVC; hardened pod/container contexts; optional OPA sidecar ConfigMap/Deployment/Service; optional ingress, network policy, PDB (off by default) |
+| [helm/m365-agent-gateway/](helm/m365-agent-gateway) | Chart v2, pinned to one replica/Recreate; PVC; hardened pod/container contexts; optional OPA sidecar ConfigMap/Deployment/Service; optional ingress, network policy, PDB (off by default); `values.schema.json` blocks multi-replica and `:latest` overrides; `policy.engine` follows `opa.enabled` unless overridden |
 | [../examples/](../examples) | Production appsettings example, MCP client HTTP example, three seed-equivalent policy documents |
 | [../.env.example](../.env.example) | Annotated environment variable template with placeholders (never real secrets) |
 | [../.github/workflows/](../.github/workflows) | CI (`ci.yml`) and security (`security.yml`) workflows; Dependabot config at `.github/dependabot.yml` |
@@ -33,16 +35,17 @@ docker compose -f deploy/docker-compose.yml up --build
 ## Non-negotiable constraints
 
 1. **One replica.** SQLite, the in-memory rate limiter, and approval coordination are node-local in
-   this alpha. Compose and Helm pin one replica; do not scale them without implementing the
-   roadmap's PostgreSQL/distributed coordination work.
+   this alpha. Compose and Helm pin one replica (`values.schema.json` rejects `replicaCount != 1`);
+   do not scale them without implementing the roadmap's PostgreSQL/distributed coordination work.
 2. **Credentials are out-of-band.** Graph credentials go under
    `Gateway:ConnectionCredentials:<connectionId>`; admin UI/API never accepts or returns them. In
    Compose use root `.env`/secret injection; in Helm use `existingSecret` or `extraEnv` with
    `secretKeyRef`. Do not put credentials in values or git.
-3. **Bootstrap admin is off by default in Production.** Follow the onboarding sequence in
-   [DEPLOYMENT.md](../DEPLOYMENT.md#first-administrator-access-important): explicit temporary
-   bootstrap with a high-entropy key, then disable it after Entra admin access works. Leaving it on
-   is flagged by Security diagnostics.
+3. **Bootstrap admin is off by default in Production.** Preferred onboarding is an explicit
+   `Gateway__Entra__AllowedTenants` + administrator role token; bootstrap is a temporary
+   fallback/break-glass path. Follow
+   [DEPLOYMENT.md](../DEPLOYMENT.md#first-administrator-access-important); leaving bootstrap on is
+   flagged by Security diagnostics.
 4. **TLS at the edge.** The gateway listens HTTP inside the pod/container; Compose binds the host
    port to loopback only. Put a trusted reverse proxy/ingress in front for any remote access.
 5. **OPA failure is a denial.** Compose defaults policy engine to OPA against the sidecar; Helm

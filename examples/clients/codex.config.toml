@@ -1,0 +1,8 @@
+# Append/merge into ~/.codex/config.toml or a trusted project's .codex/config.toml.
+# Codex sends M365_GATEWAY_AGENT_KEY as "Authorization: Bearer <value>" to the gateway.
+# Use an HTTPS gateway URL outside localhost. Config fields verified against official docs
+# on 2026-12-19; not executed in Codex CLI here.
+
+[mcp_servers.m365-agent-gateway]
+url = "http://localhost:5080/mcp"
+bearer_token_env_var = "M365_GATEWAY_AGENT_KEY"

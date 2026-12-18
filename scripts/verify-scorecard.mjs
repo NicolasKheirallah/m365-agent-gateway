@@ -11,7 +11,7 @@ const require = (condition, message) => {
   if (!condition) issues.push(message);
 };
 
-require(/Date:\*\*\s*2026-12-18/.test(text), 'Scorecard must be dated 2026-12-18');
+require(/Date:\*\*\s*2026-12-19/.test(text), 'Scorecard must be dated 2026-12-19');
 require(/not production-ready/i.test(text), 'Scorecard must state the project is not production-ready');
 require(/NOT\s+production-ready/i.test(text), 'Scorecard must prominently carry NOT production-ready');
 require(/unverified/i.test(text) && /Not run \/ unverified/i.test(text), 'Scorecard must record unverified/not-run areas');
@@ -44,7 +44,7 @@ if (areaRows.length === 11) {
   require(byNumber.get(3)?.score < 9 && /offline/i.test(byNumber.get(3)?.area ?? ''), 'Identity area must be labelled offline and not over-scored');
   require(byNumber.get(9)?.score <= 4, 'Deployment score must reflect static-only runtime gaps');
   require(byNumber.get(10)?.score <= 5, 'Security assurance score must reflect missing independent review');
-  require((byNumber.get(9)?.gaps ?? '').includes('not executed here'), 'Deployment gaps must explicitly say runtime assets were not executed here');
+  require(/not (run|executed here)/i.test(byNumber.get(9)?.gaps ?? ''), 'Deployment gaps must explicitly say runtime assets were not run/executed here');
 }
 const liveMatch = text.match(/Live Microsoft integration\s*\|\s*\*\*([0-9.]+) \/ 10\*\*/);
 const prodMatch = text.match(/Production readiness\s*\|\s*\*\*([0-9.]+) \/ 10\*\*/);
@@ -52,7 +52,7 @@ require(Boolean(liveMatch) && Number(liveMatch?.[1]) <= 3, 'Live integration rea
 require(Boolean(prodMatch) && Number(prodMatch?.[1]) <= 3, 'Production readiness must be scored low (<=3.0) and explicit');
 
 // Evidence table must cite observed checks, with counts matching actual artifacts.
-for (const token of ['49 passed', '17 passed', '12 passed', '16/16 Rego PASS', '0 violations on 6 surfaces', '27 shared parity cases']) {
+for (const token of ['59 passed', '17 passed', '12 passed', '16/16 Rego PASS', '0 violations on 6 surfaces', '27 shared parity cases', '22 Security tests', '10 MCP tests', '264 checks passed']) {
   require(text.includes(token), `Evidence table missing observed check: ${token}`);
 }
 const researchCount = filesIn('docs/research').filter((name) => name.endsWith('.md') && name !== 'README.md').length;
@@ -70,13 +70,19 @@ const fixes = [
   'OPA parity could diverge',
   'ApprovalExpiryWorker',
   'indeterminate',
+  'Production onboarding required enabling',
+  'Client disconnect during an approved write',
+  'Schema was created by `EnsureCreated`',
+  'In-memory readiness catch',
+  'Compose/Helm could misconfigure',
+  'OPA/Helm bootstrap downloads',
   'Fluent `FluentProvider`',
   'Tool explorer argument reset',
   'Policy history reversed',
   'IProviderRegistry',
 ];
 for (const phrase of fixes) require(text.includes(phrase), `Critical-review ledger missing fix: ${phrase}`);
-for (const gap of ['Live Microsoft validation', 'Runtime validation', 'Security assurance', 'Durability/scale', 'Operability', 'Onboarding']) {
+for (const gap of ['Live Microsoft validation', 'Runtime validation', 'Security assurance', 'Durability/scale', 'Operability', 'Delegated OAuth']) {
   require(text.includes(gap), `Highest-priority gaps missing: ${gap}`);
 }
 require(/## Critical-review findings addressed/.test(text) && /## Highest-priority gaps before production/.test(text), 'Scorecard missing required review or gaps sections');

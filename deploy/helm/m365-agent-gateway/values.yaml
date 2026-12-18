@@ -69,7 +69,6 @@ persistence:
 env:
   ASPNETCORE_ENVIRONMENT: Production
   Gateway__DeploymentMode: KubernetesSingleNode
-  Gateway__Policy__Engine: Opa
   Gateway__Policy__OpaDecisionPath: m365/gateway/decision
   Gateway__Policy__OpaTimeoutMilliseconds: "1500"
   Gateway__Telemetry__ServiceName: m365-agent-gateway
@@ -94,6 +93,11 @@ opa:
     limits:
       cpu: 500m
       memory: 256Mi
+
+policy:
+  # Empty selects Opa when the OPA sidecar is enabled and BuiltIn when it is disabled.
+  # Set explicitly to force an engine; an Opa selection without a reachable OPA fails closed.
+  engine: ""
 
 nodeSelector: {}
 tolerations: []

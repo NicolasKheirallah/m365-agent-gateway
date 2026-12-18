@@ -29,20 +29,22 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
   marked `Indeterminate`, never auto-retried.
 - **Hash-chained append-only audit events** with verification, safe reason codes, no token or
   argument leakage, and a tamper-detection test.
+- **Versioned persistence with operations guardrails** — EF Core migrations applied at startup,
+  SQLite WAL mode, busy timeout, unique audit-predecessor and Entra-binding constraints.
 - **Fluent UI React v9 admin console** (light/dark, responsive, keyboard command palette, 10 views)
   for agent lifecycle, connections, reviewed tools/schemas, policy authoring/simulation/history,
   approvals, audit, security, diagnostics, and read-only settings.
 - **Deployment assets and CI** — multi-stage non-root Dockerfile, Docker Compose with OPA sidecar,
   Helm chart, GitHub Actions workflows, Dependabot, and example configuration. These are
-  **statically validated only** here; no container or cluster was run.
+  statically validated and the Helm chart is linted/rendered offline; no container or cluster was run.
 
-## Evidence snapshot (2026-12-18)
+## Evidence snapshot (2026-12-19)
 
 | Check | Result | Scope |
 |---|---|---|
-| Backend xUnit tests | **49 passed** | Unit + in-process gateway integration; categories MCP 8, Security 16, Policy 13, OPA 4 |
-| MCP protocol | **8 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry sweep |
-| Entra/token/approval security | **16 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, indeterminate write |
+| Backend xUnit tests | **59 passed** | Unit + in-process gateway integration; categories MCP 10, Security 22, Policy 13, OPA 4; includes migrations/WAL and readiness checks |
+| MCP protocol | **10 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry/sweep, tools-list tenant consistency |
+| Entra/token/approval security | **22 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding with configured tenants |
 | Policy / OPA | **13 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point |
 | Admin console unit tests | **17 passed** (Vitest) | Formatting, API client/session behavior, policy templates, login component |
 | Admin console E2E | **12 passed** (Playwright + Chrome) | Full UI workflows, approvals, policies, accessibility, mobile, screenshot capture |
@@ -50,6 +52,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 | Screenshots | **13 captured** | Light, dark, and mobile from the built UI ([index](docs/screenshots/README.md)) |
 | Live Microsoft 365 | **Not verified** | No tenant credentials used; Entra/Graph/OBO/application calls have not been run live |
 | Containers / Kubernetes | **Not run** | Docker/Helm/K8s unavailable in the authoring environment; assets statically validated |
+| Helm chart | **Linted/rendered offline** with Helm 3.19.0 | Strict lint, default/alternate renders, schema guards; no Kubernetes cluster install |
 
 Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md).
 
@@ -59,7 +62,8 @@ Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QU
 - **Work IQ** tools (research only; see [WORK_IQ_LIMITATIONS.md](docs/research/WORK_IQ_LIMITATIONS.md)).
 - Live Microsoft Graph reads/writes, live OBO exchange, app-role consent, or tenant validation.
 - PostgreSQL, Redis/Valkey, distributed rate limiting, multi-replica coordination, or HA.
-- Schema migrations for production (`EnsureCreated` alpha schema).
+- Historical schema upgrade/rollback rehearsals beyond the initial migration (startup applies
+  versioned EF Core migrations; SQLite only).
 - Microsoft billing/cost metering (the console reports `not_metered`).
 - MCP OAuth protected-resource discovery, DPoP, arbitrary policy bundles, or an OPA management plane.
 - WORM/external audit sink; the hash chain is tamper-evident, not tamper-proof against database write
@@ -108,6 +112,10 @@ call. Use the MCP endpoint at `http://localhost:5080/mcp` with `Authorization: B
 For console HMR, run `pnpm --dir apps/admin-console dev` and open `http://localhost:5173/admin/`
 (Vite proxies `/api`, `/health`, `/mcp` to port 5080).
 
+On startup the gateway applies EF Core migrations and enables SQLite WAL. An early alpha database
+created by `EnsureCreated` has no migration history; use a fresh data directory or back it up and
+recreate it before upgrading this pre-release checkout.
+
 ## Verification commands
 
 ```bash
@@ -133,6 +141,7 @@ do not imply live Microsoft verification.
 | [AUTHENTICATION.md](AUTHENTICATION.md) · [POLICY_ENGINE.md](POLICY_ENGINE.md) | Identity modes, OBO/app setup, policy language and approval semantics |
 | [API.md](docs/API.md) · [OPERATIONS.md](docs/OPERATIONS.md) | MCP envelope, admin API, runbook, incident response |
 | [DEPLOYMENT.md](DEPLOYMENT.md) · [deploy/README.md](deploy/README.md) · [examples/](examples/) | Single-node deployment, Compose, Helm, credential configuration |
+| [CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) · [examples/clients/](examples/clients/) | Official SDK evidence, Claude Code/Codex/OpenCode/Hermes config examples, transport limits |
 | [THREAT_MODEL.md](THREAT_MODEL.md) · [SECURITY.md](SECURITY.md) · [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) | Implemented controls, residual risks, reporting, evidence |
 | [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) | Phases to live validation, scale-out, and GA |
 | [docs/research/](docs/research/README.md) | Nine dated Phase 0 research briefs with primary sources |

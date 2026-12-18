@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "m365-agent-gateway": {
+      "type": "http",
+      "url": "http://localhost:5080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${M365_GATEWAY_AGENT_KEY}"
+      }
+    }
+  }
+}

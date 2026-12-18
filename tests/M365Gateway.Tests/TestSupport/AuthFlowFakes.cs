@@ -74,13 +74,15 @@ public sealed class FixtureGraphProvider : IMicrosoft365Provider
     public DownstreamCredential? LastCredential { get; private set; }
     public string? LastOperation { get; private set; }
     public bool ReturnInvalidWriteOutput { get; set; }
+    public Func<CancellationToken, Task>? BeforeExecute { get; set; }
 
-    public Task<ProviderResult> ExecuteAsync(IdentityContext identity, JsonElement arguments, DownstreamCredential? credential, CancellationToken cancellationToken)
+    public async Task<ProviderResult> ExecuteAsync(IdentityContext identity, JsonElement arguments, DownstreamCredential? credential, CancellationToken cancellationToken)
     {
         Calls++;
         LastIdentity = identity;
         LastCredential = credential;
         LastOperation = identity.Operation;
+        if (BeforeExecute is not null) await BeforeExecute(cancellationToken);
         JsonElement data;
         if (identity.Operation == "m365_user_profile")
         {
@@ -119,11 +121,20 @@ public sealed class FixtureGraphProvider : IMicrosoft365Provider
             // Deliberately violates the reviewed Mail.Send output contract after a write was accepted.
             data = JsonSerializer.SerializeToElement(new { accepted = true, unexpected = "unvalidated" });
         }
+        else if (identity.Operation == "m365_send_email")
+        {
+            data = JsonSerializer.SerializeToElement(new
+            {
+                accepted = true,
+                messageId = "fixture-message-1",
+                submittedAt = "2026-12-18T21:00:00Z",
+            });
+        }
         else
         {
             throw new ProviderException("fixture_unsupported", "The fixture provider does not implement this operation.");
         }
-        return Task.FromResult(new ProviderResult(data, DataSource, IsSynthetic: false));
+        return new ProviderResult(data, DataSource, IsSynthetic: false);
     }
 
     public Task<ProviderHealth> CheckHealthAsync(string tenantId, CancellationToken cancellationToken) =>

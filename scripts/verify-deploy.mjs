@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { assert, fail, loadYaml, read, readJson, root, walkFiles } from './lib/common.mjs';
 
@@ -189,6 +191,134 @@ for (const policyFile of ['read-only-standard.json', 'standard-with-approvals.js
   }
 }
 
+// Client compatibility examples: no literal keys, URL /mcp, credential sourced from environment.
+const literalCredential = /m365(?:adm|agt)_[A-Za-z0-9_-]{24,}/;
+const claudeExample = readJson('examples/clients/claude-code.mcp.json');
+const claudeServer = claudeExample?.mcpServers?.['m365-agent-gateway'];
+check(claudeServer?.type === 'http' && claudeServer?.url === 'http://localhost:5080/mcp' && String(claudeServer?.headers?.Authorization).includes('${M365_GATEWAY_AGENT_KEY}'), 'Claude Code example must declare type http, /mcp URL, and env-expanded Authorization header', 'Examples');
+const openCodeExample = readJson('examples/clients/opencode.json');
+const openCodeServer = openCodeExample?.mcp?.servers?.['m365-agent-gateway'];
+check(openCodeServer?.type === 'remote' && openCodeServer?.oauth === false && openCodeServer?.url === 'http://localhost:5080/mcp' && String(openCodeServer?.headers?.Authorization).includes('{env:M365_GATEWAY_AGENT_KEY}'), 'OpenCode V2 example must use remote/oauth:false and env-substituted header', 'Examples');
+const codexExample = read('examples/clients/codex.config.toml');
+check(codexExample.includes('[mcp_servers.m365-agent-gateway]') && codexExample.includes('url = "http://localhost:5080/mcp"') && codexExample.includes('bearer_token_env_var = "M365_GATEWAY_AGENT_KEY"'), 'Codex example must use mcp_servers table, url, and bearer_token_env_var', 'Examples');
+const hermesExample = yaml.parse(read('examples/clients/hermes.config.yaml'));
+const hermesServer = hermesExample?.mcp_servers?.['m365-agent-gateway'];
+check(hermesServer?.url === 'http://localhost:5080/mcp' && String(hermesServer?.headers?.Authorization).includes('${M365_GATEWAY_AGENT_KEY}'), 'Hermes example must declare HTTP URL and env-resolved Authorization header', 'Examples');
+for (const examplePath of ['examples/clients/claude-code.mcp.json', 'examples/clients/codex.config.toml', 'examples/clients/opencode.json', 'examples/clients/hermes.config.yaml', 'examples/mcp-client.http.example.json']) {
+  check(!literalCredential.test(read(examplePath)), `${examplePath} must not contain a literal credential value`, 'Examples');
+}
+
+// ------------------------------------------------------------------ Helm rendering (offline, no cluster)
+function findHelm() {
+  const candidates = [
+    process.env.HELM_BINARY,
+    path.join(root, '.tools/helm'),
+    path.join(root, '.tools/helm.exe'),
+    'helm',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['version', '--short'], { encoding: 'utf8' });
+    if (!probe.error && probe.status === 0) return { binary: candidate, version: probe.stdout.trim() };
+  }
+  fail('Helm CLI not found. Run scripts/bootstrap-tools.sh or set HELM_BINARY. See DEVELOPMENT.md.');
+  return undefined;
+}
+
+const helm = findHelm();
+const helmLint = spawnSync(helm.binary, ['lint', chartDir, '--strict'], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+check(helmLint.status === 0, `Helm lint --strict failed: ${(helmLint.stderr || helmLint.stdout || '').trim().slice(0, 800)}`, 'Helm lint');
+
+function renderHelm(label, values, { expectSuccess = true } = {}) {
+  let directory;
+  let fileArgs = [];
+  if (values !== undefined) {
+    directory = mkdtempSync(path.join(tmpdir(), 'm365-helm-render-'));
+    const valuesFile = path.join(directory, 'values.json');
+    writeFileSync(valuesFile, JSON.stringify(values));
+    fileArgs = ['-f', valuesFile];
+  }
+  const result = spawnSync(
+    helm.binary,
+    ['template', 'gateway', chartDir, '--namespace', 'm365-gateway', ...fileArgs],
+    { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+  );
+  if (directory) rmSync(directory, { recursive: true, force: true });
+  if (result.error) fail(`helm template failed to execute for ${label}: ${result.error.message}`);
+  if (expectSuccess) {
+    check(result.status === 0, `helm template failed for ${label}: ${(result.stderr || result.stdout || '').trim().slice(0, 800)}`, 'Helm render');
+  }
+  if (result.status !== 0) return { docs: [], output: result.stdout ?? '', error: result.stderr ?? '' };
+  let parsed;
+  try {
+    parsed = yaml.parseAllDocuments(result.stdout).map((doc) => doc.toJSON()).filter(Boolean);
+  } catch (error) {
+    fail(`Rendered manifests for ${label} are not valid YAML: ${error.message}`);
+  }
+  return { docs: parsed, output: result.stdout, error: result.stderr ?? '' };
+}
+
+const defaultRender = renderHelm('default values', undefined);
+const docs = defaultRender.docs;
+check(docs.length === 7, `Default Helm render should produce 7 Kubernetes objects, found ${docs.length}`, 'Helm render default');
+const byKind = (kind) => docs.filter((doc) => doc?.kind === kind);
+const gatewayDeployment = byKind('Deployment').find((doc) => doc.spec?.template?.spec?.containers?.some((container) => container.name === 'gateway'));
+const opaDeployment = byKind('Deployment').find((doc) => doc.spec?.template?.spec?.containers?.some((container) => container.name === 'opa'));
+const gatewayContainer = gatewayDeployment?.spec?.template?.spec?.containers?.find((container) => container.name === 'gateway');
+const renderedEnv = Object.fromEntries((gatewayContainer?.env ?? []).map((entry) => [entry.name, entry.value]));
+const renderedOpaService = byKind('Service').find((doc) => doc.metadata?.name?.endsWith('-opa'));
+const gatewayService = byKind('Service').find((doc) => doc.metadata?.name?.endsWith('-opa') !== true);
+const renderedPvc = byKind('PersistentVolumeClaim')[0];
+const renderedConfigMap = byKind('ConfigMap')[0];
+const renderedServiceAccount = byKind('ServiceAccount')[0];
+
+check(Boolean(gatewayDeployment && opaDeployment), 'Rendered manifests must include gateway and OPA Deployments', 'Helm render gateway+OPA');
+check(Boolean(gatewayContainer), 'Rendered gateway Deployment must expose a gateway container', 'Helm render gateway container');
+check(gatewayDeployment?.spec?.replicas === 1 && gatewayDeployment?.spec?.strategy?.type === 'Recreate', 'Rendered gateway Deployment must use one replica and Recreate strategy', 'Helm render single-node');
+check(renderedEnv.Gateway__Policy__Engine === 'Opa', 'Default Helm render with OPA enabled must select policy engine Opa', 'Helm render policy');
+check(Boolean(renderedOpaService) && renderedEnv.Gateway__Policy__OpaBaseUrl === `http://${renderedOpaService.metadata.name}:8181`, 'Rendered OPA base URL must point at the rendered OPA Service', 'Helm render policy URL');
+check(renderedConfigMap?.data?.['gateway.rego']?.trimEnd() === policyRoot.trimEnd(), 'Rendered OPA ConfigMap policy must match policies/rego/gateway.rego', 'Helm render policy content');
+check(gatewayContainer?.readinessProbe?.httpGet?.path === '/health/ready' && gatewayContainer?.livenessProbe?.httpGet?.path === '/health/live', 'Rendered gateway probes must target /health/ready and /health/live', 'Helm render probes');
+check(gatewayContainer?.securityContext?.readOnlyRootFilesystem === true && gatewayContainer?.securityContext?.allowPrivilegeEscalation === false, 'Rendered gateway container must stay read-only and disallow privilege escalation', 'Helm render security');
+check(gatewayDeployment?.spec?.template?.spec?.securityContext?.runAsNonRoot === true, 'Rendered gateway pod must run as non-root', 'Helm render security');
+check(gatewayDeployment?.spec?.template?.metadata?.annotations?.['checksum/opa-policy']?.length === 64, 'Rendered gateway Deployment must carry an OPA policy checksum annotation', 'Helm render rollout');
+check(renderedPvc?.spec?.accessModes?.includes('ReadWriteOnce') === true && gatewayDeployment?.spec?.template?.spec?.volumes?.some((volume) => volume.persistentVolumeClaim?.claimName === renderedPvc.metadata.name), 'Rendered gateway must mount its single-node ReadWriteOnce PVC', 'Helm render storage');
+check(renderedServiceAccount?.automountServiceAccountToken === false, 'Rendered ServiceAccount must disable token automounting', 'Helm render service account');
+check(gatewayDeployment?.spec?.template?.spec?.containers?.every((container) => (container.resources?.requests && container.resources?.limits)), 'Rendered gateway containers must declare resource requests and limits', 'Helm render resources');
+check(Boolean(gatewayService?.spec?.selector) && Object.entries(gatewayService.spec.selector).every(([key, value]) => gatewayDeployment?.spec?.template?.metadata?.labels?.[key] === value), 'Rendered gateway Service selector must match the Deployment pod labels', 'Helm render selector');
+const renderedOpaContainer = opaDeployment?.spec?.template?.spec?.containers?.find((container) => container.name === 'opa');
+check(renderedOpaContainer?.securityContext?.readOnlyRootFilesystem === true && renderedOpaContainer?.securityContext?.allowPrivilegeEscalation === false && renderedOpaContainer?.securityContext?.capabilities?.drop?.includes('ALL'), 'Rendered OPA container must be read-only with dropped capabilities and no privilege escalation', 'Helm render OPA hardening');
+
+// Alternative deployment: no sidecar, ingress/network policy/existing secret/existing claim.
+const variant = renderHelm('sidecar disabled + ingress + external secret/claim', {
+  opa: { enabled: false },
+  policy: { engine: '' },
+  ingress: {
+    enabled: true,
+    className: 'nginx',
+    hosts: [{ host: 'gateway.example.test', paths: [{ path: '/', pathType: 'Prefix' }] }],
+  },
+  networkPolicy: { enabled: true },
+  existingSecret: 'm365-gateway-secrets',
+  persistence: { existingClaim: 'precreated-data' },
+  extraEnv: [{ name: 'Gateway__Telemetry__OtlpEndpoint', value: 'http://otel-collector:4317' }],
+});
+const variantKinds = variant.docs.map((doc) => doc?.kind);
+const variantGateway = variant.docs.find((doc) => doc?.kind === 'Deployment');
+const variantContainer = variantGateway?.spec?.template?.spec?.containers?.find((container) => container.name === 'gateway');
+const variantEnv = Object.fromEntries((variantContainer?.env ?? []).map((entry) => [entry.name, entry.value]));
+check(!variant.docs.some((doc) => doc?.kind === 'ConfigMap') && variant.docs.filter((doc) => doc?.kind === 'Deployment').length === 1, 'Disabling OPA sidecar must omit OPA Deployment and ConfigMap', 'Helm render OPA disabled');
+check(variantEnv.Gateway__Policy__Engine === 'BuiltIn' && variantEnv.Gateway__Policy__OpaBaseUrl === undefined, 'Disabling OPA sidecar with empty policy.engine must select BuiltIn without an OPA URL', 'Helm render OPA disabled');
+check(variantKinds.includes('Ingress') && variantKinds.includes('NetworkPolicy'), 'Variant render must include Ingress and NetworkPolicy', 'Helm render ingress/network policy');
+check(!variantKinds.includes('PersistentVolumeClaim') && variantGateway?.spec?.template?.spec?.volumes?.some((volume) => volume.persistentVolumeClaim?.claimName === 'precreated-data'), 'Existing-claim render must not create a PVC and must mount the provided claim', 'Helm render existing claim');
+check(variantContainer?.envFrom?.some((entry) => entry.secretRef?.name === 'm365-gateway-secrets'), 'Rendered gateway must mount existingSecret via envFrom', 'Helm render secret');
+check(variantEnv.Gateway__Telemetry__OtlpEndpoint === 'http://otel-collector:4317', 'Rendered gateway must include extraEnv entries', 'Helm render extraEnv');
+
+// Schema guardrails must reject unsafe single-node/image overrides before rendering to a cluster.
+const rejectedReplicas = renderHelm('replicaCount=2 should fail schema', { replicaCount: 2 }, { expectSuccess: false });
+check(rejectedReplicas.error.includes('replicaCount'), 'Helm values schema must reject replicaCount other than 1', 'Helm schema guardrails');
+const rejectedLatestTag = renderHelm('image.tag=latest should fail schema', { image: { repository: 'm365-agent-gateway', tag: 'latest' } }, { expectSuccess: false });
+check(rejectedLatestTag.error.includes('latest') || rejectedLatestTag.error.includes('tag'), 'Helm values schema must reject the :latest image tag', 'Helm schema guardrails');
+
 const totalChecks = checks.length;
 if (problems.length > 0) {
   console.error('Deployment asset verification failed:');
@@ -196,5 +326,6 @@ if (problems.length > 0) {
   fail(`${problems.length} deployment asset problem(s) found across ${totalChecks} checks`);
 }
 console.log(`Checked Dockerfile, .dockerignore, Compose, Helm chart (${expectedTemplates.length} templates + helpers + OPA policy), ${workflows.length} workflows, Dependabot, and example configs.`);
-console.log(`${totalChecks} static checks passed. Runtime not exercised: Docker, Kubernetes/Helm, and GitHub Actions were not run by this verifier.`);
+console.log(`${totalChecks} checks passed, including Helm ${helm.version} lint --strict and template/schema rendering for default and alternate values.`);
+console.log('Not exercised by this verifier: Docker image build, Compose up, Kubernetes cluster install, and GitHub Actions execution.');
 console.log('deployment asset verification passed');

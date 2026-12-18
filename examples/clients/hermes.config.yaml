@@ -1,0 +1,9 @@
+# Merge this mcp_servers entry into ~/.hermes/config.yaml.
+# ${M365_GATEWAY_AGENT_KEY} is resolved by Hermes at connect time from the environment
+# (including ~/.hermes/.env). Keep the raw key out of config.yaml.
+# Fields verified against official Hermes Agent docs on 2026-12-19; not executed in Hermes here.
+mcp_servers:
+  m365-agent-gateway:
+    url: "http://localhost:5080/mcp"
+    headers:
+      Authorization: "Bearer ${M365_GATEWAY_AGENT_KEY}"

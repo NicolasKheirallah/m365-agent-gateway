@@ -128,7 +128,10 @@ arguments, canonical argument hash, status, expiry, decision metadata), and audi
 fields, previous hash, event hash, non-secret metadata). Graph credentials are server configuration,
 never stored or returned by the admin API.
 
-SQLite schema is currently created with EF Core `EnsureCreated`; there are no migrations yet.
+SQLite schema is created and upgraded with versioned EF Core migrations at startup; WAL mode and a
+busy timeout are enabled for the single writer. Unique indexes protect agent key hashes, Entra
+client bindings, and each audit event's predecessor hash. Rollback automation and rehearsed
+multi-version upgrades are still pending.
 The dependency graph and endpoint inventory are in [docs/architecture/FEATURE_INVENTORY.md](docs/architecture/FEATURE_INVENTORY.md)
 and [docs/API.md](docs/API.md).
 
@@ -137,10 +140,10 @@ and [docs/API.md](docs/API.md).
 | Attribute | Implemented mechanism | Limit / gap |
 |---|---|---|
 | Security | Local JWT validation, explicit modes, no fallback, deny-by-default, approval binding, redaction, CSP/security headers | Live tenant validation unverified; no DPoP/OAuth resource discovery; Mode A/Work IQ absent; DB-owner trust |
-| Reliability | Fail-closed errors, timeouts, atomic DB updates, expiry worker, readiness health | Single process/SQLite; no HA; no auto-retry; invalid write output is indeterminate |
+| Reliability | Fail-closed errors, timeouts, atomic DB updates, expiry worker (pending and approved-unconsumed), bounded terminal bookkeeping after client cancel, migrations/WAL, readiness health | Single process/SQLite; no HA; no auto-retry; invalid write output is indeterminate |
 | Observability | JSON logs, OTLP traces/metrics when configured, audit query/verify, diagnostics page | No built-in cost metering; no WORM external audit; no alerting bundle |
 | Performance | Stateless MCP, async I/O, compiled provider SDK, lazy-loaded console pages | Initial Fluent chunk ~560 kB (165 kB gzip); no load/concurrency benchmark; SQLite single writer |
-| Operability | Non-root Dockerfile, Compose + OPA, Helm values, runbook, env template | Docker/K8s/Helm not executed here; no migration story; no backup automation |
+| Operability | Non-root Dockerfile, Compose + OPA, Helm schema/lint/renders, migrations, runbook, env template | Docker/Compose/Kubernetes cluster/CI not executed here; rollback/backup automation pending |
 | Accessibility | Fluent 2 components, labels, focus states, skip link, command palette, 0 Axe WCAG A/AA violations on 6 surfaces, mobile nav | Automated checks only; tables horizontally scroll on narrow screens; manual screen-reader/browser audit pending |
 | Maintainability | Modular projects, strict TypeScript, .NET analyzers as errors, ADRs, parity tests, verification scripts | Alpha schema/API may change; some pages are large single files |
 

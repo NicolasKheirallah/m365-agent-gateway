@@ -31,6 +31,13 @@ public sealed class EntraSettings
     public string? GatewayAudience { get; set; }
     public string ApiScope { get; set; } = "access_as_user";
     public string[] AllowedClientIds { get; set; } = [];
+    /// <summary>
+    /// Explicit tenant GUID allowlist for administrator onboarding before any Graph connection
+    /// (and therefore any active connection tenant) exists in the database. User/delegated tokens
+    /// still require an active agent bound to an active Graph connection in the token tenant.
+    /// Entries must be GUIDs; non-GUID values are ignored.
+    /// </summary>
+    public string[] AllowedTenants { get; set; } = [];
     public int ClockSkewSeconds { get; set; } = 60;
     public string TokenValidationMode { get; set; } = "Live";
 }

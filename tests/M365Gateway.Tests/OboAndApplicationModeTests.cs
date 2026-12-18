@@ -428,4 +428,124 @@ public sealed class OboAndApplicationModeTests
             f.Authority.Dispose();
         }
     }
+
+    [Fact]
+    public async Task Approved_write_executes_exactly_once_and_replay_requires_a_new_human_decision()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_send_email"], TestGatewayFactory.TestClientId);
+            await using var client = await ConnectWithBearerAsync(f.Factory, UserToken(f, TenantA));
+            var payload = new
+            {
+                to = new[] { "fixture.recipient@contoso.example" },
+                subject = "Synthetic valid-output fixture",
+                body_text = "This synthetic write verifies one-time execution and replay does not reach the provider.",
+            };
+
+            var first = await CallAsync(client, "m365_send_email", payload);
+            Assert.Equal(ToolResultStatuses.ApprovalRequired, first.Envelope.Status);
+            var approvalId = Assert.IsType<string>(first.Envelope.Approval?.ApprovalId);
+            Assert.Equal(0, f.Graph.Calls);
+            using var admin = f.Factory.CreateAdminClient();
+            using var approve = await admin.PostAsJsonAsync($"/api/admin/approvals/{approvalId}/approve", new { comment = "Approved for the exact synthetic fixture." });
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+            var retry = await CallAsync(client, "m365_send_email", payload);
+            Assert.True(retry.Envelope.Ok, retry.Text);
+            Assert.Equal(ToolResultStatuses.Completed, retry.Envelope.Status);
+            Assert.True(retry.Envelope.Data?.GetProperty("accepted").GetBoolean());
+            Assert.Equal("fixture-message-1", retry.Envelope.Data?.GetProperty("messageId").GetString());
+            Assert.Equal("microsoft-graph-fixture", retry.Envelope.Meta.DataSource);
+            Assert.Equal(1, f.Graph.Calls);
+            Assert.Equal(1, f.Obo.Calls);
+            Assert.Equal(0, f.App.Calls);
+            Assert.Equal("user-obo-1", f.Graph.LastIdentity?.UserObjectId);
+            Assert.Equal(AuthenticationMode.OnBehalfOf, f.Graph.LastIdentity?.AuthenticationMode);
+            Assert.Equal("m365_send_email", f.Graph.LastOperation);
+
+            using var detail = JsonDocument.Parse(await admin.GetStringAsync($"/api/admin/approvals/{approvalId}"));
+            Assert.Equal("completed", detail.RootElement.GetProperty("approval").GetProperty("status").GetString());
+            Assert.Null(detail.RootElement.GetProperty("approval").GetProperty("failureCode").GetString());
+            var replay = await CallAsync(client, "m365_send_email", payload);
+            Assert.Equal(ToolResultStatuses.ApprovalRequired, replay.Envelope.Status);
+            var newApprovalId = Assert.IsType<string>(replay.Envelope.Approval?.ApprovalId);
+            Assert.NotEqual(approvalId, newApprovalId);
+            Assert.Equal(1, f.Graph.Calls);
+            var verify = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/audit/verify"));
+            Assert.True(verify.RootElement.GetProperty("valid").GetBoolean());
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Cancelled_in_flight_approved_write_is_marked_indeterminate_even_after_client_disconnect()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_send_email"], TestGatewayFactory.TestClientId);
+            await using var client = await ConnectWithBearerAsync(f.Factory, UserToken(f, TenantA));
+            var payload = new
+            {
+                to = new[] { "fixture.recipient@contoso.example" },
+                subject = "Synthetic cancelled write",
+                body_text = "The fixture blocks until the client disconnects so indeterminate bookkeeping can be asserted.",
+            };
+            var first = await CallAsync(client, "m365_send_email", payload);
+            var approvalId = Assert.IsType<string>(first.Envelope.Approval?.ApprovalId);
+            using var admin = f.Factory.CreateAdminClient();
+            using var approve = await admin.PostAsJsonAsync($"/api/admin/approvals/{approvalId}/approve", new { comment = "Approved then cancelled in flight for fixture test." });
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Graph.BeforeExecute = async cancellationToken =>
+            {
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            };
+            var callArgs = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(payload, JsonOptions), JsonOptions);
+            using var requestCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var inFlight = client.CallToolAsync("m365_send_email", callArgs, cancellationToken: requestCts.Token);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(1, f.Graph.Calls);
+
+            // Disconnect/cancel the caller while the provider is executing the approved write.
+            await requestCts.CancelAsync();
+            try { await inFlight; } catch (Exception ex) when (ex is OperationCanceledException or IOException or HttpRequestException or ModelContextProtocol.McpException) { }
+
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            string? status = null;
+            string? failureCode = null;
+            while (DateTime.UtcNow < deadline)
+            {
+                using var detail = JsonDocument.Parse(await admin.GetStringAsync($"/api/admin/approvals/{approvalId}"));
+                status = detail.RootElement.GetProperty("approval").GetProperty("status").GetString();
+                failureCode = detail.RootElement.GetProperty("approval").GetProperty("failureCode").GetString();
+                if (status == "indeterminate") break;
+                await Task.Delay(50);
+            }
+            Assert.Equal("indeterminate", status);
+            Assert.Equal("cancelled", failureCode);
+            Assert.Equal(1, f.Graph.Calls);
+
+            using var audit = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/audit?tool=m365_send_email&limit=100"));
+            Assert.Contains(audit.RootElement.GetProperty("items").EnumerateArray(), item =>
+                item.GetProperty("eventType").GetString() == "approval.execution_failed" &&
+                item.GetProperty("outcome").GetString() == "indeterminate" &&
+                item.GetProperty("approvalId").GetString() == approvalId);
+            using var verify = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/audit/verify"));
+            Assert.True(verify.RootElement.GetProperty("valid").GetBoolean());
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
 }

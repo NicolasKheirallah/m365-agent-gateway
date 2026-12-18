@@ -36,9 +36,7 @@ public static class DevDataSeeder
 
     public static async Task EnsureDatabaseAsync(IServiceProvider services, CancellationToken cancellationToken = default)
     {
-        await using var scope = services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
-        await db.Database.EnsureCreatedAsync(cancellationToken);
+        await GatewayDatabaseBootstrapper.MigrateAsync(services, cancellationToken);
     }
 
     public static async Task SeedAsync(IServiceProvider services, IHostEnvironment environment, IConfiguration configuration, CancellationToken cancellationToken = default)
@@ -50,7 +48,7 @@ public static class DevDataSeeder
 
         var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger("DevDataSeeder");
         var db = provider.GetRequiredService<GatewayDbContext>();
-        await db.Database.EnsureCreatedAsync(cancellationToken);
+        await GatewayDatabaseBootstrapper.MigrateAsync(services, cancellationToken);
         if (await db.Connections.AnyAsync(cancellationToken) ||
             await db.Policies.AnyAsync(cancellationToken) ||
             await db.Agents.AnyAsync(cancellationToken))

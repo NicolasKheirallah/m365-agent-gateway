@@ -42,7 +42,7 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("Gateway");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            connectionString = $"Data Source={Path.Combine(dataDirectory, "gateway.db")};Cache=Shared";
+            connectionString = $"Data Source={Path.Combine(dataDirectory, "gateway.db")};Default Timeout=30;Foreign Keys=True";
         }
         services.AddDbContext<GatewayDbContext>(options => options.UseSqlite(connectionString));
 

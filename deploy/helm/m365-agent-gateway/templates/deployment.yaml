@@ -48,6 +48,8 @@ spec:
             - name: {{ $name }}
               value: {{ $value | quote }}
             {{- end }}
+            - name: Gateway__Policy__Engine
+              value: {{ default (ternary "Opa" "BuiltIn" .Values.opa.enabled) .Values.policy.engine | quote }}
             {{- if .Values.opa.enabled }}
             - name: Gateway__Policy__OpaBaseUrl
               value: "http://{{ include "m365-agent-gateway.opaName" . }}:8181"

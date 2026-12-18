@@ -27,7 +27,10 @@ unchecked items are not claimed. No dates are promised.
       policy-change handling, expiry worker, and indeterminate-write safety.
 - [x] Fluent admin console with all operator views, light/dark, responsive layout, keyboard command
       palette, Axe checks, and captured screenshots.
-- [x] Dockerfile/Compose/Helm/workflows and static deployment validation (runtime not exercised).
+- [x] Dockerfile/Compose/Helm/workflows, static deployment validation, plus real Helm 3.19
+      lint/template/schema renders offline (Docker/Compose/cluster/CI runtime not exercised).
+- [x] Startup EF Core migrations, SQLite WAL/busy timeout, AllowedTenants Entra-admin onboarding,
+      cancellation-safe terminal approval bookkeeping, and client configuration matrix.
 
 ## Phase 2 — Live Microsoft 365 validation (next; requires operator tenant)
 
@@ -40,6 +43,9 @@ unchecked items are not claimed. No dates are promised.
       app roles and effective permission enforcement.
 - [ ] Perform a synthetic **test mailbox/team** write in a non-production tenant: send email and
       post Teams message through approval flow; verify exactly one side effect and replay behavior.
+- [ ] Validate Entra-administrator onboarding with `AllowedTenants` on a fresh Production database
+      (no bootstrap key): register the first Graph connection, then confirm non-admin tokens gain
+      no agent access and remove/retain the onboarding allowlist deliberately.
 - [ ] Validate expiry and policy change against a running server with real clock; verify worker
       sweep and admin UI list state.
 - [ ] Record results (with sanitized transcript hashes) in a dated live-validation report; only then
@@ -65,7 +71,9 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
 
 ## Phase 4 — Persistence and scale-out
 
-- [ ] Replace `EnsureCreated` with versioned EF Core migrations and upgrade/rollback tests.
+- [x] Initial versioned EF Core migration applied at startup with SQLite WAL and idempotence test.
+- [ ] Exercise upgrades from each historical schema, rollback/forward-fix procedures, and
+      migration behavior under interrupted startup; document the alpha baseline reset path.
 - [ ] PostgreSQL persistence with transactions and row locks; SQLite remains local demo option.
 - [ ] Distributed rate limiting (e.g., Valkey/Redis) and distributed approval coordination; remove
       single-replica deployment constraint after concurrency tests.
@@ -82,8 +90,9 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       in local files outside `Development`.
 - [ ] Cost/usage telemetry with explicit distinction between gateway observations and Microsoft
       billing; avoid inventing prices.
-- [ ] SBOM generation, signed images, base-image digest pinning, checksum verification in
-      `bootstrap-tools.sh`, provenance/attestations, license scan in CI.
+- [ ] SBOM generation, signed images, base-image digest pinning, GitHub Action SHA pinning,
+      OCI provenance/attestations, license scan in CI. (`bootstrap-tools.sh` now checksum-verifies
+      OPA/Helm downloads; image/action pinning remains pending.)
 - [ ] Backup/restore automation, retention, disaster recovery runbook and restore drill.
 
 ## Phase 6 — Enterprise assurance

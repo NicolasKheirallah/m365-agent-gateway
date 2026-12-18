@@ -34,10 +34,12 @@ systems you do not own or have permission to test.
 
 ## Security-relevant configuration checklist
 
-1. Keep `Gateway:Admin:AllowBootstrapKey=false` in Production. If temporary bootstrap onboarding is
-   required on a fresh database, use a generated high-entropy `m365adm_` key, limit access, register
-   the first Graph connection, verify Entra admin access works, then remove the key and restart.
-   Never use the Development key generator in shared environments.
+1. Keep `Gateway:Admin:AllowBootstrapKey=false` in Production. Preferred onboarding uses an
+   explicitly configured `Gateway:Entra:AllowedTenants` tenant GUID plus a role-bearing Entra
+   administrator token to register the first Graph connection. If bootstrap is temporarily needed
+   as a fallback, use a generated high-entropy `m365adm_` key, limit access, register the first
+   Graph connection, verify Entra admin access works, then remove the key and restart. Never use
+   the Development key generator in shared environments.
 2. Terminate HTTPS at a trusted reverse proxy/ingress. Do not expose plain HTTP beyond loopback.
 3. Configure explicit `Gateway:Entra:AllowedClientIds`; grant least-privilege Graph delegated and
    application permissions; use a dedicated tenant/test scope for initial validation.
@@ -62,7 +64,9 @@ systems you do not own or have permission to test.
 - Write responses that fail validation/timeout after execution are `Indeterminate`; verify the
   target manually. No automatic retry is attempted.
 - No cost/billing metering, retention policy, SBOM automation, or independent penetration test.
-- Docker/Helm/CI assets have not been executed here; OPA download is version-pinned but not
-  checksum-verified.
+- Docker/Compose, a Kubernetes cluster, and CI execution have not been exercised here. Helm is
+  linted/rendered offline with schema guards; OPA/Helm downloads are version-pinned and
+  SHA-256-verified by `bootstrap-tools.sh`, but base images and GitHub Actions are not yet
+  digest/SHA-pinned. Kubernetes admission and network-policy behavior remain unverified.
 
 Full residual risk analysis: [THREAT_MODEL.md](THREAT_MODEL.md).

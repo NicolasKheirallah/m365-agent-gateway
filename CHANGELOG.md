@@ -6,7 +6,41 @@ schemas, and behavior may change. This is **not** a production release.
 
 ## [Unreleased]
 
-Nothing yet. See [ROADMAP.md](ROADMAP.md) for live validation, scale-out, and hardening work.
+### Added
+
+- Explicit `Gateway:Entra:AllowedTenants` onboarding allowlist so a role-bearing Entra administrator
+  can register the first Graph connection in Production without enabling the static bootstrap key;
+  non-admin tokens still require an active bound agent/connection. Diagnostics/settings expose
+  configured tenant counts. Covered by four signed-fixture onboarding tests.
+- Versioned EF Core initial migration, startup migration bootstrapper, SQLite WAL mode, default
+  busy timeout/foreign keys, unique Entra-client and audit-predecessor indexes, approval lookup
+  index, and migration/WAL/idempotence tests. Local `dotnet-ef` pinned in `dotnet-tools.json`.
+- Offline Helm 3.19 verification: strict lint, default and alternate renders, rendered-object/
+  security/probe/policy assertions, `values.schema.json` guards against multiple replicas and
+  `:latest`, and `policy.engine` defaulting to `Opa` only when the sidecar is enabled.
+- Checksum-verified OPA and Helm downloads in `scripts/bootstrap-tools.sh`.
+- Client compatibility matrix and examples for Claude Code, Codex, OpenCode (V2), Hermes Agent,
+  and generic Streamable HTTP clients, checked against official docs on 2026-12-19 (not executed
+  in those CLIs).
+
+### Fixed / hardened
+
+- Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
+  as expired on approve/reject; terminal approval transitions verify the conditional update count.
+- After provider execution starts, terminal approval bookkeeping rejects/audit use bounded
+  independent tokens so client cancellation/disconnect cannot leave a consumed write without an
+  `Indeterminate`/failed terminal state or audit attempt (covered by in-flight cancellation test
+  and a successful exactly-once write/replay test).
+- Readiness catches all database/policy health exceptions and returns a structured 503 instead of
+  an unhandled 500; liveness remains dependency-independent.
+- Unknown tool names are collapsed in metric/span tags to avoid client-controlled cardinality;
+  `tools/list` now applies agent/policy tenant structural bounds like execution.
+
+### Still pending
+
+Live tenant validation, delegated interactive Mode A/OAuth AS, Work IQ, PostgreSQL/distributed
+coordination, Docker/Compose/Kubernetes/CI runtime execution, independent security audit, and
+production-readiness claims remain outstanding. See [ROADMAP.md](ROADMAP.md).
 
 ## [0.1.0-alpha] - 2026-12-18
 
