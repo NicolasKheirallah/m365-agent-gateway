@@ -60,12 +60,18 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: apps/admin-console/pnpm-lock.yaml
+          cache-dependency-path: |
+            apps/admin-console/pnpm-lock.yaml
+            apps/mcp-stdio-bridge/pnpm-lock.yaml
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
       - name: Install locked admin console dependencies
         run: pnpm --dir apps/admin-console install --frozen-lockfile
+      - name: Install locked stdio bridge dependencies
+        run: pnpm --dir apps/mcp-stdio-bridge install --frozen-lockfile
+      - name: Stdio bridge unit checks
+        run: pnpm --dir apps/mcp-stdio-bridge test
       - name: Typecheck
         run: pnpm --dir apps/admin-console typecheck
       - name: Unit tests

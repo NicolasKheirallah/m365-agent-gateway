@@ -258,6 +258,22 @@ public static class McpGatewayEndpoint
                 },
             },
         };
+        // JSON Schema local references such as "#/$defs/mailMetadata" resolve against the root of
+        // the published schema. The data contract is nested under properties.data in the envelope,
+        // so hoist its root definitions to the envelope root; otherwise SDK validators (for example
+        // the official TypeScript client) fail to compile output schemas.
+        if (dataSchema is JsonObject dataObject)
+        {
+            foreach (var keyword in new[] { "$defs", "definitions" })
+            {
+                if (dataObject[keyword] is { } definitions)
+                {
+                    dataObject.Remove(keyword);
+                    schema[keyword] = definitions.DeepClone();
+                    (schema["properties"]?["data"] as JsonObject)?.Remove(keyword);
+                }
+            }
+        }
         using var document = JsonDocument.Parse(schema.ToJsonString());
         return document.RootElement.Clone();
     }

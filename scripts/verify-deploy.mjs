@@ -160,6 +160,7 @@ check(/dotnet test M365AgentGateway\.sln -c Release/.test(ci), 'CI must run the 
 check(/verify-policies\.mjs/.test(ci), 'CI must run policy verification', 'CI');
 check(/apps\/admin-console/.test(ci) && /pnpm/.test(ci), 'CI must typecheck/test/build the admin console with pnpm', 'CI');
 check(/playwright/i.test(ci), 'CI must run Playwright E2E checks', 'CI');
+check(/mcp-stdio-bridge/.test(ci), 'CI must install/test the stdio bridge used by E2E', 'CI');
 check(/scripts\/bootstrap-tools\.sh/.test(ci), 'CI must bootstrap the OPA binary for policy tests', 'CI');
 const dependabot = parseYamlFile('.github/dependabot.yml', 'Dependabot');
 const ecosystems = (dependabot?.updates ?? []).map((entry) => `${entry['package-ecosystem']}:${entry.directory}`);
@@ -204,7 +205,10 @@ check(codexExample.includes('[mcp_servers.m365-agent-gateway]') && codexExample.
 const hermesExample = yaml.parse(read('examples/clients/hermes.config.yaml'));
 const hermesServer = hermesExample?.mcp_servers?.['m365-agent-gateway'];
 check(hermesServer?.url === 'http://localhost:5080/mcp' && String(hermesServer?.headers?.Authorization).includes('${M365_GATEWAY_AGENT_KEY}'), 'Hermes example must declare HTTP URL and env-resolved Authorization header', 'Examples');
-for (const examplePath of ['examples/clients/claude-code.mcp.json', 'examples/clients/codex.config.toml', 'examples/clients/opencode.json', 'examples/clients/hermes.config.yaml', 'examples/mcp-client.http.example.json']) {
+const bridgeExample = readJson('examples/clients/stdio-bridge.mcp.json');
+const bridgeServer = bridgeExample?.mcpServers?.['m365-agent-gateway'];
+check(bridgeServer?.command === 'node' && Array.isArray(bridgeServer?.args) && bridgeServer.args[0].endsWith('/apps/mcp-stdio-bridge/bridge.mjs') && String(bridgeServer?.env?.M365_GATEWAY_URL).startsWith('https://') && bridgeServer?.env?.M365_GATEWAY_AGENT_KEY === '${M365_GATEWAY_AGENT_KEY}', 'Stdio bridge example must spawn bridge.mjs with HTTPS URL and env-only key placeholder', 'Examples');
+for (const examplePath of ['examples/clients/claude-code.mcp.json', 'examples/clients/codex.config.toml', 'examples/clients/opencode.json', 'examples/clients/hermes.config.yaml', 'examples/clients/stdio-bridge.mcp.json', 'examples/mcp-client.http.example.json']) {
   check(!literalCredential.test(read(examplePath)), `${examplePath} must not contain a literal credential value`, 'Examples');
 }
 

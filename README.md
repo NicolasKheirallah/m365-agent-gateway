@@ -12,6 +12,10 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 
 - **Stateless MCP server** at `POST /mcp` using the official .NET MCP SDK 2.5.0 (Streamable HTTP;
   no legacy SSE; no protocol sessions).
+- **Optional stdio bridge** (`apps/mcp-stdio-bridge`) for hosts that support stdio MCP servers but
+  not remote Streamable HTTP with custom headers (some local-LLM hosts). It forwards tools and
+  cancellation to the gateway over HTTPS/loopback HTTP using an env-only agent key; policy,
+  approvals, and execution stay in the gateway.
 - **Eleven reviewed tools** — nine read tools and two approval-gated writes (`m365_send_email`,
   `m365_post_teams_message`) with pinned JSON input/output schemas, least-privilege permission
   contracts, risk, sensitivity, and timeouts. No raw Graph request tool exists.
@@ -47,7 +51,8 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 | Entra/token/approval security | **22 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding with configured tenants |
 | Policy / OPA | **13 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point |
 | Admin console unit tests | **17 passed** (Vitest) | Formatting, API client/session behavior, policy templates, login component |
-| Admin console E2E | **12 passed** (Playwright + Chrome) | Full UI workflows, approvals, policies, accessibility, mobile, screenshot capture |
+| Admin console E2E | **13 passed** (Playwright + Chrome) | Full UI workflows, approvals, policies, accessibility, mobile, screenshot capture, and stdio bridge round trip through the official TypeScript SDK |
+| Stdio bridge unit checks | **3 passed** (`node:test`) | No stdout diagnostics, no credential printing, HTTPS requirement for remote URLs |
 | Accessibility | **0 axe WCAG A/AA violations** on 6 core surfaces | Automated check only; not a manual audit |
 | Screenshots | **13 captured** | Light, dark, and mobile from the built UI ([index](docs/screenshots/README.md)) |
 | Live Microsoft 365 | **Not verified** | No tenant credentials used; Entra/Graph/OBO/application calls have not been run live |
@@ -142,6 +147,7 @@ do not imply live Microsoft verification.
 | [API.md](docs/API.md) · [OPERATIONS.md](docs/OPERATIONS.md) | MCP envelope, admin API, runbook, incident response |
 | [DEPLOYMENT.md](DEPLOYMENT.md) · [deploy/README.md](deploy/README.md) · [examples/](examples/) | Single-node deployment, Compose, Helm, credential configuration |
 | [CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) · [examples/clients/](examples/clients/) | Official SDK evidence, Claude Code/Codex/OpenCode/Hermes config examples, transport limits |
+| [apps/mcp-stdio-bridge/](apps/mcp-stdio-bridge/README.md) | Env-only stdio ↔ Streamable HTTP bridge for stdio-only / local-LLM hosts |
 | [THREAT_MODEL.md](THREAT_MODEL.md) · [SECURITY.md](SECURITY.md) · [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) | Implemented controls, residual risks, reporting, evidence |
 | [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) | Phases to live validation, scale-out, and GA |
 | [docs/research/](docs/research/README.md) | Nine dated Phase 0 research briefs with primary sources |

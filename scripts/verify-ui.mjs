@@ -18,6 +18,8 @@ function stage(label, command, args, options = {}) {
 }
 
 stage('Install locked admin console dependencies', 'pnpm', ['--dir', app, 'install', '--frozen-lockfile']);
+stage('Install locked stdio bridge dependencies', 'pnpm', ['--dir', 'apps/mcp-stdio-bridge', 'install', '--frozen-lockfile']);
+stage('Stdio bridge unit checks', 'pnpm', ['--dir', 'apps/mcp-stdio-bridge', 'test']);
 stage('TypeScript strict typecheck', 'pnpm', ['--dir', app, 'typecheck']);
 const unit = stage('Vitest unit and component tests', 'pnpm', ['--dir', app, 'test']);
 assert(/Tests\s+17 passed/.test(unit.stdout + unit.stderr), 'Expected 17 Vitest tests to pass (update verification evidence if counts changed)');
@@ -29,7 +31,7 @@ const e2eOutput = e2e.stdout + e2e.stderr;
 const passedMatch = e2eOutput.match(/(\d+)\s+passed/);
 assert(passedMatch, 'Could not find Playwright pass summary');
 assert(!/\d+\s+failed/.test(e2eOutput), 'Playwright reported failures');
-assert(Number(passedMatch[1]) >= 12, `Expected at least 12 passing Playwright tests, got ${passedMatch[1]}`);
+assert(Number(passedMatch[1]) >= 13, `Expected at least 13 passing Playwright tests, got ${passedMatch[1]}`);
 
 const screenshots = filesIn('docs/screenshots').filter((name) => name.endsWith('.png'));
 assert(screenshots.length >= 13, `Expected at least 13 captured screenshots, found ${screenshots.length}`);
@@ -42,5 +44,5 @@ assert(existsSync(path.join(root, 'docs/screenshots/10-policy-simulation-dark.pn
 assert(existsSync(path.join(root, 'docs/screenshots/11-overview-mobile.png')), 'Missing mobile screenshot');
 
 console.log(`\nCompleted stages: ${stages.join(' → ')}`);
-console.log(`Playwright: ${passedMatch[1]} tests passed; screenshots captured: ${screenshots.length}; axe WCAG A/AA surfaces: 6.`);
+console.log(`Playwright: ${passedMatch[1]} tests passed (including the stdio bridge end-to-end); screenshots captured: ${screenshots.length}; axe WCAG A/AA surfaces: 6.`);
 console.log('\nadmin console verification passed');

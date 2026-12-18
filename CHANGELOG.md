@@ -22,6 +22,10 @@ schemas, and behavior may change. This is **not** a production release.
 - Client compatibility matrix and examples for Claude Code, Codex, OpenCode (V2), Hermes Agent,
   and generic Streamable HTTP clients, checked against official docs on 2026-12-19 (not executed
   in those CLIs).
+- Optional `apps/mcp-stdio-bridge` bridge for stdio-only/local-LLM hosts: env-only agent key,
+  HTTPS required for remote gateway URLs, safe upstream error mapping, 3 `node:test` guards, and
+  an executed official TypeScript `StdioClientTransport` E2E that lists tools and calls a synthetic
+  profile.
 
 ### Fixed / hardened
 
@@ -35,6 +39,9 @@ schemas, and behavior may change. This is **not** a production release.
   an unhandled 500; liveness remains dependency-independent.
 - Unknown tool names are collapsed in metric/span tags to avoid client-controlled cardinality;
   `tools/list` now applies agent/policy tenant structural bounds like execution.
+- MCP published output schemas with local `$defs` (mail metadata) now hoist definitions to the
+  schema root and remove duplicate nested definitions, fixing official TypeScript SDK
+  output-schema reference resolution uncovered by the stdio bridge E2E.
 
 ### Still pending
 

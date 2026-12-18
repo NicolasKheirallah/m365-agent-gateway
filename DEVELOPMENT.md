@@ -84,6 +84,10 @@ pnpm --dir apps/admin-console typecheck
 pnpm --dir apps/admin-console test
 pnpm --dir apps/admin-console build
 
+# Optional stdio bridge (used by the Playwright bridge E2E)
+pnpm --dir apps/mcp-stdio-bridge install --frozen-lockfile
+pnpm --dir apps/mcp-stdio-bridge test
+
 # Browser E2E (build Server Release + admin console first; requires Chrome)
 dotnet build src/M365Gateway.Server/M365Gateway.Server.csproj -c Release --nologo
 pnpm --dir apps/admin-console exec playwright test --reporter=line
@@ -100,10 +104,13 @@ BuiltIn policy engine. Playwright launches Chrome channel. The E2E suite include
 - automated Axe WCAG A/AA checks on login and five admin views (zero violations; not a manual audit);
 - mobile viewport navigation and page-level horizontal-overflow checks;
 - `e2e/00-screenshots.spec.ts`, which regenerates PNGs in `docs/screenshots/` (light, dark, mobile).
+- `e2e/stdio-bridge.spec.ts`, which launches `apps/mcp-stdio-bridge/bridge.mjs` through the official
+  TypeScript `StdioClientTransport`, lists filtered tools, and calls a synthetic profile through
+  the gateway while asserting the agent key never appears in responses.
 
 The E2E specs use the official TypeScript MCP SDK as a fixture client to generate real pending
-approvals against `/mcp`; the C# MCP tests use the official C# SDK. Neither claims live Microsoft
-connectivity.
+approvals against `/mcp` and to validate output schemas over both Streamable HTTP and stdio; the C#
+MCP tests use the official C# SDK. Neither claims live Microsoft connectivity.
 
 ### Database migrations
 

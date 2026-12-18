@@ -10,6 +10,8 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 | Feature | Status | Evidence / notes |
 |---|---|---|
 | `POST /mcp` MCP Streamable HTTP, stateless, official C# SDK 2.5.0 | Offline-verified | 10 MCP tests with official SDK client; E2E fixture client uses official TypeScript SDK; legacy SSE disabled |
+| Stdio bridge for stdio-only MCP hosts/local LLMs | Offline-verified | Env-only `M365_GATEWAY_URL`/`M365_GATEWAY_AGENT_KEY`; HTTPS required remote; 3 `node:test` checks; official TypeScript `StdioClientTransport` E2E lists tools + calls profile without exposing key |
+| Root-level `$defs` in published MCP output schemas | Offline-verified | C# test asserts definitions hoisted from nested data contract; TypeScript SDK output-schema validation passes in bridge E2E |
 | `tools/list` filtered by authenticated agent/policy/connection | Offline-verified | Read-only vs standard agent tool counts; E2E startup check |
 | `tools/call` structured envelope (`content` text + `structuredContent`) | Offline-verified | Envelope includes `data`, safe `error`, `approval`, `meta` provenance/audit |
 | `X-Correlation-Id` propagation | Offline-verified | Normalized to safe request ID; audit correlation |
@@ -92,7 +94,7 @@ Executable modes in this slice are mock, OBO (fixture-verified offline), and App
 | Cost/billing metering | **Not implemented** | API/UI explicitly say `not_metered`; gateway counters are not billing |
 | Versioned schema migrations, SQLite WAL, busy timeout | Offline-verified | Initial EF Core migration applied at startup; migration test verifies tables/history/WAL/idempotence; runtime and integration tests use migrations |
 | Migration rollback automation, backup automation | **Not implemented** | No historical upgrade rehearsals or automated backup; manual backup runbook |
-| MCP client compatibility examples / matrix | Docs verified against official sources; **not executed in those clients** | Official C# and TypeScript SDK clients are exercised; Claude Code, Codex, OpenCode, Hermes configs documented in [CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) |
+| MCP client compatibility examples / matrix | Docs verified against official sources; **not executed in those CLIs** | Official C# and TypeScript SDK clients exercised; stdio bridge executed as stdio server via official SDK transport; Claude Code, Codex, OpenCode, Hermes configs documented in [CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) |
 
 ## Admin console views
 

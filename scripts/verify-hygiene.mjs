@@ -40,7 +40,7 @@ for (const file of tracked) {
   }
 }
 
-const lockfiles = ['apps/admin-console/pnpm-lock.yaml', 'Directory.Packages.props', 'global.json', 'GATES.md', 'LICENSE', 'NOTICE'];
+const lockfiles = ['apps/admin-console/pnpm-lock.yaml', 'apps/mcp-stdio-bridge/pnpm-lock.yaml', 'dotnet-tools.json', 'Directory.Packages.props', 'global.json', 'GATES.md', 'LICENSE', 'NOTICE'];
 for (const file of lockfiles) check(tracked.includes(file), `Expected tracked baseline file missing: ${file}`);
 check(tracked.some((file) => file.endsWith('apps/admin-console/package.json')), 'Admin console package.json should be tracked');
 check(tracked.some((file) => file === '.env.example'), '.env.example template should be tracked');

@@ -7,7 +7,8 @@ implemented** = intentionally absent. See [FEATURES.md](../../FEATURES.md) for t
 
 | Capability | Code | Tests / evidence | Status |
 |---|---|---|---|
-| Stateless MCP Streamable HTTP endpoint | `Server/Mcp/McpGatewayEndpoint.cs`, `Program.cs` | MCP tests via official C# SDK; E2E fixture via official TypeScript SDK | Offline-verified |
+| Stateless MCP Streamable HTTP endpoint | `Server/Mcp/McpGatewayEndpoint.cs`, `Program.cs` | MCP tests via official C# SDK; E2E & bridge via official TypeScript SDK incl. output-schema validation | Offline-verified |
+| Stdio bridge for stdio-only / local-LLM hosts | `apps/mcp-stdio-bridge/bridge.mjs` | 3 node:test checks; `e2e/stdio-bridge.spec.ts` via official StdioClientTransport | Offline-verified bridge; not run inside specific LLM apps |
 | Per-agent filtered `tools/list` | `ToolExecutionPipeline.ListVisibleToolsAsync` | MCP tests incl. policy tenant-bound exclusion; browser contract checks | Offline-verified |
 | Structured tool results (text + `structuredContent`) | `McpGatewayEndpoint.cs`, `Core/Tools/ToolContracts.cs` | MCP tests; envelope contract | Offline-verified |
 | 11 reviewed Microsoft 365 tools | `Infrastructure/Tools/ToolCatalog.cs` | Catalog schema test; policy & approval tests | Offline-verified / synthetic or live-unverified per provider |

@@ -1,0 +1,20 @@
+{
+  "name": "@m365-gateway/mcp-stdio-bridge",
+  "version": "0.1.0-alpha",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Local stdio-to-Streamable-HTTP bridge for m365-agent-gateway (for MCP hosts without remote HTTP + header support).",
+  "bin": {
+    "m365-gateway-stdio-bridge": "./bridge.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3"
+  }
+}

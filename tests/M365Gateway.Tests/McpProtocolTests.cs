@@ -80,6 +80,16 @@ public sealed class McpProtocolTests
         Assert.DoesNotContain("m365_send_email", readOnlyTools);
         Assert.DoesNotContain("raw_graph_request", standardTools);
 
+        // Root-local definitions in a tool's data contract are hoisted into the published
+        // envelope output schema so SDK validators can resolve "#/$defs/..." references.
+        var mailTool = (await standard.ListToolsAsync()).Single(t => t.Name == "m365_list_mail_metadata");
+        var mailSchemaText = JsonSerializer.Serialize(mailTool.ProtocolTool.OutputSchema);
+        using var mailSchema = JsonDocument.Parse(mailSchemaText);
+        Assert.True(mailSchema.RootElement.TryGetProperty("$defs", out var rootDefs));
+        Assert.True(rootDefs.TryGetProperty("mailMetadata", out _));
+        Assert.False(mailSchema.RootElement.GetProperty("properties").GetProperty("data").TryGetProperty("$defs", out _));
+        Assert.Contains("#/$defs/mailMetadata", mailSchemaText);
+
         var protocolTool = (await standard.ListToolsAsync()).Single(t => t.Name == "m365_user_profile");
         Assert.NotNull(protocolTool.ProtocolTool.OutputSchema);
         Assert.True(protocolTool.ProtocolTool.Annotations?.ReadOnlyHint);

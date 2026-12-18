@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "m365-agent-gateway": {
+      "command": "node",
+      "args": ["/opt/m365-agent-gateway/apps/mcp-stdio-bridge/bridge.mjs"],
+      "env": {
+        "M365_GATEWAY_URL": "https://gateway.example.invalid/mcp",
+        "M365_GATEWAY_AGENT_KEY": "${M365_GATEWAY_AGENT_KEY}"
+      }
+    }
+  }
+}
