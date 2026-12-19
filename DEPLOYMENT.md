@@ -133,7 +133,8 @@ Environment variables use double underscores for configuration sections. See
   certificate. Without these the persisted key ring is unencrypted; protect the data volume and
   backups independently or configure certificate encryption. The PFX/password are secret inputs.
   On Unix-like hosts the gateway applies owner-only `0700` only when it creates the data
-  directory (warns if refused). A pre-created directory keeps its mode, so verify/restrict it;
+  directory (warns if refused). A pre-created directory keeps its mode (startup warns on Unix if
+  group/other access is present or inspection fails), so verify/restrict it;
   on Windows restrict the data directory ACL and protect PFX/password and database
   backups with OS controls. On Linux/Windows the PKCS#12 private key loads with ephemeral storage
   flags rather than being imported into an OS key store; macOS uses its platform-supported default

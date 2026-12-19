@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added non-mutating Unix data-directory permission inspection: existing configured directories with any group/other bits (or failed inspection) emit startup warning; owner-only 0700 does not. Helper `HasGroupOrOtherAccess` tested for 0700/0750-style/other-read. Backend 133 tests (91 Security); update counts/evidence/auth/deployment/ADR/inventory/changelog.
+
 - Production `/api/admin/security` now emits low `agent_concurrency_limit_disabled` when MaxInFlightPerAgent=0, recommending bounded value and distributed limiter for replicas. Extend Production overview test; verified encrypted Production host with MaxInFlight=4 omits finding. 132 backend tests (90 Security); update deployment/readme/threat/inventory/changelog; no count change.
 
 - Added optional process-local per-agent MCP in-flight bound `Gateway:Concurrency:MaxInFlightPerAgent` (0 disabled..1000). Singleton limiter releases lease in using/finally after pipeline; excess same-agent calls fail fast with MCP `rate_limited`/`agent_concurrency_limited`, category rate_limit, retryAfterSeconds=1; distinct agents independent. Security integration uses blocking provider TCS and official MCP clients to hold call, assert denial/other-agent success, then release and success; invalid range fails startup. Backend 132 tests (90 Security); TT-20 evidence remains Partial for process-local/opt-in/no HTTP header/Graph Retry-After; update docs/inventory/counts/changelog.

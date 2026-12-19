@@ -213,4 +213,15 @@ public sealed class DataProtectionKeyRingTests
             if (Directory.Exists(existing)) Directory.Delete(existing, recursive: true);
         }
     }
+
+    [Fact]
+    public void Existing_data_directory_broad_unix_modes_are_detected_without_changing_owner_only_mode()
+    {
+        Assert.False(UnixDataDirectoryPermissions.HasGroupOrOtherAccess(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
+        Assert.True(UnixDataDirectoryPermissions.HasGroupOrOtherAccess(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead));
+        Assert.True(UnixDataDirectoryPermissions.HasGroupOrOtherAccess(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead));
+    }
 }

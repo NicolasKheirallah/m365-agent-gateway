@@ -52,6 +52,20 @@ public static class DependencyInjection
                 Console.Error.WriteLine($"Warning: could not restrict data directory permissions for '{dataDirectory}'. Ensure only the gateway service account can read the database and Data Protection keys.");
             }
         }
+        else if (dataDirectoryExisted && !OperatingSystem.IsWindows())
+        {
+            try
+            {
+                if (UnixDataDirectoryPermissions.HasGroupOrOtherAccess(File.GetUnixFileMode(dataDirectory)))
+                {
+                    Console.Error.WriteLine($"Warning: existing data directory '{dataDirectory}' permits group or other access. Verify only the gateway service account and authorized backup administrators can read the database and Data Protection keys.");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Warning: could not inspect permissions on existing data directory '{dataDirectory}'. Verify access is limited to the gateway service account.");
+            }
+        }
 
         var connectionString = configuration.GetConnectionString("Gateway");
         if (string.IsNullOrWhiteSpace(connectionString))

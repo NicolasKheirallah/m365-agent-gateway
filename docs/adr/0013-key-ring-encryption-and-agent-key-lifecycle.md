@@ -26,8 +26,9 @@ through environment files or Kubernetes Secrets; no external HSM/KMS integration
 2. `Gateway:DataProtection:RequireEncryptedKeyRing=true` makes absent/unusable certificate
    configuration fail startup. On Unix-like hosts a newly created data directory is restricted
    to owner-only `0700` (with a warning if the filesystem refuses); pre-existing directories are
-   left unchanged to avoid rewriting mount/root ownership, and Windows ACLs remain operator
-   managed. Operators must verify permissions of pre-created/mounted directories. It defaults to false so existing local/development deployments
+   left unchanged to avoid rewriting mount/root ownership (startup warns when group/other access
+   is detected or inspection fails), and Windows ACLs remain operator managed. Operators must
+   verify permissions of pre-created/mounted directories. It defaults to false so existing local/development deployments
    continue to start, but Production `/api/admin/security` reports high
    `data_protection_unprotected_key_ring` when no certificate path is configured and medium
    `data_protection_key_ring_requirement_not_enforced` when configured but not enforced.

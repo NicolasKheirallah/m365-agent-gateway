@@ -447,8 +447,9 @@ outside the data volume and source control. On Linux/Windows PKCS#12 private key
 ephemeral storage flags rather than an OS key store; macOS uses its platform-supported default
 key set. On Unix-like hosts the gateway restricts the created
 newly created data directory to owner-only `0700` permissions (warned if the filesystem refuses the
-change). Pre-existing configured directories keep their existing mode; Windows ACLs and pre-created
-directory permissions must be restricted/verified by the operator. This does not replace volume encryption, backup
+change). Pre-existing configured directories keep their existing mode; the gateway warns on Unix
+when they allow group/other access (or if inspection fails). Windows ACLs and pre-created directory
+permissions must be restricted/verified by the operator. This does not replace volume encryption, backup
 controls, HSM/KMS-backed key management or key rotation/clearance of existing payloads.
 
 ## Token and secret handling checklist
