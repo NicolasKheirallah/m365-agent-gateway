@@ -1,8 +1,13 @@
 using System.Net;
-using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using M365Gateway.Tests.TestSupport;
 using M365Gateway.Infrastructure.Dev;
+using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Security;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace M365Gateway.Tests;
@@ -24,6 +29,12 @@ public sealed class AgentKeyExpiryTests
         factory.Clock.Advance(TimeSpan.FromDays(31));
         using var expired = await agentHttp.GetAsync("/api/admin/session");
         Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+        using (var auditScope = factory.Services.CreateScope())
+        {
+            var db = auditScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            Assert.True(await db.AuditEvents.AnyAsync(e =>
+                e.EventType == "auth.failure" && e.ReasonCode == "agent_key_expired"));
+        }
 
         // Rotating sets KeyRotatedAt to the current gateway time and gives the agent a fresh lifespan.
         using var admin = factory.CreateAdminClient();
@@ -48,6 +59,22 @@ public sealed class AgentKeyExpiryTests
             using var deniedClient = deniedFactory.CreateAgentClient();
             using var denied = await deniedClient.GetAsync("/api/admin/session");
             Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using var scope = deniedFactory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            Assert.True(await db.AuditEvents.AnyAsync(e =>
+                e.EventType == "auth.failure" && e.ReasonCode == "agent_source_not_allowed"));
+        }
+
+        await using (var allowedFactory = new TestGatewayFactory(
+            services => services.AddSingleton<IStartupFilter, LoopbackRemoteIpStartupFilter>(),
+            new Dictionary<string, string?>
+            {
+                ["Gateway:AgentKeys:AllowedSourceCidrs:0"] = "127.0.0.1/32",
+            }))
+        {
+            using var allowedClient = allowedFactory.CreateAgentClient();
+            using var allowed = await allowedClient.GetAsync("/api/admin/session");
+            Assert.Equal(HttpStatusCode.Forbidden, allowed.StatusCode);
         }
 
         await using var invalidFactory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
@@ -62,5 +89,18 @@ public sealed class AgentKeyExpiryTests
         Assert.True(ClientIpResolver.MatchesCidr("2001:db8::1", "2001:db8::/32"));
         Assert.False(ClientIpResolver.MatchesCidr("not-an-ip", "10.0.0.0/8"));
         Assert.False(ClientIpResolver.IsValidNetworkOrAddress("10.0.0.0/33"));
+    }
+
+    private sealed class LoopbackRemoteIpStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Loopback;
+                await nextMiddleware();
+            });
+            next(app);
+        };
     }
 }
