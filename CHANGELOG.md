@@ -179,6 +179,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Startup now evaluates file-backed credential health for active Graph connections once after database seeding and emits structured warnings (`CredentialHealthStartup`: severity/code/connection id/description) for configured certificate/assertion findings so operators see missing, unreadable or expired credentials even before opening the admin console. Check failure logs only error type and never fails startup. 82 backend tests pass (helper and API wiring covered; startup emission not directly asserted).
 
+- Startup credential-health logging smoke-verified locally: bootstrapped isolated gateway, registered active Application connection with nonexistent certificate path, restarted gateway and observed one `CredentialHealthStartup` warning carrying high/`credential_file_unavailable` plus safe connection id/description; missing path was absent from logs. Temporary data/config removed, listener closed. Logging regression tests remain unit/API-level.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
