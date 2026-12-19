@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Eleven sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Twelve sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -379,3 +379,30 @@ Entra consent page, authorization code, or token exchange was involved.
   MFA/Conditional Access challenge-denial, wrong-tenant/issuer tokens, Gateway.Administrator
   Entra-role tokens, managed identity, other tenants and multi-node runtime remain
   live-unverified. Overall status remains **not production-ready**.
+
+
+## Twelfth run — live successful Mode A consent with atomic consumed-verifier scrub and revocation (2026-12-19, 02:27–02:30 UTC)
+
+- **Setup:** dedicated ephemeral app with loopback callback, delegated `User.Read` and a
+  short-lived client secret; isolated gateway on loopback 5096 with fresh data, Mode A enabled,
+  `SessionTtlMinutes=5`, `AuthorizationRequestTtlMinutes=10`; one agent/policy exposing only
+  `m365_user_profile`.
+- **Successful real consent:** operator accepted the real Entra consent prompt in Chrome; gateway
+  issued one-time `m365dlg_` session. SQLite showed the authorization request with
+  `ConsumedAt` non-null and `ProtectedPkceVerifier` length **0** (atomic consumption scrub) in
+  the same successful exchange that created the session; session row contained encrypted
+  token-cache (15,302 chars) and MSAL account id (73 chars), `RevokedAt=null`.
+- **Tool use:** official TypeScript MCP SDK call `m365_user_profile` returned
+  `completed`/`ok:true` with the delegated session; then admin revoke returned HTTP `200`, session
+  cache/account id scrubbed to **0** with `RevokedAt` non-null and reason recorded; replay of the
+  same session token by `/mcp` returned **401 unauthorized**.
+- **Audit:** chain valid with **9 events**; zero `eyJ` markers in audit/data files.
+- **Cleanup:** ephemeral app deleted (`204`; zero residual app/service principal); gateway
+  stopped; temp app secret/config/agent/session data removed; listener closed; Chrome restored.
+  No email, Teams message or other tenant side effect was created.
+- **Coverage:** successful-code callback atomic verifier scrub is now live-validated, alongside
+  the eleventh-run denied-callback scrub, tenth-run expired-request maintenance scrub, and
+  eighth-run session expiry scrub. Real MFA/Conditional Access challenge/denial,
+  wrong-tenant/issuer tokens, Gateway.Administrator Entra-role tokens, managed identity, other
+  tenants and multi-node runtime remain live-unverified. Overall status remains
+  **not production-ready**.

@@ -14,7 +14,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 211 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 213 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
@@ -183,6 +183,15 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   zero sessions; audit chain valid 6 events including requested and failed; zero `eyJ` markers;
   app deleted (`204`, zero residual app), temp config/data removed. No browser consent/exchange
   or tenant side effect. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+- **Twelfth run — live successful Mode A consent with atomic consumed-verifier scrub and revocation:**
+  ephemeral app with delegated `User.Read` + client secret; real Entra consent accepted; one-time
+  session issued; authorization request `ConsumedAt` non-null and `ProtectedPkceVerifier` length 0
+  atomically with successful exchange; session encrypted cache 15,302 chars + account id 73;
+  official TypeScript SDK `m365_user_profile` completed; admin revoke HTTP 200 scrubbed
+  cache/account id to 0 and old token `/mcp` returned 401; audit chain valid 9 events, zero `eyJ`
+  markers; app deleted (`204`, zero residual app/SP), temp secrets/config/data removed. Successful
+  callback verifier scrub and revocation now live-validated. Record:
+  [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
 - **Still live-unverified:** broader Teams workflows (replies/attachments/edits/deletes);
   managed-identity credential kind (no Azure endpoint on this non-Azure host);
   Gateway.Administrator Entra-role onboarding; Conditional Access/MFA challenge/denial paths;

@@ -376,7 +376,8 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   are emitted on all responses.
   Consuming a one-time authorization state clears its protected PKCE verifier in the same
   conditional update (including denied/failed callbacks after state consumption; denied-callback
-  consumption live-confirmed in the eleventh validation run). The one-minute
+  consumption live-confirmed in the eleventh validation run and successful-code exchange
+  consumption live-confirmed in the twelfth). The one-minute
   maintenance worker clears verifiers from unconsumed expired/abandoned requests as soon as it
   observes expiry (live-confirmed in the tenth validation run); non-secret request metadata remains
   for one-time state replay audit and is pruned once more than 24 hours beyond expiry by the
