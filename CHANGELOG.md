@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Hardened key-ring certificate loading errors: wrap PKCS#12 CryptographicException in InvalidOperationException naming CertificatePath/CertificatePassword, preserving inner exception without echoing password. Security regression wrong-password startup asserts safe message and no secret in error text. Backend 126 tests (84 Security); update counts/evidence/auth/inventory/changelog.
+
 - Production `/api/admin/security` now emits low `agent_key_source_restriction_disabled` when AgentKeys:AllowedSourceCidrs is empty, with exact egress CIDR remediation. Extended Production overview test; verified encrypted Production host with MaxAgeDays=30 and loopback CIDR omits both agent-key findings. 125 backend tests (83 Security); update auth/threat/inventory/scorecard stale MCP count/changelog.
 
 - Production `/api/admin/security` now raises medium `agent_key_lifetime_unbounded` when AgentKeys:MaxAgeDays=0, with bounded-rotation remediation. Tests assert finding in default Production and omission when MaxAgeDays=30 on the encrypted Production host. 125 backend tests (83 Security); update auth/inventory/changelog.

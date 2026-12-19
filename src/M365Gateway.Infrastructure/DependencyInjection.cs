@@ -61,8 +61,17 @@ public static class DependencyInjection
             {
                 throw new InvalidOperationException("Gateway:DataProtection:CertificatePath does not identify an existing certificate file.");
             }
-            var certificate = X509CertificateLoader.LoadPkcs12FromFile(
-                certificatePath, dataProtection.CertificatePassword, X509KeyStorageFlags.DefaultKeySet);
+            X509Certificate2 certificate;
+            try
+            {
+                certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                    certificatePath, dataProtection.CertificatePassword, X509KeyStorageFlags.DefaultKeySet);
+            }
+            catch (System.Security.Cryptography.CryptographicException ex)
+            {
+                throw new InvalidOperationException(
+                    "Gateway:DataProtection:CertificatePath could not be loaded as PKCS#12. Verify the certificate file and CertificatePassword.", ex);
+            }
             if (!certificate.HasPrivateKey)
             {
                 throw new InvalidOperationException("Gateway:DataProtection:CertificatePath must identify a certificate with a private key.");

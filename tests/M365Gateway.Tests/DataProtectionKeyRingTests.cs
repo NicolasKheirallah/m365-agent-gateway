@@ -125,4 +125,35 @@ public sealed class DataProtectionKeyRingTests
             if (File.Exists(certificatePath)) File.Delete(certificatePath);
         }
     }
+
+    [Fact]
+    public async Task Wrong_certificate_password_fails_startup_without_echoing_secret()
+    {
+        var certificatePath = Path.Combine(Path.GetTempPath(), $"m365-wrong-password-{Guid.NewGuid():N}.pfx");
+        const string actualPassword = "actual-secret-passphrase";
+        const string configuredPassword = "wrong-secret-passphrase";
+        try
+        {
+            using (var rsa = RSA.Create(2048))
+            {
+                var request = new CertificateRequest("CN=M365GatewayWrongPassword", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+                await File.WriteAllBytesAsync(certificatePath, certificate.Export(X509ContentType.Pfx, actualPassword));
+            }
+            await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:DataProtection:CertificatePath"] = certificatePath,
+                ["Gateway:DataProtection:CertificatePassword"] = configuredPassword,
+                ["Gateway:DataProtection:RequireEncryptedKeyRing"] = "true",
+            });
+            var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+            Assert.Contains("CertificatePassword", error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(configuredPassword, error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(actualPassword, error.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (File.Exists(certificatePath)) File.Delete(certificatePath);
+        }
+    }
 }
