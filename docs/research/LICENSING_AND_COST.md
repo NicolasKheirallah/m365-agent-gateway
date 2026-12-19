@@ -150,7 +150,7 @@ Versions marked “pinned” are those in the repository’s `Directory.Packages
 ## 7. Residual unknowns and open questions
 
 1. **Per-credit currency rates** for Work IQ and Copilot Studio (and included-credit quantities per plan) were not published on the cited pages; obtain the tenant’s Copilot Credits Guide/Price List/EA and observe the first billing cycle before quoting cost per request.
-2. **Microsoft Graph metering:** whether any specific Graph endpoint used by the gateway carries separate pay-as-you-go charges beyond M365 entitlement — reconcile with tenant invoice/Azure Cost Management (`Unverified`).
+2. **Microsoft Graph metering:** whether any specific Graph endpoint used by the gateway carries separate pay-as-you-go charges beyond M365 entitlement; reconcile with tenant invoice/Azure Cost Management (`Unverified`).
 3. **Work IQ availability and terms:** the Work IQ API terms page did not render for direct reading on access date; review the linked terms (`learn.microsoft.com/en-us/legal/work-iq-apis/terms-of-use`) and the Product Terms with counsel. Work IQ MCP tools and Copilot APIs are partly `Preview`; SLAs, rate limits, and terms can change.
 4. **MCP SDK license transition:** confirm per resolved package version which files are MIT vs Apache-2.0 and whether any NOTICE obligations apply; include both notices to be safe.
 5. **Agent 365 / workload identity federation tier requirements:** Agent ID is stated available to all Entra customers, but using agents across M365 and advanced security features depends on M365 E7/Agent 365 licensing; exact premium gating for workload identity federation was not documented in the fetched page (`Unverified`).
@@ -160,22 +160,22 @@ Versions marked “pinned” are those in the repository’s `Directory.Packages
 
 ## 8. Sources (accessed 2026-12-18; external content treated as untrusted)
 
-- [L1] Microsoft Learn — What you need to use Microsoft Copilot (licensing): https://learn.microsoft.com/en-us/copilot/microsoft-365/microsoft-365-copilot-licensing (`Documented`, page updated 2026-12-04).
-- [L2] Microsoft — Copilot plans and pricing (enterprise and business pages): https://www.microsoft.com/en-us/copilot/pricing/enterprise and https://www.microsoft.com/en-us/copilot/pricing/business (`Documented` US list prices, accessed 2026-12-18).
-- [L3] Microsoft Learn — Microsoft Entra licensing: https://learn.microsoft.com/en-us/entra/fundamentals/licensing (`Documented`, page date 2026-10-07).
-- [L4] Microsoft Learn — Conditional Access overview (license requirements): https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview and Microsoft Entra ID licensing [L3] (`Documented`, page date 2026-04-27).
-- [L5] Microsoft Learn — Continuous access evaluation: https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation (`Documented`, page date 2026-04-08).
-- [L6] Microsoft Learn — What is Microsoft Entra Agent ID?: https://learn.microsoft.com/en-us/entra/agent-id/what-is-microsoft-entra-agent-id (`Documented`, page date 2026-11-17).
-- [L7] Microsoft Learn — Workload identity federation: https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation (`Documented`, page date 2025-04-09; no license tier stated).
-- [L8] Microsoft Learn — Licensing for agents powered by the standard harness (Copilot Studio / Copilot Credits): https://learn.microsoft.com/en-us/microsoft-copilot-studio/billing-licensing (`Documented`, page date 2026-12-04).
-- [L9] Microsoft Learn — Assign licenses and manage access to Copilot Studio: https://learn.microsoft.com/en-us/microsoft-copilot-studio/requirements-licensing (`Documented`, page date 2026-05-04).
-- [L10] Microsoft Learn — Understand usage-based billing and cost management for Copilot Credits: https://learn.microsoft.com/en-us/microsoft-365/copilot/usage-based-billing-overview-copilot-credits (`Documented`, page date 2026-12-10).
-- [L11] Microsoft Learn — Work IQ API overview (licensing and auth): https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview (`Documented`, page date 2026-11-03).
-- [L12] Microsoft Learn — Enable your tenant for Work IQ: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq (`Documented`, page date 2026-06-25).
-- [L13] Microsoft Learn — Set up usage-based billing for Copilot Credits: https://learn.microsoft.com/en-us/copilot/implement/usage-based-billing-copilot-credits-setup (`Documented`, page date 2026-10-30).
-- [L14] Microsoft Learn — Microsoft 365 Copilot APIs overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview (`Documented`/`Preview`, page date 2026-11-09).
-- [L15] Microsoft Learn — Microsoft 365 Copilot APIs Terms of Use (preview): https://learn.microsoft.com/en-us/legal/m365-copilot-apis/terms-of-use (`Preview`, last updated December 2025).
-- [L16] Microsoft Learn — Security and authentication for Microsoft 365 Copilot APIs: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-security-authentication (`Documented`, page date 2026-06-18).
-- [L17] Microsoft Learn — Microsoft Graph throttling guidance: https://learn.microsoft.com/en-us/graph/throttling (`Documented`, page date 2025-01-14).
-- [L18] Microsoft Learn — Set up usage-based billing / Cost Management API description: https://learn.microsoft.com/en-us/microsoft-365/copilot/usage-based-billing-overview-copilot-credits and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview (`Preview`/`Documented`).
+- [L1] Microsoft Learn: What you need to use Microsoft Copilot (licensing): https://learn.microsoft.com/en-us/copilot/microsoft-365/microsoft-365-copilot-licensing (`Documented`, page updated 2026-12-04).
+- [L2] Microsoft: Copilot plans and pricing (enterprise and business pages): https://www.microsoft.com/en-us/copilot/pricing/enterprise and https://www.microsoft.com/en-us/copilot/pricing/business (`Documented` US list prices, accessed 2026-12-18).
+- [L3] Microsoft Learn: Microsoft Entra licensing: https://learn.microsoft.com/en-us/entra/fundamentals/licensing (`Documented`, page date 2026-10-07).
+- [L4] Microsoft Learn: Conditional Access overview (license requirements): https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview and Microsoft Entra ID licensing [L3] (`Documented`, page date 2026-04-27).
+- [L5] Microsoft Learn: Continuous access evaluation: https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation (`Documented`, page date 2026-04-08).
+- [L6] Microsoft Learn: What is Microsoft Entra Agent ID?: https://learn.microsoft.com/en-us/entra/agent-id/what-is-microsoft-entra-agent-id (`Documented`, page date 2026-11-17).
+- [L7] Microsoft Learn: Workload identity federation: https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation (`Documented`, page date 2025-04-09; no license tier stated).
+- [L8] Microsoft Learn: Licensing for agents powered by the standard harness (Copilot Studio / Copilot Credits): https://learn.microsoft.com/en-us/microsoft-copilot-studio/billing-licensing (`Documented`, page date 2026-12-04).
+- [L9] Microsoft Learn: Assign licenses and manage access to Copilot Studio: https://learn.microsoft.com/en-us/microsoft-copilot-studio/requirements-licensing (`Documented`, page date 2026-05-04).
+- [L10] Microsoft Learn: Understand usage-based billing and cost management for Copilot Credits: https://learn.microsoft.com/en-us/microsoft-365/copilot/usage-based-billing-overview-copilot-credits (`Documented`, page date 2026-12-10).
+- [L11] Microsoft Learn: Work IQ API overview (licensing and auth): https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview (`Documented`, page date 2026-11-03).
+- [L12] Microsoft Learn: Enable your tenant for Work IQ: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq (`Documented`, page date 2026-06-25).
+- [L13] Microsoft Learn: Set up usage-based billing for Copilot Credits: https://learn.microsoft.com/en-us/copilot/implement/usage-based-billing-copilot-credits-setup (`Documented`, page date 2026-10-30).
+- [L14] Microsoft Learn: Microsoft 365 Copilot APIs overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview (`Documented`/`Preview`, page date 2026-11-09).
+- [L15] Microsoft Learn: Microsoft 365 Copilot APIs Terms of Use (preview): https://learn.microsoft.com/en-us/legal/m365-copilot-apis/terms-of-use (`Preview`, last updated December 2025).
+- [L16] Microsoft Learn: Security and authentication for Microsoft 365 Copilot APIs: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-security-authentication (`Documented`, page date 2026-06-18).
+- [L17] Microsoft Learn: Microsoft Graph throttling guidance: https://learn.microsoft.com/en-us/graph/throttling (`Documented`, page date 2025-01-14).
+- [L18] Microsoft Learn: Set up usage-based billing / Cost Management API description: https://learn.microsoft.com/en-us/microsoft-365/copilot/usage-based-billing-overview-copilot-credits and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview (`Preview`/`Documented`).
 - [L19] License evidence: NuGet v3 flat-container nuspec metadata and package contents (`api.nuget.org`; including `jsonschema.net.9.7.3.nupkg` `OSMFEULA.txt`), npm registry (`registry.npmjs.org`), repository `Directory.Packages.props`/`global.json` observed 2026-12-18, GitHub repository license APIs/raw files (`open-policy-agent/opa`, `redis/redis`, `valkey-io/valkey`, `dotnet/runtime`, `modelcontextprotocol/csharp-sdk`), `sqlite.org/copyright.html`, `postgresql.org/about/licence/` (accessed 2026-12-18).

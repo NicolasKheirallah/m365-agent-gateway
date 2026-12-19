@@ -8,7 +8,7 @@ each links to its record in [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md). Securi
 ## A. Gateway foundation (FND)
 
 - **Existing:** liveness/readiness probes including policy engine (FND-002); EF migrations at startup (FND-005); request body limit; per-tool timeouts.
-- **Missing:** fail-fast production validator (FND-001); enforced profiles — `DeploymentMode` is display-only (FND-004); backup/restore of DB **and** key ring (FND-006); upgrade/rollback rehearsal (FND-007).
+- **Missing:** fail-fast production validator (FND-001); enforced profiles; `DeploymentMode` is display-only (FND-004); backup/restore of DB **and** key ring (FND-006); upgrade/rollback rehearsal (FND-007).
 - **Improve:** request deadline budget across stages (FND-010); stable error catalogue (FND-009); drain approved writes on shutdown (FND-003).
 - **Debt:** TD-004 (`AllowBootstrapKey` C# default true).
 - **Security:** SR-02 depends on backups including protected keys.
@@ -17,7 +17,7 @@ each links to its record in [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md). Securi
 ## B. Authentication and identity (AUTH)
 
 - **Existing:** local JWT validation (AUTH-012), OBO (AUTH-013), application credentials incl. managed identity (AUTH-014), Mode A sessions (AUTH-015). Core flows live-validated in one private tenant on 2026-12-19 ([LIVE_VALIDATION.md](../LIVE_VALIDATION.md)).
-- **Missing:** admin home tenant (AUTH-001, SR-01); key-ring protection (AUTH-002); PRM and challenges (AUTH-003); CAE (AUTH-004); key expiry (AUTH-005); Mode A user assignment (AUTH-007, SR-04); console sign-in (AUTH-017); sovereign cloud profile (AUTH-011 — broken today).
+- **Missing:** admin home tenant (AUTH-001, SR-01); key-ring protection (AUTH-002); PRM and challenges (AUTH-003); CAE (AUTH-004); key expiry (AUTH-005); Mode A user assignment (AUTH-007, SR-04); console sign-in (AUTH-017); sovereign cloud profile (AUTH-011; broken today).
 - **Improve:** bounded OBO cache (AUTH-008); credential hot reload (AUTH-009).
 - **Security:** SR-01, SR-02, SR-04, SR-06, SR-11, SR-15, SR-16.
 - **Dependencies:** AUTH-001 → SEC-001 → AUTH-017.
@@ -44,8 +44,8 @@ each links to its record in [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md). Securi
 ## F. Microsoft Graph (GRAPH)
 
 - **Existing:** typed Graph SDK adapter for 11 tools (GRAPH-001).
-- **Missing:** Retry-After and read retry (GRAPH-002); request-id correlation (GRAPH-003); tenant-wide file search (GRAPH-004 — current search is OneDrive-only); people lookup (GRAPH-006); Planner (GRAPH-007/008); groups (GRAPH-009); batching (GRAPH-005).
-- **Won’t:** delta and change notifications (WONT-004) — require public webhooks and state the gateway should not own.
+- **Missing:** Retry-After and read retry (GRAPH-002); request-id correlation (GRAPH-003); tenant-wide file search (GRAPH-004; current search is OneDrive-only); people lookup (GRAPH-006); Planner (GRAPH-007/008); groups (GRAPH-009); batching (GRAPH-005).
+- **Won’t:** delta and change notifications (WONT-004); require public webhooks and state the gateway should not own.
 - **Debt:** static `HttpClient` over `HttpClientHandler` (PERF-006); error inner codes dropped (GRAPH-010).
 
 ## G. Work IQ (WIQ)
@@ -57,13 +57,13 @@ each links to its record in [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md). Securi
 ## H. SharePoint and OneDrive (SPO)
 
 - **Existing:** site discovery and details (SPO-001), drives and file metadata (SPO-002).
-- **Missing:** `Sites.Selected` for app mode (SPO-003 — note search is not supported under it); lists (SPO-004); file text retrieval (SPO-005); label awareness (SPO-007); version history (SPO-008).
+- **Missing:** `Sites.Selected` for app mode (SPO-003; note search is not supported under it); lists (SPO-004); file text retrieval (SPO-005); label awareness (SPO-007); version history (SPO-008).
 - **Approval-gated later:** upload (SPO-006). **Won’t:** delete and sharing links (WONT-005).
 
 ## I. Teams and Outlook (TMO)
 
 - **Existing:** mail and calendar metadata (TMO-001), send email (TMO-002), channel post (TMO-009), all writes approval-gated.
-- **Missing:** drafts (TMO-003, a reversible alternative to send); team/channel discovery (TMO-004 — today agents must know IDs); free/busy (TMO-005); meeting creation (TMO-006); opt-in mail body (TMO-007); chat read (TMO-008).
+- **Missing:** drafts (TMO-003, a reversible alternative to send); team/channel discovery (TMO-004; today agents must know IDs); free/busy (TMO-005); meeting creation (TMO-006); opt-in mail body (TMO-007); chat read (TMO-008).
 - **Permissions:** [AUTHENTICATION_MATRIX.md](../architecture/AUTHENTICATION_MATRIX.md).
 
 ## J. Authorization and policy (POL)
@@ -94,7 +94,7 @@ each links to its record in [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md). Securi
 
 - **Existing:** ten Fluent views (ADM-001), command palette, simulation, approvals.
 - **Missing:** structured Policy Studio (ADM-002); connection wizard (ADM-003); auth troubleshooter (ADM-004); effective access (ADM-005); tenant view (ADM-006); entity search (ADM-007).
-- **Won’t:** editable runtime settings (ADM-008) — configuration stays in files and secrets stores.
+- **Won’t:** editable runtime settings (ADM-008); configuration stays in files and secrets stores.
 - **Detail:** [SCREEN_BY_SCREEN_REVIEW.md](../design/SCREEN_BY_SCREEN_REVIEW.md).
 
 ## O. Fluent 2 and UX (UX)
