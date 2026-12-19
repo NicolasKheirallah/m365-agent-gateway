@@ -22,6 +22,7 @@ describe('SecurityPage delegated sessions', () => {
     const user = userEvent.setup();
     let revoked = false;
     const revokeBodies: Array<{ reason?: string }> = [];
+    const sessionRequests: string[] = [];
     const session = {
       id: 'dls_fixture',
       agentId: 'agt_fixture',
@@ -56,6 +57,10 @@ describe('SecurityPage delegated sessions', () => {
           permissionExposure: [],
           credentialHealth: [],
         });
+      }
+      if (url.includes('/api/admin/delegated-sessions?') && (init?.method ?? 'GET') === 'GET') {
+        sessionRequests.push(url);
+        return jsonResponse([]);
       }
       if (url.endsWith('/api/admin/delegated-sessions') && (init?.method ?? 'GET') === 'GET') {
         return jsonResponse([
@@ -110,6 +115,11 @@ describe('SecurityPage delegated sessions', () => {
     expect(await screen.findByText('Revoked')).toBeInTheDocument();
     expect(screen.getByText(/Lost laptop/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke delegated session for delegated.user@contoso.example' })).toBeDisabled();
+
+    await user.click(screen.getByLabelText('Filter delegated sessions by agent'));
+    await user.click(await screen.findByRole('option', { name: 'Delegated fixture agent' }));
+    await waitFor(() => expect(sessionRequests.some((url) => url.endsWith('/api/admin/delegated-sessions?agentId=agt_fixture'))).toBe(true));
+    expect(await screen.findByText('No delegated sessions match these filters')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Get sign-in link' }));
     const linkDialog = await screen.findByRole('dialog', { name: 'Delegated sign-in link' });
