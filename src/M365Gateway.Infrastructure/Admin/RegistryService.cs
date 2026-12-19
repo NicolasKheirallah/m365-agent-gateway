@@ -69,6 +69,18 @@ public sealed partial class RegistryService(
             ? "Policy name must be 3-64 lowercase letters, digits, or hyphens, starting with a letter."
             : null;
 
+    private async Task<T> PersistWithAuditAsync<T>(Func<Task<T>> persist, Func<Task> appendAudit, CancellationToken ct)
+    {
+        return await audit.ExecuteSerializedAsync(async serializedCt =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
+            var result = await persist();
+            await appendAudit();
+            await transaction.CommitAsync(serializedCt);
+            return result;
+        }, ct);
+    }
+
     public async Task<RegistryResult<AgentSecret>> CreateAgentAsync(AgentDraft draft, string adminId, CancellationToken ct)
     {
         var errors = new List<string>();
@@ -107,24 +119,27 @@ public sealed partial class RegistryService(
             CreatedAt = now,
             UpdatedAt = now,
         };
-        db.Agents.Add(agent);
-        await db.SaveChangesAsync(ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = "agent.created",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            AgentId = agent.Id,
-            TenantId = connection.TenantId,
-            Metadata = new Dictionary<string, string>
+        return await PersistWithAuditAsync(async () =>
             {
-                ["connectionId"] = agent.ConnectionId,
-                ["policyId"] = agent.PolicyId,
-                ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["authMode"] = connection.AuthenticationMode.ToString(),
+                db.Agents.Add(agent);
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<AgentSecret>.Ok(new AgentSecret(agent, rawKey));
             },
-        }, ct);
-        return RegistryResult<AgentSecret>.Ok(new AgentSecret(agent, rawKey));
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = "agent.created",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                AgentId = agent.Id,
+                TenantId = connection.TenantId,
+                Metadata = new Dictionary<string, string>
+                {
+                    ["connectionId"] = agent.ConnectionId,
+                    ["policyId"] = agent.PolicyId,
+                    ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["authMode"] = connection.AuthenticationMode.ToString(),
+                },
+            }, ct), ct);
     }
 
     public async Task<RegistryResult<AgentEntity>> UpdateAgentAsync(string agentId, AgentUpdateDraft draft, string adminId, CancellationToken ct)
@@ -159,22 +174,25 @@ public sealed partial class RegistryService(
         agent.EntraClientId = nextEntraClientId;
         agent.EnhancedAudit = draft.EnhancedAudit;
         agent.UpdatedAt = timeProvider.GetUtcNow();
-        await db.SaveChangesAsync(ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = "agent.updated",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            AgentId = agent.Id,
-            TenantId = connection?.TenantId,
-            Metadata = new Dictionary<string, string>
+        return await PersistWithAuditAsync(async () =>
             {
-                ["policyId"] = agent.PolicyId,
-                ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["entraBindingChanged"] = (previousEntraClientId != nextEntraClientId).ToString(),
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<AgentEntity>.Ok(agent);
             },
-        }, ct);
-        return RegistryResult<AgentEntity>.Ok(agent);
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = "agent.updated",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                AgentId = agent.Id,
+                TenantId = connection?.TenantId,
+                Metadata = new Dictionary<string, string>
+                {
+                    ["policyId"] = agent.PolicyId,
+                    ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["entraBindingChanged"] = (previousEntraClientId != nextEntraClientId).ToString(),
+                },
+            }, ct), ct);
     }
 
     public async Task<RegistryResult<AgentEntity>> SetAgentStatusAsync(string agentId, AgentStatus target, string adminId, CancellationToken ct)
@@ -192,23 +210,26 @@ public sealed partial class RegistryService(
         var previous = agent.Status;
         agent.Status = target;
         agent.UpdatedAt = timeProvider.GetUtcNow();
-        await db.SaveChangesAsync(ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = target switch
+        return await PersistWithAuditAsync(async () =>
             {
-                AgentStatus.Revoked => "agent.revoked",
-                AgentStatus.Disabled => "agent.disabled",
-                _ => "agent.enabled",
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<AgentEntity>.Ok(agent);
             },
-            ActorType = "Administrator",
-            ActorId = adminId,
-            AgentId = agent.Id,
-            ApprovalId = null,
-            Outcome = target.ToString().ToLowerInvariant(),
-            Metadata = new Dictionary<string, string> { ["from"] = previous.ToString(), ["to"] = target.ToString() },
-        }, ct);
-        return RegistryResult<AgentEntity>.Ok(agent);
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = target switch
+                {
+                    AgentStatus.Revoked => "agent.revoked",
+                    AgentStatus.Disabled => "agent.disabled",
+                    _ => "agent.enabled",
+                },
+                ActorType = "Administrator",
+                ActorId = adminId,
+                AgentId = agent.Id,
+                ApprovalId = null,
+                Outcome = target.ToString().ToLowerInvariant(),
+                Metadata = new Dictionary<string, string> { ["from"] = previous.ToString(), ["to"] = target.ToString() },
+            }, ct), ct);
     }
 
     public async Task<RegistryResult<AgentSecret>> RotateAgentKeyAsync(string agentId, string adminId, CancellationToken ct)
@@ -222,16 +243,19 @@ public sealed partial class RegistryService(
         agent.KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey);
         agent.KeyRotatedAt = now;
         agent.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = "agent.key_rotated",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            AgentId = agent.Id,
-            Outcome = "rotated",
-        }, ct);
-        return RegistryResult<AgentSecret>.Ok(new AgentSecret(agent, rawKey));
+        return await PersistWithAuditAsync(async () =>
+            {
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<AgentSecret>.Ok(new AgentSecret(agent, rawKey));
+            },
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = "agent.key_rotated",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                AgentId = agent.Id,
+                Outcome = "rotated",
+            }, ct), ct);
     }
 
     public async Task<RegistryResult<ConnectionEntity>> CreateConnectionAsync(ConnectionDraft draft, string adminId, CancellationToken ct)
@@ -274,22 +298,25 @@ public sealed partial class RegistryService(
             UpdatedAt = now,
         };
         if (connection.CredentialReference.Length > 300) return RegistryResult<ConnectionEntity>.Fail("CredentialReference must be at most 300 characters.");
-        db.Connections.Add(connection);
-        await db.SaveChangesAsync(ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = "connection.created",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            TenantId = connection.TenantId,
-            Metadata = new Dictionary<string, string>
+        return await PersistWithAuditAsync(async () =>
             {
-                ["connectionId"] = connection.Id,
-                ["provider"] = connection.Provider,
-                ["authMode"] = connection.AuthenticationMode.ToString(),
+                db.Connections.Add(connection);
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<ConnectionEntity>.Ok(connection);
             },
-        }, ct);
-        return RegistryResult<ConnectionEntity>.Ok(connection);
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = "connection.created",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                TenantId = connection.TenantId,
+                Metadata = new Dictionary<string, string>
+                {
+                    ["connectionId"] = connection.Id,
+                    ["provider"] = connection.Provider,
+                    ["authMode"] = connection.AuthenticationMode.ToString(),
+                },
+            }, ct), ct);
     }
 
     public async Task<RegistryResult<ConnectionEntity>> UpdateConnectionAsync(string connectionId, ConnectionUpdateDraft draft, string adminId, CancellationToken ct)
@@ -302,16 +329,19 @@ public sealed partial class RegistryService(
         connection.Description = draft.Description?.Trim() ?? string.Empty;
         if (draft.TenantName is not null) connection.TenantName = draft.TenantName.Trim();
         connection.UpdatedAt = timeProvider.GetUtcNow();
-        await db.SaveChangesAsync(ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = "connection.updated",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            TenantId = connection.TenantId,
-            Metadata = new Dictionary<string, string> { ["connectionId"] = connection.Id },
-        }, ct);
-        return RegistryResult<ConnectionEntity>.Ok(connection);
+        return await PersistWithAuditAsync(async () =>
+            {
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<ConnectionEntity>.Ok(connection);
+            },
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = "connection.updated",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                TenantId = connection.TenantId,
+                Metadata = new Dictionary<string, string> { ["connectionId"] = connection.Id },
+            }, ct), ct);
     }
 
     public async Task<RegistryResult<ConnectionEntity>> SetConnectionStatusAsync(string connectionId, ConnectionStatus target, string adminId, CancellationToken ct)
@@ -321,16 +351,19 @@ public sealed partial class RegistryService(
         if (connection.Status == target) return RegistryResult<ConnectionEntity>.Ok(connection);
         connection.Status = target;
         connection.UpdatedAt = timeProvider.GetUtcNow();
-        await db.SaveChangesAsync(ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = target == ConnectionStatus.Disabled ? "connection.disabled" : "connection.enabled",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            TenantId = connection.TenantId,
-            Outcome = target.ToString().ToLowerInvariant(),
-        }, ct);
-        return RegistryResult<ConnectionEntity>.Ok(connection);
+        return await PersistWithAuditAsync(async () =>
+            {
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<ConnectionEntity>.Ok(connection);
+            },
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = target == ConnectionStatus.Disabled ? "connection.disabled" : "connection.enabled",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                TenantId = connection.TenantId,
+                Outcome = target.ToString().ToLowerInvariant(),
+            }, ct), ct);
     }
 
     public async Task<PolicyMutation> CreatePolicyAsync(PolicyDraft draft, string adminId, CancellationToken ct)
@@ -357,35 +390,41 @@ public sealed partial class RegistryService(
             UpdatedAt = now,
             UpdatedBy = adminId,
         };
-        db.Policies.Add(entity);
-        db.PolicyRevisions.Add(new PolicyRevisionEntity
+        return await audit.ExecuteSerializedAsync(async serializedCt =>
         {
-            PolicyId = id,
-            Version = 1,
-            DocumentJson = entity.DocumentJson,
-            CreatedAt = now,
-            CreatedBy = adminId,
-            ChangeNote = draft.ChangeNote?.Trim() ?? "Initial version",
-        });
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            db.ChangeTracker.Clear();
-            return new PolicyMutation(null, [], ["A policy with that name already exists."], "policy_name_conflict");
-        }
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = "policy.created",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            PolicyId = entity.Id,
-            PolicyVersion = entity.Version,
-            Metadata = new Dictionary<string, string> { ["policyName"] = entity.Name },
+            await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
+            db.Policies.Add(entity);
+            db.PolicyRevisions.Add(new PolicyRevisionEntity
+            {
+                PolicyId = id,
+                Version = 1,
+                DocumentJson = entity.DocumentJson,
+                CreatedAt = now,
+                CreatedBy = adminId,
+                ChangeNote = draft.ChangeNote?.Trim() ?? "Initial version",
+            });
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException)
+            {
+                db.ChangeTracker.Clear();
+                await transaction.RollbackAsync(serializedCt);
+                return new PolicyMutation(null, [], ["A policy with that name already exists."], "policy_name_conflict");
+            }
+            await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "policy.created",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                PolicyId = entity.Id,
+                PolicyVersion = entity.Version,
+                Metadata = new Dictionary<string, string> { ["policyName"] = entity.Name },
+            }, ct);
+            await transaction.CommitAsync(serializedCt);
+            return new PolicyMutation(entity, validation.Warnings, []);
         }, ct);
-        return new PolicyMutation(entity, validation.Warnings, []);
     }
 
     public async Task<PolicyMutation> UpdatePolicyAsync(string policyId, PolicyUpdateDraft draft, string adminId, CancellationToken ct)
@@ -404,46 +443,49 @@ public sealed partial class RegistryService(
         var now = timeProvider.GetUtcNow();
         var nextVersion = existing.Version + 1;
         var serialized = PolicyJson.Serialize(document);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var updated = await db.Policies
-            .Where(p => p.Id == policyId && p.Version == draft.ExpectedVersion)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(p => p.Version, nextVersion)
-                .SetProperty(p => p.Description, draft.Description?.Trim() ?? document.Description)
-                .SetProperty(p => p.DocumentJson, serialized)
-                .SetProperty(p => p.UpdatedAt, now)
-                .SetProperty(p => p.UpdatedBy, adminId), ct);
-        if (updated != 1)
+        return await audit.ExecuteSerializedAsync(async serializedCt =>
         {
-            await transaction.RollbackAsync(ct);
-            return new PolicyMutation(null, [], ["Policy was modified concurrently. Reload and retry."], "version_conflict");
-        }
-        db.PolicyRevisions.Add(new PolicyRevisionEntity
-        {
-            PolicyId = policyId,
-            Version = nextVersion,
-            DocumentJson = serialized,
-            CreatedAt = now,
-            CreatedBy = adminId,
-            ChangeNote = draft.ChangeNote?.Trim() ?? string.Empty,
-        });
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        var current = await db.Policies.AsNoTracking().FirstAsync(p => p.Id == policyId, ct);
-        await audit.AppendAsync(new AuditDraft
-        {
-            EventType = "policy.updated",
-            ActorType = "Administrator",
-            ActorId = adminId,
-            PolicyId = policyId,
-            PolicyVersion = nextVersion,
-            Metadata = new Dictionary<string, string>
+            await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
+            var updated = await db.Policies
+                .Where(p => p.Id == policyId && p.Version == draft.ExpectedVersion)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.Version, nextVersion)
+                    .SetProperty(p => p.Description, draft.Description?.Trim() ?? document.Description)
+                    .SetProperty(p => p.DocumentJson, serialized)
+                    .SetProperty(p => p.UpdatedAt, now)
+                    .SetProperty(p => p.UpdatedBy, adminId), ct);
+            if (updated != 1)
             {
-                ["policyName"] = current.Name,
-                ["previousVersion"] = existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            },
+                await transaction.RollbackAsync(serializedCt);
+                return new PolicyMutation(null, [], ["Policy was modified concurrently. Reload and retry."], "version_conflict");
+            }
+            db.PolicyRevisions.Add(new PolicyRevisionEntity
+            {
+                PolicyId = policyId,
+                Version = nextVersion,
+                DocumentJson = serialized,
+                CreatedAt = now,
+                CreatedBy = adminId,
+                ChangeNote = draft.ChangeNote?.Trim() ?? string.Empty,
+            });
+            await db.SaveChangesAsync(ct);
+            var current = await db.Policies.AsNoTracking().FirstAsync(p => p.Id == policyId, ct);
+            await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "policy.updated",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                PolicyId = policyId,
+                PolicyVersion = nextVersion,
+                Metadata = new Dictionary<string, string>
+                {
+                    ["policyName"] = current.Name,
+                    ["previousVersion"] = existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+            }, ct);
+            await transaction.CommitAsync(serializedCt);
+            return new PolicyMutation(current, validation.Warnings, []);
         }, ct);
-        return new PolicyMutation(current, validation.Warnings, []);
     }
 
     public static (PolicyDocument? Document, PolicyValidationResult? Validation, string? Error) ParseAndValidatePolicy(string documentJson)
