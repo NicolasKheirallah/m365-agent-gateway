@@ -135,6 +135,37 @@ public sealed class DelegatedOAuthModeATests
         Assert.True(await db.AuditEvents.AsNoTracking().AnyAsync(e => e.EventType == "delegated.session_revoked" && e.ApprovalId == null && e.AgentId == reg.AgentId));
     }
 
+    [Fact]
+    public async Task Callback_session_issue_rolls_back_when_audit_append_fails()
+    {
+        var auditSwitch = new AuditFailureSwitch();
+        var f = CreateFixture(auditSwitch: auditSwitch);
+        using var _ = f.Factory;
+        var reg = await CreateDelegatedRegistrationAsync(f.Factory);
+        var started = await StartFlowAsync(f.Factory, reg.AgentId);
+        auditSwitch.Fail = true;
+        using var callback = await PostCallbackAsync(f.Factory, started.State, "fixture-auth-code");
+        var html = await callback.Content.ReadAsStringAsync();
+        Assert.NotEqual(HttpStatusCode.OK, callback.StatusCode);
+        Assert.DoesNotContain("m365dlg_", html);
+        Assert.Equal(1, f.OAuth.ExchangeCalls);
+
+        using var scope = f.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        Assert.Equal(0, await db.DelegatedSessions.AsNoTracking().CountAsync());
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(e => e.EventType == "delegated.session_issued"));
+        var request = await db.DelegatedOAuthRequests.AsNoTracking().SingleAsync();
+        Assert.NotNull(request.ConsumedAt);
+        Assert.Equal(string.Empty, request.ProtectedPkceVerifier);
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+        Assert.True((await audit.VerifyChainAsync()).Valid);
+        auditSwitch.Fail = false;
+        using var replay = await PostCallbackAsync(f.Factory, started.State, "fixture-auth-code");
+        Assert.NotEqual(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(0, await db.DelegatedSessions.AsNoTracking().CountAsync());
+        Assert.Equal(1, f.OAuth.ExchangeCalls);
+    }
+
     private static async Task<Registration> CreateDelegatedRegistrationAsync(
         TestGatewayFactory factory,
         string tenantId = TenantA,

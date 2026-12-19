@@ -203,6 +203,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added OAuth session revoke audit-failure rollback test: when audit append fails, revoke returns `revocation_failed`, session remains unrevoked with encrypted cache/account id intact and no `delegated.session_revoked` event; chain valid. Clearing failure lets the same service revoke successfully, scrubbing cache/account id and appending the event (88 backend tests / 48 Security total).
 
+- Added OAuth callback session-issuance audit-failure rollback test: callback fails without exposing a session token, rolls back DelegatedSessions and delegated.session_issued, but keeps the one-time request consumed and PKCE verifier cleared; chain valid. Clearing failure still rejects replay of the consumed state with no second exchange/session (89 backend tests / 49 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
