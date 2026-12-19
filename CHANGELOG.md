@@ -175,6 +175,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Twelfth private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): dedicated ephemeral app with delegated User.Read + client secret; real Entra consent accepted; successful code exchange issued one-time m365dlg_ session while authorization request `ConsumedAt` non-null and `ProtectedPkceVerifier` length 0 atomically; session held encrypted cache (15,302 chars) and MSAL account id (73 chars), RevokedAt null; official TypeScript SDK `m365_user_profile` returned completed/ok true; admin revoke HTTP 200 scrubbed cache/account id to 0 and old token received 401; audit chain valid 9 events, zero JWT markers; app deleted 204 zero residual app/SP, temp secrets/config/data removed; no email/Teams side effect. Successful-code consumption scrub now live-validated alongside denied-callback/maintenance/session expiry scrub.
 
+- Extended missing-certificate connection-test integration fixture to also fetch `/api/admin/security` and assert the configured active Graph connection surfaces a high `credential_file_unavailable` finding with the safe connection title, and that the missing file path is absent from the response. 82 backend tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

@@ -247,6 +247,17 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         configuration[$"Gateway:ConnectionCredentials:{connectionId}:Kind"] = "ClientCertificate";
         configuration[$"Gateway:ConnectionCredentials:{connectionId}:CertificatePath"] = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.pem");
 
+        using var overview = await admin.GetAsync("/api/admin/security");
+        var overviewBody = await overview.Content.ReadAsStringAsync();
+        Assert.True(overview.StatusCode == HttpStatusCode.OK, overviewBody);
+        using var overviewDocument = JsonDocument.Parse(overviewBody);
+        var finding = overviewDocument.RootElement.GetProperty("findings").EnumerateArray()
+            .SingleOrDefault(item => item.GetProperty("code").GetString() == "credential_file_unavailable" &&
+                                     item.GetProperty("title").GetString()!.Contains("Missing certificate fixture", StringComparison.Ordinal));
+        Assert.Equal(JsonValueKind.Object, finding.ValueKind);
+        Assert.Equal("high", finding.GetProperty("severity").GetString());
+        Assert.DoesNotContain("missing-", overviewBody);
+
         using var test = await admin.PostAsync($"/api/admin/connections/{connectionId}/test", null);
         var testBody = await test.Content.ReadAsStringAsync();
         Assert.True(test.StatusCode == HttpStatusCode.OK, testBody);
