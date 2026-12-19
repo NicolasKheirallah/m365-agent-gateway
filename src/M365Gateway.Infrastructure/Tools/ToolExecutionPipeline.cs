@@ -849,7 +849,7 @@ public sealed class ToolExecutionPipeline(
         }
         return ex.Code switch
         {
-            "invalid_arguments" => (ToolResultStatuses.ValidationError, ex.Code, ex.SafeMessage),
+            "invalid_arguments" or "invalid_cursor" or "cursor_expired" => (ToolResultStatuses.ValidationError, ex.Code, ex.SafeMessage),
             "not_found" => (ToolResultStatuses.NotFound, ex.Code, ex.SafeMessage),
             "permission_denied" => (ToolResultStatuses.PermissionDenied, ex.Code, ex.SafeMessage),
             "downstream_authentication_failed" => (ToolResultStatuses.AuthenticationError, ex.Code, ex.SafeMessage),

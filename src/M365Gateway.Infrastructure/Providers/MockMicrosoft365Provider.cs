@@ -12,7 +12,7 @@ namespace M365Gateway.Infrastructure.Providers;
 /// Deterministic synthetic Microsoft 365 data for local development and tests. It performs no
 /// network calls, sends no messages, and every result is labelled synthetic in the response metadata.
 /// </summary>
-public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicrosoft365Provider
+public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, PaginationCursorService cursors) : IMicrosoft365Provider
 {
     public const string Id = "mock";
     public string ProviderId => Id;
@@ -47,13 +47,13 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicro
         var data = identity.Operation switch
         {
             "m365_user_profile" => Profile(dataset, identity),
-            "m365_search_files" => SearchFiles(dataset, arguments),
+            "m365_search_files" => SearchFiles(dataset, identity, arguments),
             "m365_get_file_metadata" => GetFileMetadata(dataset, arguments),
-            "m365_list_sites" => ListSites(dataset, arguments),
+            "m365_list_sites" => ListSites(dataset, identity, arguments),
             "m365_get_site" => GetSite(dataset, arguments),
-            "m365_list_drives" => ListDrives(dataset, arguments),
-            "m365_list_calendar_events" => ListCalendarEvents(dataset, arguments, now),
-            "m365_list_mail_metadata" => ListMailMetadata(dataset, arguments),
+            "m365_list_drives" => ListDrives(dataset, identity, arguments),
+            "m365_list_calendar_events" => ListCalendarEvents(dataset, identity, arguments, now),
+            "m365_list_mail_metadata" => ListMailMetadata(dataset, identity, arguments),
             "m365_get_message_metadata" => GetMessageMetadata(dataset, arguments),
             "m365_send_email" => SendEmail(arguments, now),
             "m365_post_teams_message" => PostTeamsMessage(arguments, now),
@@ -82,19 +82,44 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicro
             tenantId = identity.TenantId,
         });
 
-    private static JsonElement SearchFiles(MockData.Dataset data, JsonElement args)
+    /// <summary>
+    /// Returns one page of <paramref name="matches"/> and, when more remain, a gateway cursor for the next page.
+    /// The offset lives only inside the sealed cursor, bound to this caller, tool and arguments.
+    /// </summary>
+    private (T[] Page, string? NextCursor) Page<T>(IdentityContext identity, JsonElement args, IReadOnlyList<T> matches, int top)
+    {
+        var offset = 0;
+        if (args.TryGetProperty(PaginationCursorService.ArgumentName, out var value))
+        {
+            var continuation = value.ValueKind == JsonValueKind.String
+                ? cursors.Open(value.GetString()!, PaginationBinding.For(identity, args))
+                : throw new ProviderException("invalid_cursor", "The pagination cursor is not valid for this request.");
+            if (!int.TryParse(continuation, NumberStyles.None, CultureInfo.InvariantCulture, out offset) || offset < 0)
+            {
+                throw new ProviderException("invalid_cursor", "The pagination cursor is not valid for this request.");
+            }
+        }
+
+        var page = matches.Skip(offset).Take(top).ToArray();
+        var next = offset + page.Length < matches.Count
+            ? cursors.Seal(PaginationBinding.For(identity, args), (offset + page.Length).ToString(CultureInfo.InvariantCulture))
+            : null;
+        return (page, next);
+    }
+
+    private JsonElement SearchFiles(MockData.Dataset data, IdentityContext identity, JsonElement args)
     {
         var query = RequiredString(args, "query").Trim();
         if (query.Length is < 1 or > 200) throw Invalid("query must be 1-200 characters.");
         var top = OptionalTop(args, 10);
-        var results = data.Files
+        var matches = data.Files
             .Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         f.Keywords.Any(k => k.Contains(query, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(f => f.Name, StringComparer.Ordinal)
-            .Take(top)
-            .Select(FileSummary)
             .ToArray();
-        return ToElement(new { query, count = results.Length, results });
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var results = page.Select(FileSummary).ToArray();
+        return ToElement(new { query, count = results.Length, results, nextCursor });
     }
 
     private static JsonElement GetFileMetadata(MockData.Dataset data, JsonElement args)
@@ -109,7 +134,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicro
         return ToElement(FileMetadata(file));
     }
 
-    private static JsonElement ListSites(MockData.Dataset data, JsonElement args)
+    private JsonElement ListSites(MockData.Dataset data, IdentityContext identity, JsonElement args)
     {
         var query = OptionalString(args, "query");
         if (query is { Length: > 200 }) throw Invalid("query must be at most 200 characters.");
@@ -118,16 +143,16 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicro
             throw Invalid("query is required for delegated site discovery; unfiltered site enumeration is application-only.");
         }
         var top = OptionalTop(args, 10);
-        var sites = data.Sites
+        var matches = data.Sites
             .Where(s => string.IsNullOrWhiteSpace(query) ||
                         s.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         s.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         (s.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
             .OrderBy(s => s.DisplayName, StringComparer.Ordinal)
-            .Take(top)
-            .Select(SiteSummary)
             .ToArray();
-        return ToElement(new { query = string.IsNullOrWhiteSpace(query) ? null : query, count = sites.Length, sites });
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var sites = page.Select(SiteSummary).ToArray();
+        return ToElement(new { query = string.IsNullOrWhiteSpace(query) ? null : query, count = sites.Length, sites, nextCursor });
     }
 
     private static JsonElement GetSite(MockData.Dataset data, JsonElement args)
@@ -137,28 +162,28 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicro
         return ToElement(SiteSummary(site));
     }
 
-    private static JsonElement ListDrives(MockData.Dataset data, JsonElement args)
+    private JsonElement ListDrives(MockData.Dataset data, IdentityContext identity, JsonElement args)
     {
         var siteId = RequiredString(args, "site_id");
         var top = OptionalTop(args, 10);
         _ = data.Sites.FirstOrDefault(s => string.Equals(s.Id, siteId, StringComparison.Ordinal)) ?? throw NotFound();
-        var drives = data.Drives
+        var matches = data.Drives
             .Where(d => string.Equals(d.SiteId, siteId, StringComparison.Ordinal))
             .OrderBy(d => d.Name, StringComparer.Ordinal)
-            .Take(top)
-            .Select(d => new { id = d.Id, name = d.Name, driveType = d.DriveType, webUrl = d.WebUrl, owner = d.Owner })
             .ToArray();
-        return ToElement(new { siteId, count = drives.Length, drives });
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var drives = page.Select(d => new { id = d.Id, name = d.Name, driveType = d.DriveType, webUrl = d.WebUrl, owner = d.Owner }).ToArray();
+        return ToElement(new { siteId, count = drives.Length, drives, nextCursor });
     }
 
-    private static JsonElement ListCalendarEvents(MockData.Dataset data, JsonElement args, DateTimeOffset now)
+    private JsonElement ListCalendarEvents(MockData.Dataset data, IdentityContext identity, JsonElement args, DateTimeOffset now)
     {
         var start = ParseUtc(RequiredString(args, "start"), "start");
         var end = ParseUtc(RequiredString(args, "end"), "end");
         ValidateRange(start, end);
         var top = OptionalTop(args, 10);
         var day = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var events = new[]
+        var matches = new[]
         {
             new MockEvent($"evt-{data.Prefix}-allhands", "Monthly all-hands", day.AddDays(1).AddHours(9), day.AddDays(1).AddHours(10), "Online", true, "Alex Wilber"),
             new MockEvent($"evt-{data.Prefix}-finance-review", "Finance close review", day.AddDays(2).AddHours(13), day.AddDays(2).AddHours(14).AddMinutes(30), "Room 4.12", false, "Megan Bowen"),
@@ -166,8 +191,9 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicro
         }
         .Where(e => e.Start < end && e.End > start)
         .OrderBy(e => e.Start)
-        .Take(top)
-        .Select(e => new
+        .ToArray();
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var events = page.Select(e => new
         {
             id = e.Id,
             subject = e.Subject,
@@ -186,20 +212,21 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider) : IMicro
             end = end.ToString("O"),
             count = events.Length,
             events,
+            nextCursor,
         });
     }
 
-    private static JsonElement ListMailMetadata(MockData.Dataset data, JsonElement args)
+    private JsonElement ListMailMetadata(MockData.Dataset data, IdentityContext identity, JsonElement args)
     {
         var top = OptionalTop(args, 10);
         var unreadOnly = OptionalBool(args, "unread_only", false);
-        var messages = data.Messages
+        var matches = data.Messages
             .Where(m => !unreadOnly || !m.IsRead)
             .OrderByDescending(m => m.ReceivedDateTime)
-            .Take(top)
-            .Select(MailMetadata)
             .ToArray();
-        return ToElement(new { count = messages.Length, messages });
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var messages = page.Select(MailMetadata).ToArray();
+        return ToElement(new { count = messages.Length, messages, nextCursor });
     }
 
     private static JsonElement GetMessageMetadata(MockData.Dataset data, JsonElement args)

@@ -128,6 +128,19 @@ Read tools: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, 
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
 
+### Pagination
+
+`m365_search_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events` and
+`m365_list_mail_metadata` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
+(string, or `null` on the last page). To read the next page, repeat the same arguments and add `cursor`
+set to the previous `nextCursor`. The cursor is opaque and sealed by the gateway. It holds no Graph URL or
+skip token, is bound to the tool, the calling agent, tenant, user and the exact arguments (other than
+`cursor`), and expires after 15 minutes. A cursor that is altered, reused with other arguments, issued to
+another agent or expired is refused with `error.code` `invalid_cursor` or `cursor_expired` (status
+`validation_error`) and never reaches Graph. Clients cannot supply a Graph `nextLink`; the input schema
+rejects it. A Graph `@odata.nextLink` is followed only when it is HTTPS on the configured Graph host and is
+the collection the tool requested; otherwise the call fails with `invalid_provider_response`.
+
 ## Interactive delegated OAuth endpoints (opt-in)
 
 These unauthenticated browser endpoints are active only when `Gateway:DelegatedOAuth:Enabled=true`

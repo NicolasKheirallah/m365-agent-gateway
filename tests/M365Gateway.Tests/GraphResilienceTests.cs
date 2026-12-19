@@ -45,6 +45,7 @@ public sealed class GraphResilienceTests
         new(
             clock ?? TimeProvider.System,
             NullLogger<GraphMicrosoft365Provider>.Instance,
+            TestPaginationCursors.Create(clock),
             transport,
             policy ?? new GraphRetryPolicy(MaxRetries: 2, MaxTotalDelay: TimeSpan.FromSeconds(10), BaseDelay: TimeSpan.FromMilliseconds(500)),
             (delay, _) =>
@@ -176,6 +177,7 @@ public sealed class GraphResilienceTests
         var provider = new GraphMicrosoft365Provider(
             TimeProvider.System,
             NullLogger<GraphMicrosoft365Provider>.Instance,
+            TestPaginationCursors.Create(null),
             transport,
             new GraphRetryPolicy(MaxRetries: 2, MaxTotalDelay: TimeSpan.FromSeconds(10), BaseDelay: TimeSpan.FromMilliseconds(500)),
             (delay, token) => Task.Delay(delay, token));
@@ -299,37 +301,6 @@ public sealed class GraphResilienceTests
         Assert.Null(result.CallTrace.RequestId);
     }
 
-    private static ScriptedStep Step(HttpStatusCode status, string? body = null, string? retryAfter = null, string? requestId = null) =>
+    private static ScriptedGraphStep Step(HttpStatusCode status, string? body = null, string? retryAfter = null, string? requestId = null) =>
         new(status, body, retryAfter, requestId);
-
-    private sealed record ScriptedStep(HttpStatusCode Status, string? Body, string? RetryAfter, string? RequestId);
-
-    /// <summary>Replays scripted Graph responses in order and records every request that was sent.</summary>
-    private sealed class ScriptedGraphTransport(params ScriptedStep[] script) : HttpMessageHandler
-    {
-        private int _next;
-
-        public List<(HttpMethod Method, Uri Uri, string? ClientRequestId)> Requests { get; } = [];
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var clientRequestId = request.Headers.TryGetValues("client-request-id", out var values) ? values.Single() : null;
-            Requests.Add((request.Method, request.RequestUri!, clientRequestId));
-            var step = script[Math.Min(_next, script.Length - 1)];
-            _next++;
-            var response = new HttpResponseMessage(step.Status)
-            {
-                Content = new StringContent(step.Body ?? """{"error":{"code":"synthetic","message":"synthetic"}}""", Encoding.UTF8, "application/json"),
-            };
-            if (step.RetryAfter is not null)
-            {
-                response.Headers.TryAddWithoutValidation("Retry-After", step.RetryAfter);
-            }
-            if (step.RequestId is not null)
-            {
-                response.Headers.TryAddWithoutValidation("request-id", step.RequestId);
-            }
-            return Task.FromResult(response);
-        }
-    }
 }

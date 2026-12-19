@@ -174,6 +174,13 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    `m365_post_teams_message`) are sent exactly once; a `429`, `503` or `504` on a write returns
    `indeterminate` as before and must be checked in the target mailbox or channel before any manual
    retry. These retries are not live-verified; throttling behaviour depends on tenant and workload.
+13. **List cursors are sealed, time-limited and stateless.** List tools return `nextCursor` and accept
+   `cursor` (see API.md, Pagination). A cursor lasts 15 minutes and is valid only for the same agent,
+   user, tenant, tool and arguments. Cursors are protected with the deployment's ASP.NET Data Protection
+   key ring, the same ring used for approval payloads. Rotating or losing that ring invalidates outstanding
+   cursors; clients then get `invalid_cursor` and must start the list again. No pagination state is stored
+   in the database, so replicas need the shared key ring and nothing else. The mock provider pages the same
+   way over synthetic data.
 9. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,

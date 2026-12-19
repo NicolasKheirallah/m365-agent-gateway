@@ -149,6 +149,7 @@ public static class DependencyInjection
         services.AddSingleton<BuiltInPolicyEvaluator>();
         services.AddSingleton<OpaPolicyEvaluator>();
         services.AddSingleton<IPolicyEngine, PolicyEngine>();
+        services.AddSingleton<PaginationCursorService>();
         services.AddSingleton<MockMicrosoft365Provider>();
         services.AddSingleton<GraphMicrosoft365Provider>();
         services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<MockMicrosoft365Provider>());
