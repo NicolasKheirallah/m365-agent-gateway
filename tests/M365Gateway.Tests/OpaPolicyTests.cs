@@ -154,6 +154,26 @@ public sealed class OpaPolicyTests
         Assert.Equal("deny-y", deny.MatchedRuleId);
     }
 
+    [Theory]
+    [InlineData("recipient domain satisfied")]
+    [InlineData("recipient external domain not satisfied")]
+    [InlineData("require approval adds approval to an allowed read")]
+    public async Task Allow_from_an_outdated_rego_policy_is_denied_when_the_document_uses_schema_v2_features(string caseName)
+    {
+        // The pre-v2 Rego ignores constraints and requireApproval rules and answers with a plain allow.
+        var handler = new DelegateHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"result":{"outcome":"allow","reason_code":"allowed","matched_rule_id":"any"}}""", Encoding.UTF8, "application/json"),
+        }));
+        var evaluator = CreateEvaluator("http://opa.invalid", 1000, new SimpleHttpClientFactory(_ => new HttpClient(handler)));
+        var context = PolicyTestData.Cases().Single(c => c.Name == caseName).Context;
+
+        var decision = await evaluator.EvaluateAsync(context, CancellationToken.None);
+
+        Assert.Equal(PolicyOutcome.Deny, decision.Outcome);
+        Assert.Equal("opa_policy_outdated", decision.ReasonCode);
+    }
+
     private sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

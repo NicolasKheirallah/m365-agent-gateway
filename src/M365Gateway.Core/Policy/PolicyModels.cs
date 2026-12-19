@@ -179,6 +179,13 @@ public sealed record PolicyDecision
     };
 }
 
+public static class PolicySchema
+{
+    /// <summary>Lowest schema version whose semantics this document depends on, whatever it declares.</summary>
+    public static int RequiredVersion(PolicyDocument document) =>
+        (document.Rules ?? []).Any(r => r is not null && (r.Effect == RuleEffect.RequireApproval || (r.Constraints?.Count ?? 0) > 0)) ? 2 : 1;
+}
+
 public static class PolicyApprovalRules
 {
     /// <summary>

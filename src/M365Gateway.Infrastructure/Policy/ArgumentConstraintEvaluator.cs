@@ -29,10 +29,11 @@ public static class ArgumentConstraintEvaluator
         @"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z",
         RegexOptions.CultureInvariant);
 
-    // RFC 3339 with an explicit offset, up to 7 fractional digits, years 1000-9999. Kept narrow so that
-    // C# and OPA accept exactly the same strings.
+    // RFC 3339 with an explicit offset, up to 7 fractional digits, years 1900-2199, offsets up to 14:00.
+    // Kept narrow so that C# and OPA accept exactly the same strings: OPA rejects years outside about
+    // 1678-2262, and DateTimeOffset rejects offsets beyond 14:00.
     private static readonly Regex DateTimePattern = new(
-        @"^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,7})?(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])\z",
+        @"^(19|20|21)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,7})?(Z|[+-]((0[0-9]|1[0-3]):[0-5][0-9]|14:00))\z",
         RegexOptions.CultureInvariant);
 
     public static ConstraintState Evaluate(ToolDefinition tool, PolicyRule rule, IReadOnlyDictionary<string, JsonElement>? arguments)

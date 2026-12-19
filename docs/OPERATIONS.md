@@ -18,6 +18,7 @@ been exercised in this environment.
 | Symptom | Likely cause | Safe action |
 |---|---|---|
 | `/health/ready` 503 `policyEngine: unavailable` | OPA engine configured but unreachable/unhealthy, or invalid response | Restore OPA; never bypass policy. Check `/api/admin/diagnostics` and OPA logs. |
+| Calls denied with `opa_policy_outdated` | The policy document uses constraints or `requireApproval`, but OPA still runs an older `gateway.rego` | Deploy `policies/rego/gateway.rego` from the same release as the gateway, then retry. Update OPA before saving such a policy. |
 | `/health/ready` 503 `database: unavailable` | Missing/unwritable data directory, volume full, SQLite busy | Check volume and file ownership (runtime UID 1654); restart after fixing storage. |
 | `401`/`403` on `/api/admin` with an agent key | Agent keys are scoped to `/mcp`; admin API requires the administrator principal | Use an Entra administrator token (or temporary bootstrap key only for onboarding); agent keys only for `/mcp`. |
 | Tool returns `denied` reason `tool_not_assigned_to_agent` / `auth_mode_not_allowed_by_policy` | Structural assignment/policy outer bound | Fix agent assignment or policy; do not widen casually. |

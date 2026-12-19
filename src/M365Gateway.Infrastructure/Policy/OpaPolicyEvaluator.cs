@@ -56,6 +56,13 @@ public sealed class OpaPolicyEvaluator(
 
             if (outcome == "allow")
             {
+                // An older Rego file ignores constraints and requireApproval rules and would allow the call.
+                var enforcedSchema = result.TryGetProperty("policy_schema", out var schemaElement) && schemaElement.ValueKind == JsonValueKind.Number && schemaElement.TryGetInt32(out var schema) ? schema : 1;
+                if (enforcedSchema < PolicySchema.RequiredVersion(context.Policy))
+                {
+                    logger.LogError("OPA runs an outdated gateway policy (schema {EnforcedSchema}); denying a request whose policy document needs a newer one. Deploy the gateway.rego of this release.", enforcedSchema);
+                    return OpaDeny("opa_policy_outdated", "The policy decision point does not support this policy's rules.");
+                }
                 var ruleId = result.TryGetProperty("matched_rule_id", out var ruleElement) && ruleElement.ValueKind == JsonValueKind.String
                     ? ruleElement.GetString()
                     : null;

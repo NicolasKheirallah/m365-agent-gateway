@@ -16,7 +16,10 @@ deny(code, reason, rule_id) := {
 	"matched_rule_id": rule_id,
 }
 
+# policy_schema is the highest document schema this file enforces. The gateway refuses an allow for a
+# document that needs a newer one, so an outdated OPA deployment cannot silently skip constraints.
 allow(rule_id) := {
+	"policy_schema": 2,
 	"outcome": "allow",
 	"reason_code": "allowed",
 	"reason": sprintf("Request allowed by rule '%s'.", [rule_id]),
@@ -176,7 +179,7 @@ valid_rate_limit(limit) if {
 # tool does not declare is "not_applicable" and does not match.
 address_pattern := "^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"
 
-date_pattern := "^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,7})?(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])$"
+date_pattern := "^(19|20|21)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,7})?(Z|[+-]((0[0-9]|1[0-3]):[0-5][0-9]|14:00))$"
 
 declared_argument(k) := d if {
 	found := [x | some x in arr(input.tool, "constraints"); x.argument == k]

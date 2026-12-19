@@ -161,8 +161,7 @@ public static class PolicyValidator
             }
         }
 
-        var usesV2Features = rules.Any(r => r.Effect == RuleEffect.RequireApproval || (r.Constraints?.Count ?? 0) > 0);
-        if (doc.SchemaVersion == 1 && usesV2Features)
+        if (doc.SchemaVersion == 1 && PolicySchema.RequiredVersion(doc) > 1)
         {
             errors.Add("Rules that use constraints or requireApproval require schemaVersion 2.");
         }

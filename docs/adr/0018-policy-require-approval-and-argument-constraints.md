@@ -41,12 +41,16 @@ checks were already in place, and the code kept them.
    only `to`, because its schema has no `cc` or `bcc`, so those fail schema validation before policy.
 6. **Identifiers.** `team_id`, `channel_id`, `site_id` and `drive_id` use exact, case-sensitive
    allow lists. A case variant is refused, never allowed.
-7. **Calendar windows.** `start` and `end` must be RFC 3339 with an explicit offset. A reversed span,
+7. **Calendar windows.** `start` and `end` must be RFC 3339 with an explicit offset
+   (years 1900-2199, offsets up to 14:00, the range both engines parse). A reversed span,
    or a span longer than `maxDays`, is violated.
 8. **Two engines, one meaning.** `ArgumentConstraintEvaluator` is the reference. The Rego rules mirror
    it, and the shared parity cases run both engines against a real OPA binary. The OPA input carries
    only the declared constrained values and the declared descriptors, never message bodies.
-9. **Pipeline.** Declared argument values are extracted into the policy context. Approval is required
+9. **Outdated OPA policy.** An allow from `gateway.rego` carries `policy_schema: 2`. When a document uses
+   constraints or `requireApproval` and the allow lacks that version, the gateway denies with
+   `opa_policy_outdated`. Otherwise an older Rego file would ignore those rules and allow the call.
+10. **Pipeline.** Declared argument values are extracted into the policy context. Approval is required
    when `PolicyApprovalRules.RequiresHumanApproval` says so: structural write approval, the tool's
    own `requiresApproval`, or a `requireApproval` outcome. Approval binding, `TryConsumeAsync`, and
    both emergency-control checks (before policy, and after token acquisition before consumption) are
