@@ -28,6 +28,7 @@ import { EmptyPanel, ErrorPanel, LoadingPanel, PageIntro, PermissionChips, Statu
 import { apiGet, apiPost, apiPut, errorMessage } from '../lib/api';
 import { authModeLabel, formatDateTime, formatTime, initials, sentenceCase } from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
+import { policyAllowsTool } from '../lib/policyTools';
 import type { AgentSecretResponse, AgentView, ConnectionView, PolicyView, ToolView, ToolsResponse } from '../lib/types';
 
 interface AgentFormState {
@@ -98,7 +99,7 @@ export function AgentsPage() {
       .filter(
         (tool) =>
           (!defaultConnection || tool.supportedAuthenticationModes.includes(defaultConnection.authenticationMode)) &&
-          (!defaultPolicy || defaultPolicy.document.allowedTools.includes('*') || defaultPolicy.document.allowedTools.includes(tool.name)),
+          (!defaultPolicy || policyAllowsTool(defaultPolicy.document, tool.name)),
       )
       .map((tool) => tool.name);
     setForm({
@@ -131,7 +132,7 @@ export function AgentsPage() {
   const selectedConnection = connectionById.get(form.connectionId);
   const selectedPolicy = policyById.get(form.policyId);
   const availableTools = toolList.filter((tool) => !selectedConnection || tool.supportedAuthenticationModes.includes(selectedConnection.authenticationMode));
-  const isEditable = (tool: ToolView) => !selectedPolicy || selectedPolicy.document.allowedTools.includes('*') || selectedPolicy.document.allowedTools.includes(tool.name);
+  const isEditable = (tool: ToolView) => !selectedPolicy || policyAllowsTool(selectedPolicy.document, tool.name);
 
   const toggleTool = (name: string, checked: boolean) => {
     setForm((current) => ({
@@ -145,7 +146,7 @@ export function AgentsPage() {
     setForm((current) => ({
       ...current,
       allowedTools: availableTools
-        .filter((tool) => selectedPolicy.document.allowedTools.includes('*') || selectedPolicy.document.allowedTools.includes(tool.name))
+        .filter((tool) => policyAllowsTool(selectedPolicy.document, tool.name))
         .map((tool) => tool.name),
     }));
   };

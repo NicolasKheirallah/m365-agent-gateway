@@ -30,6 +30,7 @@ public sealed class InMemoryRateLimiter : IRateLimiter
         var minute = nowUtc.ToUnixTimeSeconds() / 60;
         var window = _windows.GetOrAdd(key, _ => new Window(minute));
 
+        RateLimitDecision decision;
         lock (window)
         {
             if (window.Minute != minute)
@@ -42,13 +43,18 @@ public sealed class InMemoryRateLimiter : IRateLimiter
             {
                 var secondsIntoMinute = nowUtc.ToUnixTimeSeconds() % 60;
                 var retry = (int)Math.Max(1, 60 - secondsIntoMinute);
-                return new RateLimitDecision(false, retry, 0);
+                decision = new RateLimitDecision(false, retry, 0);
             }
-
-            window.Count++;
-            CleanupOccasionally(nowUtc);
-            return new RateLimitDecision(true, 0, Math.Max(0, limitPerMinute - window.Count));
+            else
+            {
+                window.Count++;
+                decision = new RateLimitDecision(true, 0, Math.Max(0, limitPerMinute - window.Count));
+            }
         }
+        // Never hold a window lock while taking the cleanup lock: cleanup iterates and locks
+        // every window, so nesting them in opposite orders could deadlock two Acquire calls.
+        if (decision.Allowed) CleanupOccasionally(nowUtc);
+        return decision;
     }
 
     private void CleanupOccasionally(DateTimeOffset nowUtc)

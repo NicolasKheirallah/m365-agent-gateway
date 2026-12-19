@@ -35,6 +35,24 @@ public sealed class PolicyTests
         Assert.DoesNotContain(result.Warnings, w => w.Contains("shadowed", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public void Validator_rejects_null_rule_and_time_window_entries_as_validation_errors()
+    {
+        var nullRuleJson = """{"schemaVersion":1,"rules":[null]}""";
+        var (nullRuleDocument, nullRuleValidation, nullRuleParseError) = M365Gateway.Infrastructure.Admin.RegistryService.ParseAndValidatePolicy(nullRuleJson);
+        Assert.Null(nullRuleParseError);
+        Assert.NotNull(nullRuleDocument);
+        Assert.NotNull(nullRuleValidation);
+        Assert.False(nullRuleValidation!.IsValid);
+        Assert.Contains(nullRuleValidation.Errors, error => error.Contains("rules must not contain null entries", StringComparison.Ordinal));
+
+        var nullWindowJson = """{"schemaVersion":1,"rules":[{"id":"r","effect":"allow","tools":["m365_user_profile"],"timeWindowsUtc":[null]}]}""";
+        var nullWindowDocument = PolicyJson.Deserialize(nullWindowJson);
+        var nullWindowResult = PolicyValidator.Validate(nullWindowDocument);
+        Assert.False(nullWindowResult.IsValid);
+        Assert.Contains(nullWindowResult.Errors, error => error.Contains("timeWindowsUtc must not contain null entries", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("tenant-wildcard")]
     [InlineData("unknown-tool")]

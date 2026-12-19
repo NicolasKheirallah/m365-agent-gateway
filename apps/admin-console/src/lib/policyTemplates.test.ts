@@ -6,6 +6,7 @@ import {
   standardPolicyTemplate,
   validateJsonText,
 } from './policyTemplates';
+import { isValidPolicyToolPattern, policyAllowsTool } from './policyTools';
 
 describe('policy templates', () => {
   it('uses explicit demo tenant, mock mode, and deny-by-default rules', () => {
@@ -46,5 +47,15 @@ describe('policy templates', () => {
     const invalid = validateJsonText('{"schemaVersion": }');
     expect(invalid.ok).toBe(false);
     if (!invalid.ok) expect(invalid.error.length).toBeGreaterThan(0);
+  });
+
+  it('matches policy tool wildcards and denied tools like the server', () => {
+    expect(policyAllowsTool({ allowedTools: ['*'], deniedTools: [] }, 'm365_user_profile')).toBe(true);
+    expect(policyAllowsTool({ allowedTools: ['m365_list_*'], deniedTools: [] }, 'm365_list_sites')).toBe(true);
+    expect(policyAllowsTool({ allowedTools: ['m365_list_*'], deniedTools: [] }, 'm365_get_site')).toBe(false);
+    expect(policyAllowsTool({ allowedTools: ['m365_*'], deniedTools: ['m365_send_*'] }, 'm365_send_email')).toBe(false);
+    expect(policyAllowsTool({ allowedTools: ['m365_*'], deniedTools: ['m365_send_*'] }, 'm365_user_profile')).toBe(true);
+    expect(isValidPolicyToolPattern('m365_*_bad')).toBe(false);
+    expect(isValidPolicyToolPattern('')).toBe(false);
   });
 });

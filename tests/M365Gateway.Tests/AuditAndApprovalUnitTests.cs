@@ -119,7 +119,7 @@ public sealed class AuditAndApprovalUnitTests
     }
 
     [Fact]
-    public void In_memory_rate_limiter_is_per_key_fixed_window_and_retries_in_next_minute()
+    public async Task In_memory_rate_limiter_is_per_key_fixed_window_and_retries_in_next_minute()
     {
         var limiter = new InMemoryRateLimiter();
         var now = new DateTimeOffset(2026, 12, 18, 21, 0, 15, TimeSpan.Zero);
@@ -131,5 +131,17 @@ public sealed class AuditAndApprovalUnitTests
         Assert.True(limiter.Acquire("agent-b:read", 2, now.AddSeconds(20)).Allowed);
         Assert.True(limiter.Acquire("agent-a:read", 2, now.AddSeconds(46)).Allowed);
         Assert.False(limiter.Acquire("agent-a:read", 0, now.AddSeconds(50)).Allowed);
+
+        // Concurrent first acquisitions on different windows must not deadlock while cleanup
+        // sweeps windows: Acquire releases its window lock before taking the cleanup lock.
+        var concurrent = new InMemoryRateLimiter();
+        var tasks = Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+        {
+            for (var i = 0; i < 250; i++)
+            {
+                concurrent.Acquire($"concurrent-{worker}-{i % 3}", 100, now);
+            }
+        })).ToArray();
+        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5));
     }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -586,25 +586,38 @@ function PolicySimulator({ policy, agents, tools }: { policy: PolicyView; agents
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<PolicySimulationResult | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
+  const simulationSeq = useRef(0);
   const selectedAgent = agents.find((agent) => agent.id === agentId);
   const selectedTool = tools.find((tool) => tool.name === toolName);
 
   useEffect(() => {
-    if (!agentId && firstAgent) setAgentId(firstAgent.id);
-  }, [agentId, firstAgent]);
+    if (agentId && agents.some((agent) => agent.id === agentId)) return;
+    simulationSeq.current += 1;
+    setRunning(false);
+    setResult(null);
+    setError(undefined);
+    setAgentId(firstAgent?.id ?? '');
+  }, [agents, agentId, firstAgent]);
+
+  const invalidateSimulation = () => {
+    simulationSeq.current += 1;
+    setRunning(false);
+    setResult(null);
+    setError(undefined);
+  };
 
   const changeTool = (name: string) => {
     setToolName(name);
     const tool = tools.find((value) => value.name === name);
     setArgsText(tool?.exampleArguments ? pretty(tool.exampleArguments) : '{}');
-    setResult(null);
-    setError(undefined);
+    invalidateSimulation();
   };
 
   const run = async () => {
+    const requestId = ++simulationSeq.current;
     setError(undefined);
     setResult(null);
-    if (!agentId) {
+    if (!selectedAgent) {
       setError('Select an agent assigned to this policy.');
       return;
     }
@@ -624,11 +637,13 @@ function PolicySimulator({ policy, agents, tools }: { policy: PolicyView; agents
         tool: toolName,
         arguments: parsed.value,
       });
+      if (requestId !== simulationSeq.current) return;
       setResult(decision);
     } catch (failure) {
+      if (requestId !== simulationSeq.current) return;
       setError(errorMessage(failure));
     } finally {
-      setRunning(false);
+      if (requestId === simulationSeq.current) setRunning(false);
     }
   };
 
@@ -664,8 +679,7 @@ function PolicySimulator({ policy, agents, tools }: { policy: PolicyView; agents
                 onOptionSelect={(_, data) => {
                   if (data.optionValue) {
                     setAgentId(data.optionValue);
-                    setResult(null);
-                    setError(undefined);
+                    invalidateSimulation();
                   }
                 }}
               >
@@ -706,7 +720,10 @@ function PolicySimulator({ policy, agents, tools }: { policy: PolicyView; agents
               <Textarea
                 id="simulate-args"
                 value={argsText}
-                onChange={(_, data) => setArgsText(data.value)}
+                onChange={(_, data) => {
+                  setArgsText(data.value);
+                  invalidateSimulation();
+                }}
                 rows={12}
                 resize="vertical"
                 className="mono-input"
@@ -717,15 +734,14 @@ function PolicySimulator({ policy, agents, tools }: { policy: PolicyView; agents
               </span>
             </div>
             <div className="button-row">
-              <Button appearance="primary" icon={<Play24Regular />} onClick={run} disabled={running || !agentId}>
+              <Button appearance="primary" icon={<Play24Regular />} onClick={run} disabled={running || !selectedAgent}>
                 {running ? 'Evaluating…' : 'Run simulation'}
               </Button>
               <Button
                 appearance="secondary"
                 onClick={() => {
                   setArgsText(selectedTool?.exampleArguments ? pretty(selectedTool.exampleArguments) : '{}');
-                  setResult(null);
-                  setError(undefined);
+                  invalidateSimulation();
                 }}
               >
                 Load tool example

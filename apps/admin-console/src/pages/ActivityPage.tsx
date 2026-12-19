@@ -44,11 +44,24 @@ const OUTCOME_OPTIONS = [
   'rejected',
 ];
 
+export function buildAuditQuery(filters: Filters, offset: number, nowMs: number): string {
+  const params = new URLSearchParams();
+  if (filters.agentId !== 'all') params.set('agentId', filters.agentId);
+  if (filters.tool !== 'all') params.set('tool', filters.tool);
+  if (filters.decision !== 'all') params.set('decision', filters.decision);
+  if (filters.outcome !== 'all') params.set('outcome', filters.outcome);
+  if (filters.sinceMinutes !== 'all') params.set('since', new Date(nowMs - Number(filters.sinceMinutes) * 60_000).toISOString());
+  params.set('limit', String(PAGE_SIZE));
+  params.set('offset', String(offset));
+  return params.toString();
+}
+
 export function ActivityPage() {
   const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
   const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), []);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [offset, setOffset] = useState(0);
+  const [timeAnchor, setTimeAnchor] = useState(() => Date.now());
   const [selected, setSelected] = useState<AuditEventView | null>(null);
   const [verification, setVerification] = useState<AuditVerification | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -58,19 +71,9 @@ export function ActivityPage() {
   const [exportStatus, setExportStatus] = useState<string | undefined>(undefined);
   const verifyRequest = useRef(0);
 
-  const query = useMemo(() => {
-    const params = new URLSearchParams();
-    if (filters.agentId !== 'all') params.set('agentId', filters.agentId);
-    if (filters.tool !== 'all') params.set('tool', filters.tool);
-    if (filters.decision !== 'all') params.set('decision', filters.decision);
-    if (filters.outcome !== 'all') params.set('outcome', filters.outcome);
-    if (filters.sinceMinutes !== 'all') params.set('since', new Date(Date.now() - Number(filters.sinceMinutes) * 60_000).toISOString());
-    params.set('limit', String(PAGE_SIZE));
-    params.set('offset', String(offset));
-    return params.toString();
-  }, [filters, offset]);
+  const query = useMemo(() => buildAuditQuery(filters, offset, timeAnchor), [filters, offset, timeAnchor]);
 
-  const audit = useAsync<AuditPageResponse>((signal) => apiGet<AuditPageResponse>(`/api/admin/audit?${query}`, signal), [query], { clearOnDepsChange: true });
+  const audit = useAsync<AuditPageResponse>((signal) => apiGet<AuditPageResponse>(`/api/admin/audit?${query}`, signal), [query, timeAnchor], { clearOnDepsChange: true });
 
   const verify = useCallback(async () => {
     const requestId = ++verifyRequest.current;
@@ -95,30 +98,33 @@ export function ActivityPage() {
   }, [verify]);
 
   const refresh = useCallback(() => {
-    audit.reload();
+    setTimeAnchor(Date.now());
     agents.reload();
     tools.reload();
     void verify();
     setExportStatus(undefined);
-  }, [audit, agents, tools, verify]);
+  }, [agents, tools, verify]);
   useRefreshEvent(refresh);
 
   const exportAudit = useCallback(async () => {
     setExporting(true);
     setExportStatus('Exporting matching audit events…');
     try {
-      const fileName = await apiDownload(`/api/admin/audit/export?${query}`, 'm365-audit-export.json');
+      // Exports always evaluate the relative time window against export time.
+      const exportQuery = buildAuditQuery(filters, offset, Date.now());
+      const fileName = await apiDownload(`/api/admin/audit/export?${exportQuery}`, 'm365-audit-export.json');
       setExportStatus(`Exported audit metadata as ${fileName}.`);
     } catch (error) {
       setExportStatus(`Export failed: ${errorMessage(error)}`);
     } finally {
       setExporting(false);
     }
-  }, [query]);
+  }, [filters, offset]);
 
   const updateFilter = (key: keyof Filters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
     setOffset(0);
+    setTimeAnchor(Date.now());
     setExportStatus(undefined);
   };
 

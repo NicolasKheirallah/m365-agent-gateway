@@ -36,6 +36,13 @@ public interface IAuditService
 {
     Task<AuditEventEntity> AppendAsync(AuditDraft draft, CancellationToken cancellationToken = default);
     Task<AuditVerification> VerifyChainAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Runs one serialized state change plus audit append under the chain gate. Callers open
+    /// their DB transaction inside the operation so no SQLite write lock is held while waiting
+    /// for the gate; AppendAsync calls within the operation reuse the already-held gate and
+    /// enlist in the caller's transaction.
+    /// </summary>
+    Task<T> ExecuteSerializedAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -48,28 +55,59 @@ public sealed class AuditService(
     AuditChainGate gate) : IAuditService
 {
     public const string GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
+    private readonly AsyncLocal<bool> _gateHeld = new();
+
+    public async Task<T> ExecuteSerializedAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+    {
+        if (_gateHeld.Value) return await operation(cancellationToken);
+        await gate.Semaphore.WaitAsync(cancellationToken);
+        _gateHeld.Value = true;
+        try
+        {
+            return await operation(cancellationToken);
+        }
+        finally
+        {
+            _gateHeld.Value = false;
+            gate.Semaphore.Release();
+        }
+    }
 
     public async Task<AuditEventEntity> AppendAsync(AuditDraft draft, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(draft.EventType);
         ArgumentException.ThrowIfNullOrWhiteSpace(draft.ActorType);
 
+        if (_gateHeld.Value) return await AppendCoreAsync(draft, cancellationToken);
+
+        await gate.Semaphore.WaitAsync(cancellationToken);
+        _gateHeld.Value = true;
+        try
+        {
+            return await AppendCoreAsync(draft, cancellationToken);
+        }
+        finally
+        {
+            _gateHeld.Value = false;
+            gate.Semaphore.Release();
+        }
+    }
+
+    private async Task<AuditEventEntity> AppendCoreAsync(AuditDraft draft, CancellationToken cancellationToken)
+    {
         var metadata = draft.Metadata is null
             ? "{}"
             : JsonSerializer.Serialize(draft.Metadata.OrderBy(k => k.Key, StringComparer.Ordinal)
                 .ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal));
 
-        await gate.Semaphore.WaitAsync(cancellationToken);
-        try
-        {
-            var previousHash = await db.AuditEvents.AsNoTracking()
-                .OrderByDescending(e => e.Id)
-                .Select(e => e.EventHash)
-                .FirstOrDefaultAsync(cancellationToken) ?? GenesisHash;
+        var previousHash = await db.AuditEvents.AsNoTracking()
+            .OrderByDescending(e => e.Id)
+            .Select(e => e.EventHash)
+            .FirstOrDefaultAsync(cancellationToken) ?? GenesisHash;
 
-            var now = timeProvider.GetUtcNow().ToUniversalTime();
-            var entity = new AuditEventEntity
-            {
+        var now = timeProvider.GetUtcNow().ToUniversalTime();
+        var entity = new AuditEventEntity
+        {
                 Timestamp = now,
                 CorrelationId = string.IsNullOrWhiteSpace(draft.CorrelationId) ? Guid.NewGuid().ToString("N") : draft.CorrelationId,
                 RequestId = draft.RequestId,
@@ -93,16 +131,11 @@ public sealed class AuditService(
                 MetadataJson = metadata,
                 PreviousHash = previousHash,
                 EventHash = string.Empty,
-            };
-            entity.EventHash = ComputeHash(entity);
-            db.AuditEvents.Add(entity);
-            await db.SaveChangesAsync(cancellationToken);
-            return entity;
-        }
-        finally
-        {
-            gate.Semaphore.Release();
-        }
+        };
+        entity.EventHash = ComputeHash(entity);
+        db.AuditEvents.Add(entity);
+        await db.SaveChangesAsync(cancellationToken);
+        return entity;
     }
 
     public async Task<AuditVerification> VerifyChainAsync(CancellationToken cancellationToken = default)

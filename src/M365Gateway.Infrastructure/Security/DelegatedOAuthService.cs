@@ -130,8 +130,7 @@ public sealed class DelegatedOAuthService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            db.DelegatedOAuthRequests.Add(request);
-            await db.SaveChangesAsync(cancellationToken);
+            // Audit first: never hold the SQLite write lock while waiting for the audit gate.
             await audit.AppendAsync(new AuditDraft
             {
                 EventType = "delegated.authorization_requested",
@@ -151,6 +150,8 @@ public sealed class DelegatedOAuthService(
                     ["requestedPermissionCount"] = permissions.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 },
             }, cancellationToken);
+            db.DelegatedOAuthRequests.Add(request);
+            await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -342,8 +343,7 @@ public sealed class DelegatedOAuthService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            db.DelegatedSessions.Add(session);
-            await db.SaveChangesAsync(cancellationToken);
+            // Audit first: never hold the SQLite write lock while waiting for the audit gate.
             await audit.AppendAsync(new AuditDraft
             {
                 EventType = "delegated.session_issued",
@@ -364,6 +364,8 @@ public sealed class DelegatedOAuthService(
                     ["clientAppId"] = binding.Connection.ClientId,
                 },
             }, cancellationToken);
+            db.DelegatedSessions.Add(session);
+            await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -460,24 +462,7 @@ public sealed class DelegatedOAuthService(
                 await transaction.RollbackAsync(cancellationToken);
                 return new DelegatedSessionOperationResult(false, "not_found", "Delegated session was not found.", null);
             }
-            var updated = await db.DelegatedSessions
-                .Where(s => s.Id == sessionId && s.RevokedAt == null && s.ExpiresAt > now)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(s => s.RevokedAt, now)
-                    .SetProperty(s => s.RevokedBy, revokedBy)
-                    .SetProperty(s => s.RevokeReason, safeReason)
-                    // Revocation discards the encrypted Microsoft refresh/access cache immediately;
-                    // only redacted session metadata remains for lifecycle history/audit.
-                    .SetProperty(s => s.ProtectedTokenCache, string.Empty)
-                    .SetProperty(s => s.MsalAccountId, string.Empty), cancellationToken);
-            if (updated != 1)
-            {
-                var existing = await db.DelegatedSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
-                await transaction.RollbackAsync(cancellationToken);
-                return existing is null
-                    ? new DelegatedSessionOperationResult(false, "not_found", "Delegated session was not found.", null)
-                    : new DelegatedSessionOperationResult(false, "session_not_active", "Only an active delegated session can be revoked.", existing);
-            }
+            // Audit first: never hold the SQLite write lock while waiting for the audit gate.
             await audit.AppendAsync(new AuditDraft
             {
                 EventType = "delegated.session_revoked",
@@ -497,6 +482,24 @@ public sealed class DelegatedOAuthService(
                     ["connectionId"] = summary.ConnectionId,
                 },
             }, cancellationToken);
+            var updated = await db.DelegatedSessions
+                .Where(s => s.Id == sessionId && s.RevokedAt == null && s.ExpiresAt > now)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(s => s.RevokedAt, now)
+                    .SetProperty(s => s.RevokedBy, revokedBy)
+                    .SetProperty(s => s.RevokeReason, safeReason)
+                    // Revocation discards the encrypted Microsoft refresh/access cache immediately;
+                    // only redacted session metadata remains for lifecycle history/audit.
+                    .SetProperty(s => s.ProtectedTokenCache, string.Empty)
+                    .SetProperty(s => s.MsalAccountId, string.Empty), cancellationToken);
+            if (updated != 1)
+            {
+                var existing = await db.DelegatedSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+                await transaction.RollbackAsync(cancellationToken);
+                return existing is null
+                    ? new DelegatedSessionOperationResult(false, "not_found", "Delegated session was not found.", null)
+                    : new DelegatedSessionOperationResult(false, "session_not_active", "Only an active delegated session can be revoked.", existing);
+            }
             await transaction.CommitAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

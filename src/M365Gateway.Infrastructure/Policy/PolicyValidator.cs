@@ -29,7 +29,18 @@ public static class PolicyValidator
         var deniedTools = doc.DeniedTools ?? [];
         var allowedTenants = doc.AllowedTenants ?? [];
         var allowedModes = doc.AllowedAuthModes ?? [];
-        var rules = doc.Rules ?? [];
+        var rules = new List<PolicyRule>();
+        foreach (var candidate in doc.Rules ?? [])
+        {
+            if (candidate is null)
+            {
+                errors.Add("rules must not contain null entries.");
+            }
+            else
+            {
+                rules.Add(candidate);
+            }
+        }
 
         ValidatePatterns("allowedTools", allowedTools, errors, requireAtLeastOneMatch: true);
         ValidatePatterns("deniedTools", deniedTools, errors, requireAtLeastOneMatch: false);
@@ -124,6 +135,11 @@ public static class PolicyValidator
             }
             foreach (var window in rule.TimeWindowsUtc ?? [])
             {
+                if (window is null)
+                {
+                    errors.Add($"Rule '{rule.Id}' timeWindowsUtc must not contain null entries.");
+                    continue;
+                }
                 if (!TimeOnly.TryParseExact(window.Start, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) ||
                     !TimeOnly.TryParseExact(window.End, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) ||
                     start >= end)

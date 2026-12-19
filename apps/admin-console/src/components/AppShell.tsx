@@ -99,6 +99,11 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   const location = useLocation();
   const navigate = useNavigate();
   const mainRef = useRef<HTMLElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const closeNavRef = useRef<HTMLButtonElement>(null);
+  const mobileNavButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreNavFocus = useRef(false);
+  const [isMobileNav, setIsMobileNav] = useState(() => window.matchMedia('(max-width: 980px)').matches);
   const [navOpen, setNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
@@ -112,17 +117,58 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   useEffect(() => {
     document.title = `${activeItem.label} · Microsoft 365 Agent Gateway`;
     mainRef.current?.focus({ preventScroll: true });
+    restoreNavFocus.current = false;
     setNavOpen(false);
   }, [activeItem.label, location.pathname]);
 
   useEffect(() => {
-    if (!navOpen) return undefined;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setNavOpen(false);
+    const media = window.matchMedia('(max-width: 980px)');
+    const onChange = () => {
+      setIsMobileNav(media.matches);
+      if (!media.matches) {
+        restoreNavFocus.current = false;
+        setNavOpen(false);
+      }
     };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [navOpen]);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!isMobileNav || !navOpen) return undefined;
+    closeNavRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        restoreNavFocus.current = true;
+        setNavOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const sidebar = sidebarRef.current;
+      if (!sidebar) return;
+      const focusable = Array.from(sidebar.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !sidebar.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !sidebar.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobileNav, navOpen]);
+
+  useEffect(() => {
+    if (navOpen || !restoreNavFocus.current) return;
+    restoreNavFocus.current = false;
+    if (isMobileNav) mobileNavButtonRef.current?.focus();
+  }, [isMobileNav, navOpen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -189,9 +235,19 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
       <div
         className={`sidebar-scrim ${navOpen ? 'open' : ''}`}
         aria-hidden="true"
-        onClick={() => setNavOpen(false)}
+        onClick={() => {
+          restoreNavFocus.current = true;
+          setNavOpen(false);
+        }}
       />
-      <aside id="primary-navigation" className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Primary navigation">
+      <aside
+        ref={sidebarRef}
+        id="primary-navigation"
+        className={`sidebar ${navOpen ? 'open' : ''}`}
+        aria-label="Primary navigation"
+        aria-hidden={isMobileNav && !navOpen ? true : undefined}
+        inert={isMobileNav && !navOpen}
+      >
         <div className="sidebar-brand">
           <span className="brand-mark" aria-hidden="true">
             <span />
@@ -204,9 +260,13 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
             <span>Microsoft 365 control plane</span>
           </div>
           <button
+            ref={closeNavRef}
             type="button"
             className="icon-button sidebar-close"
-            onClick={() => setNavOpen(false)}
+            onClick={() => {
+              restoreNavFocus.current = true;
+              setNavOpen(false);
+            }}
             aria-label="Close navigation"
           >
             <Dismiss24Regular />
@@ -224,7 +284,10 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
                       to={item.path}
                       end={item.end}
                       className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-                      onClick={() => setNavOpen(false)}
+                      onClick={() => {
+                        restoreNavFocus.current = false;
+                        setNavOpen(false);
+                      }}
                     >
                       <span className="nav-link-icon" aria-hidden="true">
                         {item.icon}
@@ -255,13 +318,17 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
         </div>
       </aside>
 
-      <div className="app-frame">
+      <div className="app-frame" inert={isMobileNav && navOpen}>
         <header className="topbar">
           <div className="topbar-left">
             <button
+              ref={mobileNavButtonRef}
               type="button"
               className="icon-button mobile-nav-button"
-              onClick={() => setNavOpen(true)}
+              onClick={() => {
+                restoreNavFocus.current = false;
+                setNavOpen(true);
+              }}
               aria-label="Open navigation"
               aria-controls="primary-navigation"
               aria-expanded={navOpen}
