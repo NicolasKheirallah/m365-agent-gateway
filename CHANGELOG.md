@@ -219,6 +219,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Final post-hardening verification: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo` succeeded with 0 warnings/0 errors; `pnpm --dir apps/admin-console audit --prod` and `pnpm --dir apps/mcp-stdio-bridge audit --prod` both report no known vulnerabilities. Existing 89 backend / 25 Vitest / 13 Playwright suites remain passing.
 
+- Synced `docs/architecture/FEATURE_INVENTORY.md` with latest verified hardening: malformed policy validation, atomic audit/state rollback tests, rate-limiter lock-order concurrency test, export exact-boundary coverage, credential health/startup wiring and 25 Vitest across 7 files.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
