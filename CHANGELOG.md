@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added ADR 0014 documenting scoped Entra approver/auditor roles, priority, endpoint matrix, canonical admin aliases, self-approval guard and residual limits; updated ADR index/count, roadmap progress and changelog. 140 backend tests (98 Security) baseline unchanged; static verifiers pass.
+
 - Tightened scoped principal roles to carry only effective canonical highest role (approver/auditor) rather than raw validated role set; admin retains validated roles plus canonical admin. Added Security integration mixed Approver+Auditor token: detail 200, audit/security 403. Backend 140 tests (98 Security); update counts/evidence/auth/inventory/changelog.
 
 - Added approver integration regression using TestSigningAuthority default oid `user-object-id-1` as pending initiator: Entra `Gateway.Approver` token receives 403 self_approval_forbidden on its own action and approval remains pending. Backend 139 tests (97 Security); update counts/TT04/inventory/operations/changelog.

@@ -19,3 +19,4 @@ the current evidence state.
 | [0011](0011-opt-in-mode-a-delegated-oauth-sessions.md) | Opt-in Mode A authorization-code + PKCE with opaque hashed gateway sessions and encrypted per-session MSAL caches | Accepted for alpha; live validation and distributed refresh lock pending |
 | [0012](0012-work-iq-integration-boundary.md) | Work IQ integration boundary, read-only first, explicit Work IQ audience and deferred until billing and permission controls are implemented | Proposed; deferred from alpha |
 | [0013](0013-key-ring-encryption-and-agent-key-lifecycle.md) | Optional PKCS#12 key-ring encryption plus global agent-key max age/CIDR and Production diagnostics | Accepted for alpha; opt-in, offline-verified |
+| [0014](0014-scoped-approver-and-auditor-roles.md) | Fixed Gateway.Auditor/Approver roles, priority, endpoint capabilities, self-approval guard and residual role limits | Accepted for alpha; offline-verified, optional global roles |

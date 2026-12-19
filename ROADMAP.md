@@ -82,6 +82,11 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       request binding, dynamic client registration, DPoP and live MCP OAuth client flow remain open.
 - [ ] Multi-tenant agent mapping review (unique client binding limits, tenant allowlists, admin
       scoping), Conditional Access/CAE claim handling documentation.
+      Progress (2026-12-19): optional fixed `Gateway.Approver` (approval detail/decisions only)
+      and `Gateway.Auditor` (audit metadata plus approval list metadata only) Entra roles with
+      administrator > approver > auditor priority, tested endpoint minimum-role matrix and
+      approver self-approval guard; ADR 0014 records limits (optional global roles, no mandatory
+      dual control, per-tenant grants or dedicated UI).
 - [ ] Harden token validation configuration: explicit HTTPS-only authority hosts, key rotation/
       refresh tests, OpenID metadata failure behaviour, optional downstream proof-of-possession.
       Progress (2026-12-19): optional PKCS#12 Data Protection key-ring certificate encryption
