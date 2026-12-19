@@ -100,6 +100,7 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
 - [ ] Cost/usage telemetry with explicit distinction between gateway observations and Microsoft
       billing; avoid inventing prices.
 - [ ] SBOM generation, signed images, base-image digest pinning, GitHub Action SHA pinning,
+  Progress: all GitHub Actions steps pinned to full commit SHAs (`5942f2e`) with Dependabot updates and least-privilege workflow permissions; `verify-deploy` accepts SHA/tag pins. SBOM generation, signed images and base-image digest pinning remain open.
       OCI provenance/attestations, license scan in CI. (`bootstrap-tools.sh` now checksum-verifies
       OPA/Helm downloads; image/action pinning remains pending.)
 - [ ] Backup/restore automation, retention, disaster recovery runbook and restore drill.

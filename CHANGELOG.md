@@ -239,6 +239,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Pinned all GitHub Actions workflow steps to immutable full commit SHAs with version comments (`actions/checkout`, `setup-dotnet`, `setup-node`, `upload-artifact`, `pnpm/action-setup`, Docker buildx/build-push, CodeQL init/analyze, dependency-review-action v4.9.0); Dependabot github-actions monitoring remains enabled for updates. Addresses roadmap supply-chain pinning item. Updated `verify-deploy.mjs` action-pin rule to accept version tags or full 40-hex commit SHAs; verify-deploy passes 274 checks. Workflow execution itself remains unverified locally.
 
+- ROADMAP supply-chain note updated: GitHub Action full-SHA pinning, Dependabot monitoring and least-privilege workflow permissions are implemented/verified statically; SBOM generation, signed images and base-image digest pinning remain open.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
