@@ -1,0 +1,78 @@
+name: Bug report
+description: Report a reproducible defect in the gateway, admin console, stdio bridge, or deployment assets.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use synthetic or demo data only. Do not paste real tenant data, access tokens, agent keys, or client secrets.
+        Suspected vulnerabilities must not be filed here; follow SECURITY.md instead.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the defect and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Gateway API (src/M365Gateway.Server)
+        - Admin console (apps/admin-console)
+        - Stdio bridge (apps/mcp-stdio-bridge)
+        - Policy engine (OPA or built-in)
+        - Deployment (Dockerfile, Compose, Helm)
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: identity_mode
+    attributes:
+      label: Identity mode
+      description: The authentication mode in use when the problem occurred.
+      options:
+        - MockDelegated (synthetic)
+        - OnBehalfOf
+        - Delegated
+        - Application
+        - WorkIqDelegated
+        - Not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Gateway version or commit, deployment mode, operating system, browser, and .NET or Node version.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Redact keys, tokens, tenant identifiers, and personal data before pasting.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I removed secrets, tokens, tenant identifiers, and personal data from this report.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true

@@ -1,0 +1,46 @@
+name: Feature request
+description: Propose a capability and describe its identity, policy, approval, and audit impact.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check docs/product/FEATURE_INVENTORY.md first. If the capability is already listed, reference its AGW-* ID below.
+  - type: input
+    id: agw_id
+    attributes:
+      label: Existing AGW-* ID
+      description: Leave empty if the capability is not in the feature inventory.
+      placeholder: AGW-XXX-000
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: Who needs this, and what can they not do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: governance
+    attributes:
+      label: Identity, policy, approval, and audit impact
+      description: Which identity modes, policy decisions, approvals, and audit events this change touches, and how secrets are handled.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and the feature inventory.
+          required: true
+        - label: This request contains no real tenant data, tokens, or credentials.
+          required: true

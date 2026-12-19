@@ -1,0 +1,7 @@
+# Blank issues are disabled so reports go through a template. Replace OWNER/REPO with the published
+# repository path before the first push; the link is not valid until then.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/OWNER/REPO/blob/main/SECURITY.md
+    about: Do not open a public issue for a suspected vulnerability. Follow the private reporting process in SECURITY.md.
