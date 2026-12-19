@@ -48,6 +48,8 @@ spec:
             - name: {{ $name }}
               value: {{ $value | quote }}
             {{- end }}
+            - name: AllowedHosts
+              value: "localhost;127.0.0.1;[::1]{{ range .Values.ingress.hosts }};{{ .host }}{{ end }}"
             - name: Gateway__Policy__Engine
               value: {{ default (ternary "Opa" "BuiltIn" .Values.opa.enabled) .Values.policy.engine | quote }}
             {{- if .Values.opa.enabled }}
@@ -84,6 +86,9 @@ spec:
             httpGet:
               path: /health/ready
               port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 3
@@ -92,6 +97,9 @@ spec:
             httpGet:
               path: /health/live
               port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
             initialDelaySeconds: 10
             periodSeconds: 20
             timeoutSeconds: 3
