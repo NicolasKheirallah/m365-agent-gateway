@@ -552,6 +552,20 @@ public sealed class DelegatedOAuthService(
     }
 
     /// <summary>
+    /// Clears encrypted PKCE verifiers from expired/abandoned authorization requests as soon as
+    /// maintenance observes expiry. Non-secret request metadata remains for one-time state replay
+    /// audit and is pruned after 24 hours when a later authorization request starts.
+    /// </summary>
+    public async Task<int> ScrubExpiredAuthorizationVerifiersAsync(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        return await db.DelegatedOAuthRequests
+            .Where(r => r.ExpiresAt <= now && r.ProtectedPkceVerifier != "")
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(r => r.ProtectedPkceVerifier, string.Empty), cancellationToken);
+    }
+
+    /// <summary>
     /// Computes the delegated scopes to request at Entra: only tools assigned to the agent that
     /// the active policy can allow in Delegated mode and that have a configured rate limit/category.
     /// User/resource/time constraints are evaluated at execution time later.

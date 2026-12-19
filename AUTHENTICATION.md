@@ -369,8 +369,10 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   `http.trustedProxies`) to the ingress peer range so X-Forwarded-For is trusted only from those
   peers and the rightmost untrusted client is bucketed; without it all clients share the ingress
   bucket. Untrusted clients cannot spoof their bucket. Upstream proxy limits should also be applied.
-  Stale authorization requests are pruned after 24
-  hours beyond expiry opportunistically on new starts.
+  The one-minute maintenance worker clears protected PKCE verifiers from expired/abandoned
+  authorization requests as soon as it observes expiry; non-secret request metadata remains
+  for one-time state replay audit and is pruned after 24 hours beyond expiry opportunistically
+  on new starts.
 
 ## Token and secret handling checklist
 

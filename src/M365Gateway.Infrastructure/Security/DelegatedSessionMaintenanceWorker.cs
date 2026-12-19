@@ -31,6 +31,11 @@ public sealed class DelegatedSessionMaintenanceWorker(
                     {
                         logger.LogInformation("Delegated session maintenance scrubbed encrypted token caches for {ExpiredCount} expired session(s).", scrubbed);
                     }
+                    var scrubbedRequests = await oauth.ScrubExpiredAuthorizationVerifiersAsync(stoppingToken);
+                    if (scrubbedRequests > 0)
+                    {
+                        logger.LogInformation("Delegated session maintenance scrubbed protected PKCE verifiers for {ExpiredRequestCount} expired authorization request(s).", scrubbedRequests);
+                    }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

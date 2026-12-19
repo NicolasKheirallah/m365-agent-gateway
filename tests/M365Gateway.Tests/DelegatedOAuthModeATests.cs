@@ -533,6 +533,14 @@ public sealed class DelegatedOAuthModeATests
 
         // Expiry is enforced at auth time and reflected in the admin session view.
         var expiringToken = await IssueSessionAsync(f.Factory, f, reg.AgentId);
+        string pendingRequestId;
+        using (var anonymous = NoRedirectClient(f.Factory))
+        using (var pendingRequest = await anonymous.GetAsync(AuthorizeUri(reg.AgentId)))
+        {
+            Assert.Equal(HttpStatusCode.Redirect, pendingRequest.StatusCode);
+            var pendingState = QueryHelpers.ParseQuery(pendingRequest.Headers.Location!.Query)["state"].ToString();
+            pendingRequestId = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(pendingState)));
+        }
         using (var beforeScope = f.Factory.Services.CreateScope())
         {
             var db = beforeScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
@@ -547,11 +555,15 @@ public sealed class DelegatedOAuthModeATests
         {
             var oauth = scrubScope.ServiceProvider.GetRequiredService<DelegatedOAuthService>();
             Assert.Equal(1, await oauth.ScrubExpiredCredentialsAsync(CancellationToken.None));
+            Assert.True(await oauth.ScrubExpiredAuthorizationVerifiersAsync(CancellationToken.None) >= 1);
             var db = scrubScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
             var expiredRow = await db.DelegatedSessions.AsNoTracking().SingleAsync(s => s.TokenHash == DelegatedSessionTokens.HashToken(expiringToken));
             Assert.Equal(string.Empty, expiredRow.ProtectedTokenCache);
             Assert.Equal(string.Empty, expiredRow.MsalAccountId);
             Assert.Null(expiredRow.RevokedAt);
+            var expiredRequest = await db.DelegatedOAuthRequests.AsNoTracking().SingleAsync(r => r.Id == pendingRequestId);
+            Assert.Equal(string.Empty, expiredRequest.ProtectedPkceVerifier);
+            Assert.Null(expiredRequest.ConsumedAt);
         }
         var statuses = (await GetSessionsAsync(f.Factory)).ToDictionary(
             s => s.GetProperty("id").GetString()!,

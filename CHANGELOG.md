@@ -157,6 +157,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Ninth private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): one-minute authorization-request TTL; real Entra consent accepted after TTL elapsed; gateway callback rendered Delegated sign-in failed / request invalid or expired; admin sessions empty, zero session rows, request unconsumed and no exchange; audit chain valid with 6 events including authorization requested and failed; zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP), temp secrets/config/data removed. Authorization-request expiry rejection now live-validated; real MFA/CA challenge-denial, wrong-tenant/issuer, ManagedIdentity and other tenants remain unverified.
 
+- Expired or abandoned Mode A authorization requests now have their protected PKCE verifiers cleared immediately by the existing one-minute maintenance worker (`ScrubExpiredAuthorizationVerifiersAsync`) instead of retaining the encrypted verifier until the 24-hour metadata prune; request state metadata remains for one-time replay/expiry audit. Extended expiry-maintenance fixture test asserts the expired pending request's protected verifier is empty and `ConsumedAt=null` while session cache scrub still behaves (81 backend tests pass). Documented in authentication guide.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
