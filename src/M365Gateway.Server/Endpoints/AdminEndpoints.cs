@@ -719,7 +719,11 @@ public static class AdminEndpoints
             : await approvals.RejectAsync(id, adminId, request.Comment, correlation ?? string.Empty, ct);
         if (!result.Success || result.Approval is null)
         {
-            var status = result.ReasonCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;
+            var status = result.ReasonCode == "not_found"
+                ? StatusCodes.Status404NotFound
+                : result.ReasonCode == "self_approval_forbidden"
+                    ? StatusCodes.Status403Forbidden
+                    : StatusCodes.Status409Conflict;
             var existing = result.Approval is null ? null : ToApprovalView(result.Approval, await AgentNameAsync(db, result.Approval.AgentId, ct), timeProvider.GetUtcNow());
             return Results.Json(new ApprovalDecisionResponse(false, result.ReasonCode, result.Message, existing), statusCode: status);
         }

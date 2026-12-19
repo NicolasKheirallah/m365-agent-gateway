@@ -13,6 +13,32 @@ namespace M365Gateway.Tests;
 
 public sealed class AuditAndApprovalUnitTests
 {
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Approval_cannot_be_self_approved_by_matching_initiating_user_identity()
+    {
+        var approval = new ApprovalEntity
+        {
+            Id = "apr_self_check",
+            AgentId = "agent-1",
+            PolicyId = "policy-1",
+            ConnectionId = "connection-1",
+            TenantId = "tenant-1",
+            UserObjectId = "  User-Object-GUID  ",
+            ClientAppId = "client-1",
+            AuthenticationMode = M365Gateway.Core.Auth.AuthenticationMode.OnBehalfOf,
+            ToolName = "m365_send_email",
+            ToolVersion = "1.0.0",
+            ArgumentsHash = "hash",
+            ProtectedArguments = "ciphertext",
+        };
+
+        Assert.True(M365Gateway.Infrastructure.Approvals.ApprovalService.IsSelfApproval(approval, "user-object-guid"));
+        Assert.False(M365Gateway.Infrastructure.Approvals.ApprovalService.IsSelfApproval(approval, "different-admin-object-id"));
+        Assert.False(M365Gateway.Infrastructure.Approvals.ApprovalService.IsSelfApproval(approval, "bootstrap-admin"));
+        Assert.False(M365Gateway.Infrastructure.Approvals.ApprovalService.IsSelfApproval(approval, "  "));
+    }
+
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
     {
         public bool Fail { get; set; }

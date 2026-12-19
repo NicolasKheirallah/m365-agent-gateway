@@ -84,7 +84,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | THR-02 | S | TB1 | Forged or tampered Entra token | 2 | 5 | Medium (10→M) | M | EntraTokenValidator | TT-05 |
 | THR-03 | S | TB1 | Stolen agent key replayed | 3 | 4 | High (12) | P | AGW-AUTH-005, AGW-AUTH-006, AGW-SPO-003 | TT-06 |
 | THR-04 | S | TB10 | User mints Mode A session for an agent not meant for them | 3 | 3 | Medium (9) | O | AGW-AUTH-007 | TT-07 |
-| THR-05 | E | TB2 | Self-approval or single-admin policy+approve chain | 3 | 4 | High (12) | O | AGW-SEC-001, AGW-APR-002, AGW-POL-004 | TT-03, TT-04 |
+| THR-05 | E | TB2 | Self-approval or single-admin policy+approve chain | 3 | 4 | High (12) | P | AGW-SEC-001, AGW-APR-002, AGW-POL-004; matching initiating-user identity denied for approval with denial audit (unit helper verified; full endpoint path pending) | TT-03, TT-04 |
 | THR-06 | T | TB1 | Approval argument substitution | 3 | 5 | Medium (M) | M | Canonical hash binding | TT-08 |
 | THR-07 | T | TB1 | Approval replay | 3 | 5 | Medium (M) | M | Conditional Approved→Consumed, sibling supersede | TT-09 |
 | THR-08 | T | TB6 | DB owner rewrites the whole audit chain | 2 | 4 | Medium (8) | P | AGW-OBS-002, AGW-OBS-003 | TT-10 |

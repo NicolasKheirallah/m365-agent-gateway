@@ -92,6 +92,11 @@ public sealed class ApprovalService(
 {
     private const string ArgumentPurpose = "approval-arguments-v1";
 
+    public static bool IsSelfApproval(ApprovalEntity approval, string adminId) =>
+        !string.IsNullOrWhiteSpace(approval.UserObjectId) &&
+        !string.IsNullOrWhiteSpace(adminId) &&
+        string.Equals(approval.UserObjectId.Trim(), adminId.Trim(), StringComparison.OrdinalIgnoreCase);
+
     public async Task<ApprovalEntity?> FindReusablePendingAsync(ApprovalBinding binding, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -265,6 +270,15 @@ public sealed class ApprovalService(
         {
             var now = timeProvider.GetUtcNow();
             var safeComment = NormalizeComment(comment);
+            var target = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, ct);
+            if (target is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+            if (target.Status == ApprovalStatus.Pending && target.ExpiresAt > now && IsSelfApproval(target, adminId))
+            {
+                await AppendApprovalAudit(target, "approval.self_approval_denied", "denied", correlationId,
+                    "self_approval_forbidden", ct, adminId);
+                return new ApprovalOperationResult(false, target, "self_approval_forbidden",
+                    "The requesting user cannot approve their own operation. A different administrator must decide.");
+            }
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var updated = await db.Approvals
                 .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now)
