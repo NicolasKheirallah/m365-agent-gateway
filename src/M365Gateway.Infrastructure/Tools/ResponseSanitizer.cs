@@ -15,6 +15,7 @@ public static partial class ResponseSanitizer
     private const int MaxDepth = 16;
     private const int MaxStringLength = 8192;
     private const int MaxArrayLength = 200;
+    private const int MaxObjectProperties = 2000;
 
     private static readonly HashSet<string> SensitiveKeys = new(StringComparer.Ordinal)
     {
@@ -68,8 +69,13 @@ public static partial class ResponseSanitizer
         {
             case JsonValueKind.Object:
                 writer.WriteStartObject();
+                var propertyCount = 0;
                 foreach (var property in element.EnumerateObject())
                 {
+                    if (++propertyCount > MaxObjectProperties)
+                    {
+                        throw new ProviderException("response_too_large", "The provider response exceeded the object property limit.");
+                    }
                     var normalized = NormalizeKey(property.Name);
                     if (SensitiveKeys.Contains(normalized) || ContentKeys.Contains(normalized) ||
                         normalized.EndsWith("token", StringComparison.Ordinal))
