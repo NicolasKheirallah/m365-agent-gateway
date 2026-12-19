@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Extended self-approval Security coverage with persisted SQLite/audit integration: real `ApprovalService.CreatePendingAsync` produces pending approval; case-insensitive trimmed self id returns `self_approval_forbidden`, leaves status Pending and DecidedBy null, appends `approval.self_approval_denied` audit with reason; different admin then approves successfully. Backend 103 tests (62 Security); update counts, threat evidence and changelog.
+
 - Added approval self-approval guard: `ApprovalService.ApproveAsync` compares the deciding administrator identity with the approval initiating `UserObjectId` (trimmed, case-insensitive) before mutation. Matching pending requester gets `403 self_approval_forbidden`, no state change, and `approval.self_approval_denied` audit event; reject path remains allowed. Added Security unit matcher test. Backend 102 tests (61 Security); mark THR-05/TT-03 partial pending persisted endpoint integration test; update counts/evidence/changelog.
 
 - Added optional `Gateway:Entra:AdminTenantIds` tenant allowlist for role-bearing Entra administrator tokens. When set, admin tokens from any other tenant are rejected even if that tenant has an active Graph connection; empty/unset preserves existing multi-tenant behavior. Extended onboarding Security test to register a second active tenant connection and confirm its admin is rejected with the pin while the designated tenant remains accepted. Documented recommended pin and residual default sharing; backend 101 tests (60 Security) pass.

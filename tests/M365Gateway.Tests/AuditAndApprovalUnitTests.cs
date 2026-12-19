@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using M365Gateway.Core.Auth;
 using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Data;
@@ -37,6 +39,52 @@ public sealed class AuditAndApprovalUnitTests
         Assert.False(M365Gateway.Infrastructure.Approvals.ApprovalService.IsSelfApproval(approval, "different-admin-object-id"));
         Assert.False(M365Gateway.Infrastructure.Approvals.ApprovalService.IsSelfApproval(approval, "bootstrap-admin"));
         Assert.False(M365Gateway.Infrastructure.Approvals.ApprovalService.IsSelfApproval(approval, "  "));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Persisted_pending_approval_rejects_self_approval_with_audit_and_allows_different_admin()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var agent = await db.Agents.AsNoTracking().FirstAsync();
+        var binding = new ApprovalBinding(
+            agent.Id,
+            agent.PolicyId,
+            1,
+            agent.ConnectionId,
+            "tenant-self-test",
+            "self-test-user-object-id",
+            "self-test-client",
+            AuthenticationMode.OnBehalfOf,
+            "m365_send_email",
+            "1.0.0",
+            "self-test-arguments-hash");
+        var pending = await approvals.CreatePendingAsync(binding, "{}", 5, "self-test-request", CancellationToken.None);
+
+        var denied = await approvals.ApproveAsync(
+            pending.Id, " SELF-TEST-USER-OBJECT-ID ", "self", "self-test-denial", CancellationToken.None);
+
+        Assert.False(denied.Success);
+        Assert.Equal("self_approval_forbidden", denied.ReasonCode);
+        var unchanged = await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == pending.Id);
+        Assert.Equal(ApprovalStatus.Pending, unchanged.Status);
+        Assert.Null(unchanged.DecidedBy);
+        Assert.Contains(await db.AuditEvents.AsNoTracking().Where(e => e.ApprovalId == pending.Id).ToListAsync(),
+            e => e.EventType == "approval.self_approval_denied" &&
+                 e.Outcome == "denied" &&
+                 e.ReasonCode == "self_approval_forbidden" &&
+                 e.ActorId == " SELF-TEST-USER-OBJECT-ID ");
+
+        var allowed = await approvals.ApproveAsync(
+            pending.Id, "different-admin-id", "reviewed", "self-test-approval", CancellationToken.None);
+        Assert.True(allowed.Success, allowed.ReasonCode);
+        var approved = await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == pending.Id);
+        Assert.Equal(ApprovalStatus.Approved, approved.Status);
+        Assert.Equal("different-admin-id", approved.DecidedBy);
     }
 
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
