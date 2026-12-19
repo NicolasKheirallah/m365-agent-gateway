@@ -49,6 +49,24 @@ public static class ToolClassification
         Auth.AuthenticationMode.WorkIqDelegated;
 }
 
+/// <summary>How a policy constraint on a declared argument is evaluated (AGW-TOOL-003).</summary>
+public enum ToolConstraintType
+{
+    /// <summary>Email address list. Policy may constrain the exact domains and the count.</summary>
+    Recipients,
+    /// <summary>Identifier string. Policy may allow-list exact values.</summary>
+    Identifier,
+    /// <summary>Start and end date-times. Policy may cap the span in days.</summary>
+    DateSpan,
+}
+
+/// <summary>
+/// One argument a policy rule may constrain. Arguments that are not declared here cannot be
+/// constrained, so a rule can never depend on a field the tool does not expose.
+/// <c>EndArgument</c> names the second bound for <see cref="ToolConstraintType.DateSpan"/>.
+/// </summary>
+public sealed record ToolConstraintDescriptor(string Argument, ToolConstraintType Type, string? EndArgument = null);
+
 /// <summary>
 /// Declarative contract for one gateway tool. Microsoft permission names are data,
 /// not claims that tenant consent exists.
@@ -73,6 +91,7 @@ public sealed class ToolDefinition
     public int TimeoutSeconds { get; init; } = 15;
     public string? ResourceArgument { get; init; }
     public string? ExampleArguments { get; init; }
+    public IReadOnlyList<ToolConstraintDescriptor> Constraints { get; init; } = [];
 
     public IReadOnlyList<string> RequiredPermissionsFor(Auth.AuthenticationMode mode) =>
         ToolClassification.IsDelegatedMode(mode)

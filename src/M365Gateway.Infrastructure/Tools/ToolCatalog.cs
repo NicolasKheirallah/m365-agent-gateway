@@ -175,6 +175,7 @@ public static class ToolCatalog
             DataSensitivity = DataSensitivity.Confidential,
             Provider = GraphProviderFamily,
             ResourceArgument = "drive_id",
+            Constraints = [new ToolConstraintDescriptor("drive_id", ToolConstraintType.Identifier)],
             ExampleArguments = """{"drive_id":"drv-contoso-finance","item_id":"file-budget-fy26"}""",
         },
         new ToolDefinition
@@ -266,6 +267,7 @@ public static class ToolCatalog
             DataSensitivity = DataSensitivity.Internal,
             Provider = GraphProviderFamily,
             ResourceArgument = "site_id",
+            Constraints = [new ToolConstraintDescriptor("site_id", ToolConstraintType.Identifier)],
             ExampleArguments = """{"site_id":"site-contoso-finance"}""",
         },
         new ToolDefinition
@@ -318,6 +320,7 @@ public static class ToolCatalog
             DataSensitivity = DataSensitivity.Internal,
             Provider = GraphProviderFamily,
             ResourceArgument = "site_id",
+            Constraints = [new ToolConstraintDescriptor("site_id", ToolConstraintType.Identifier)],
             ExampleArguments = """{"site_id":"site-contoso-finance","top":5}""",
         },
         new ToolDefinition
@@ -375,6 +378,7 @@ public static class ToolCatalog
             RateLimitCategory = "read",
             DataSensitivity = DataSensitivity.Confidential,
             Provider = GraphProviderFamily,
+            Constraints = [new ToolConstraintDescriptor("start", ToolConstraintType.DateSpan, EndArgument: "end")],
             ExampleArguments = """{"start":"2026-12-18T00:00:00Z","end":"2026-12-25T00:00:00Z","top":10}""",
         },
         new ToolDefinition
@@ -521,6 +525,7 @@ public static class ToolCatalog
             DataSensitivity = DataSensitivity.Confidential,
             Provider = GraphProviderFamily,
             TimeoutSeconds = 20,
+            Constraints = [new ToolConstraintDescriptor("to", ToolConstraintType.Recipients)],
             ExampleArguments = """{"to":["alex.wilber@contoso.example"],"subject":"Quarterly review follow-up","body_text":"Synthetic demo message. Replace with approved content before any live use."}""",
         },
         new ToolDefinition
@@ -562,6 +567,11 @@ public static class ToolCatalog
             Provider = GraphProviderFamily,
             TimeoutSeconds = 20,
             ResourceArgument = "team_id",
+            Constraints =
+            [
+                new ToolConstraintDescriptor("team_id", ToolConstraintType.Identifier),
+                new ToolConstraintDescriptor("channel_id", ToolConstraintType.Identifier),
+            ],
             ExampleArguments = """{"team_id":"44444444-4444-4444-4444-444444444444","channel_id":"19:general@thread.tacv2","message_text":"Synthetic demo update for the finance team."}""",
         },
     ];

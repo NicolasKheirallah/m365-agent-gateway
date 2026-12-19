@@ -9,6 +9,8 @@ public enum RuleEffect
 {
     Allow,
     Deny,
+    /// <summary>Adds human approval to a call that an allow rule already permits (schema v2).</summary>
+    RequireApproval,
 }
 
 public enum PolicyOutcome
@@ -37,6 +39,37 @@ public sealed record PolicyRule
     public IReadOnlyList<string> Users { get; init; } = [];
     public IReadOnlyList<string> ResourcePrefixes { get; init; } = [];
     public IReadOnlyList<TimeWindowUtc> TimeWindowsUtc { get; init; } = [];
+
+    /// <summary>
+    /// Schema v2: argument constraints keyed by declared argument name (AGW-TOOL-003). Omitted from
+    /// JSON when absent, so v1 documents serialize byte-for-byte as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, ArgumentConstraint>? Constraints { get; init; }
+}
+
+/// <summary>
+/// Constraint on one declared argument. The form that is valid depends on the argument's declared
+/// <see cref="ToolConstraintType"/>; the validator rejects any other combination on save.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ArgumentConstraint
+{
+    /// <summary>Recipients: every address domain must be one of these (case-insensitive, exact match).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Domains { get; init; }
+
+    /// <summary>Recipients: maximum number of addresses.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Max { get; init; }
+
+    /// <summary>Identifier: the exact values that are allowed (ordinal, case-sensitive).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Allow { get; init; }
+
+    /// <summary>Date span: maximum length in whole days between start and end.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxDays { get; init; }
 }
 
 /// <summary>
@@ -99,6 +132,12 @@ public sealed record PolicyEvaluationContext
     public required string UserObjectId { get; init; }
     public string? ResourceValue { get; init; }
     public required DateTimeOffset NowUtc { get; init; }
+
+    /// <summary>
+    /// Values of the tool's declared constrainable arguments only (never the full argument object,
+    /// so message bodies are not sent to any policy engine). Null means none were supplied.
+    /// </summary>
+    public IReadOnlyDictionary<string, JsonElement>? ConstrainedArguments { get; init; }
 }
 
 public sealed record PolicyDecision
@@ -111,6 +150,15 @@ public sealed record PolicyDecision
     public int? RetryAfterSeconds { get; init; }
 
     public bool IsAllowed => Outcome is PolicyOutcome.Allow or PolicyOutcome.RequireApproval;
+
+    public static PolicyDecision RequireApproval(string engine, string ruleId) => new()
+    {
+        Outcome = PolicyOutcome.RequireApproval,
+        ReasonCode = "approval_required_by_rule",
+        Reason = $"Approval is required by rule '{ruleId}'.",
+        MatchedRuleId = ruleId,
+        Engine = engine,
+    };
 
     public static PolicyDecision Allow(string engine, string? ruleId = null) => new()
     {
@@ -129,6 +177,16 @@ public sealed record PolicyDecision
         MatchedRuleId = ruleId,
         Engine = engine,
     };
+}
+
+public static class PolicyApprovalRules
+{
+    /// <summary>
+    /// Structural approval (writes and tools marked RequiresApproval) plus any policy-required approval.
+    /// Policy can only add approval here; no document can remove the structural requirement.
+    /// </summary>
+    public static bool RequiresHumanApproval(ToolDefinition tool, PolicyOutcome outcome) =>
+        tool.Operation == ToolOperation.Write || tool.RequiresApproval || outcome == PolicyOutcome.RequireApproval;
 }
 
 public static class PolicyToolPatterns
