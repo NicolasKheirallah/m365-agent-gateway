@@ -251,3 +251,14 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   exact same request/Origin (`127.0.0.1:5094`) without token → `401`; no Origin → `401`. No
   unhandled log error. Process stopped, port closed and temp data removed.
 - **Limit:** local Kestrel smoke; Docker/Helm runtime remains unverified.
+
+### Production Release host-filtering smoke (2026-12-19)
+
+- **Result:** passed on isolated Release Kestrel (`127.0.0.1:5093`, Production, server content root,
+  temp data, bootstrap disabled).
+- **Observed:** startup with `AllowedHosts=*` exited nonzero and emitted message naming
+  `AllowedHosts`. With `AllowedHosts=gateway.example.test`, request `Host: gateway.example.test`
+  to `/health/live` returned `200`; `Host: localhost` returned `400`. Process stopped, port closed
+  and temp data removed.
+- **Limit:** local Production Kestrel smoke only; Compose/Helm/Kubernetes runtime remains
+  unverified.
