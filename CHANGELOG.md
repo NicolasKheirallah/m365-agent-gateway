@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Updated docs/API.md with opt-in RFC 9728 metadata contract, configuration gates, MCP-only challenge behavior, no-store discovery headers and explicit unimplemented resource-indicator/DPoP/client-flow gaps. Corrected stale Entra token live-validation statement to distinguish what was and was not live-validated.
+
 - Local Release smoke on loopback verified opt-in RFC 9728 metadata returns `200` with `no-store`/`nosniff`, canonical loopback resource, Entra organizations auth server and API scope; unauthenticated `/mcp` returns `401` generic body with `resource_metadata` challenge; no unhandled log error. Temp process/data removed. Recorded in scorecard and GATES.
 
 - Documented opt-in MCP OAuth metadata configuration in AUTHENTICATION.md and DEPLOYMENT.md: canonical PublicBaseUrl rules, audience/scope derivation, MCP-only challenge behavior, startup rejection and remaining resource-indicator/DPoP/client-flow gaps. Added signing-key rollover behavior to authentication validation docs.

@@ -4,6 +4,8 @@ The server exposes two HTTP surfaces on the same origin:
 
 - **MCP endpoint:** `POST /mcp`. MCP Streamable HTTP, stateless. Requires an **agent** credential.
 - **Admin API:** `/api/admin/*`. JSON administration API. Requires an **administrator** credential.
+- **Public discovery/health:** liveness/readiness health checks and, when explicitly enabled,
+  RFC 9728 protected-resource metadata for the MCP endpoint. No tenant or tool data is exposed.
 
 There is no OpenAPI document in this alpha. DTO shapes are defined in
 `src/M365Gateway.Server/Endpoints/AdminDtos.cs`; the Fluent console is the reference client.
@@ -18,13 +20,38 @@ Authorization: Bearer <credential>
 |---|---|---|---|
 | Agent API key | `m365agt_…` | `/mcp` only | Shown once at creation/rotation; stored as SHA-256 hash. Rejected for `OnBehalfOf`, `Delegated`, and `WorkIqDelegated` connections. |
 | Bootstrap admin key | `m365adm_…` | `/api/admin/*` only | Local operator key; disabled by default in Production unless explicitly enabled with a high-entropy value. Not an Entra identity. |
-| Microsoft Entra user token | JWT (RS256) | `/mcp` when `azp` matches an OBO-bound agent; `/api/admin/*` when the `Gateway.Administrator` role is present and the client/tenant are allowed | Validated locally against tenant OpenID metadata. Live tenant validation is not claimed. |
+| Microsoft Entra user token | JWT (RS256) | `/mcp` when `azp` matches an OBO-bound agent; `/api/admin/*` when the `Gateway.Administrator` role is present and the client/tenant are allowed | Validated locally against tenant OpenID metadata. Core validation, administrator role, audience/client/scope/tenant allowlist mismatches and role-removal denial were live-validated in one private tenant on 2026-12-19; MFA/Conditional Access denial, genuine second-tenant/wrong-issuer tokens and key rollover against live Entra remain unverified. |
 | Interactive delegated session token | `m365dlg_…` | `/mcp` only when `DelegatedOAuth` is enabled | Issued once by the Mode A callback; SHA-256 stored; bound to user, agent, connection, tenant, client app, and scopes; revoke/expiry/disabled agent return `401`. Rejected on `/api/admin/*`. |
 | Admin Entra token | JWT with `Gateway.Administrator` role | `/api/admin/*` | Tenant must have an active Graph connection and `azp` must be an allowed client ID. |
 
 Authentication failures return generic `401`/`403` JSON with `Cache-Control: no-store`; token
 material and upstream validation details are never echoed. A `WWW-Authenticate: Bearer` header is
-sent on 401.
+sent on 401. When opt-in protected-resource metadata is enabled, unauthenticated `/mcp` challenges
+add `resource_metadata="<PublicBaseUrl>/.well-known/oauth-protected-resource/mcp"`; admin and other
+401 challenges remain plain `Bearer`.
+
+## Optional MCP OAuth protected-resource metadata
+
+`Gateway:McpOAuthMetadata:Enabled` defaults to `false`. When enabled with a canonical
+`Gateway:PublicBaseUrl` (HTTPS; loopback HTTP only in Development), `Gateway:Entra:GatewayAudience`
+and `Gateway:Entra:ApiScope`, `GET /.well-known/oauth-protected-resource/mcp` returns JSON:
+
+```json
+{
+  "resource": "https://gateway.example.com/mcp",
+  "authorization_servers": ["https://login.microsoftonline.com/organizations/v2.0"],
+  "scopes_supported": ["api://<gateway-audience>/access_as_user"],
+  "bearer_methods_supported": ["header"],
+  "resource_name": "M365 Agent Gateway"
+}
+```
+
+The response is public, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and built
+only from configuration, never from request Host or forwarded headers. Missing configuration
+returns `404`; enabled invalid configuration fails startup. Start-up validation rejects non-HTTPS
+origins outside Development, credentials, query, fragment, non-root paths and invalid scope-token
+characters. Dynamic client registration, DPoP, resource-indicator request binding and a live MCP
+OAuth client flow are not implemented.
 
 ## MCP endpoint
 
@@ -194,6 +221,6 @@ Response includes `valid`, `error` (safe schema path, no secret values), `tool`,
 Responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and `Content-Security-Policy`
 with scripts limited to `'self'` (Fluent inline styles require `'unsafe-inline'` for `style-src`).
-`/api` and `/mcp` are `Cache-Control: no-store`. The console uses sessionStorage, not cookies, so
+`/api`, `/mcp` and `/.well-known/oauth-protected-resource/mcp` are `Cache-Control: no-store`. The console uses sessionStorage, not cookies, so
 there is no ambient-cookie CSRF path; bearer credentials are still powerful and must be handled
 accordingly.
