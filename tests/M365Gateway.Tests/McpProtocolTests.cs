@@ -239,6 +239,15 @@ public sealed class McpProtocolTests
         using var admin = factory.CreateAdminClient();
         using var approve = await admin.PostAsJsonAsync($"/api/admin/approvals/{approvalId}/approve", new { comment = "Reviewed synthetic demonstration" });
         Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        using (var auditScope = factory.Services.CreateScope())
+        {
+            var auditDb = auditScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var approvedAudit = await auditDb.AuditEvents.AsNoTracking().SingleAsync(entry =>
+                entry.ApprovalId == approvalId && entry.EventType == "approval.approved");
+            Assert.Equal("Administrator", approvedAudit.ActorType);
+            Assert.Equal("bootstrap-admin", approvedAudit.ActorId);
+            Assert.Equal("human_approved", approvedAudit.ReasonCode);
+        }
         using var doubleApprove = await admin.PostAsJsonAsync($"/api/admin/approvals/{approvalId}/approve", new { comment = "again" });
         Assert.Equal(HttpStatusCode.Conflict, doubleApprove.StatusCode);
 

@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added regression assertion to MCP approval flow that bootstrap administrator approval persists actorType=Administrator, actorId=bootstrap-admin, reasonCode=human_approved after actorType propagation change. 143 backend tests (101 Security) unchanged; update TT-04/changelog.
+
 - Fixed approval audit attribution for dedicated approvers: ApprovalService Approve/Reject optional actorType (default Administrator for existing callers), endpoint derives Approver for CredentialKind.EntraApproverToken and Administrator otherwise; self-denial/approved/rejected events use it. Approver Security tests assert actorType=Approver and actorId=oid across decision/rejection/self-denial; admin behavior unchanged. Backend 143 tests (101 Security); update docs/API/operations/inventory/scorecard/evidence/changelog.
 
 - Hardened email recipient parser to reject whitespace/control, multiple @, leading/trailing domain dots before matching; added direct Security helper Fact for malformed/missing/non-string/empty args and case-insensitive exact allowed recipients. Backend 143 tests (101 Security); update counts/evidence/deployment/inventory/changelog.
