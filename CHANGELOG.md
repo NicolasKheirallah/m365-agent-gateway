@@ -6,6 +6,14 @@ schemas, and behavior may change. This is **not** a production release.
 
 ## [Unreleased]
 
+
+- Operator audit export API: `GET /api/admin/audit/export` (admin bearer) returns a bounded JSON
+  attachment of audit metadata (max 5,000 newest matching events; same `agentId`/`tool`/
+  `decision`/`outcome`/`since` filters as audit query) with `formatVersion`, `exportedAt`,
+  `totalMatching`, `exported`, `truncated` and `items`. Downloads are not WORM; credentials and
+  tool arguments remain excluded. Integration test covers attachment headers, metadata counts,
+  seeded event, and filter-to-zero (77 backend / 39 Security total).
+
 ### Added
 
 - Delegated Mode A sessions can be filtered server-side by `status` (`active`, `expired`,

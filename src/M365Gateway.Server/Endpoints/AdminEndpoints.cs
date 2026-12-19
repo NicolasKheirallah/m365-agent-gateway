@@ -62,6 +62,7 @@ public static class AdminEndpoints
         admin.MapPost("/approvals/{id}/reject", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, false, request, http, approvals, db, time, ct));
 
         admin.MapGet("/audit", QueryAudit);
+        admin.MapGet("/audit/export", ExportAudit);
         admin.MapGet("/audit/verify", VerifyAudit);
 
         admin.MapGet("/security", GetSecurityOverview);
@@ -759,6 +760,41 @@ public static class AdminEndpoints
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id).Skip(skip).Take(take).ToListAsync(ct);
         return Results.Ok(new AuditPageResponse(items.Select(ToAuditView).ToArray(), total, take, skip));
+    }
+
+    private const int AuditExportMaxRows = 5000;
+    private static readonly JsonSerializerOptions AuditExportJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Bounded JSON export of audit metadata for operator retention/offline review. This is a
+    /// download, not a tamper-proof WORM sink; credentials and tool arguments remain excluded.
+    /// </summary>
+    private static async Task<IResult> ExportAudit(
+        string? agentId, string? tool, string? decision, string? outcome, DateTimeOffset? since,
+        GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    {
+        IQueryable<AuditEventEntity> query = db.AuditEvents.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(agentId)) query = query.Where(e => e.AgentId == agentId);
+        if (!string.IsNullOrWhiteSpace(tool)) query = query.Where(e => e.ToolName == tool);
+        if (!string.IsNullOrWhiteSpace(decision)) query = query.Where(e => e.PolicyDecision == decision);
+        if (!string.IsNullOrWhiteSpace(outcome)) query = query.Where(e => e.Outcome == outcome);
+        if (since.HasValue) query = query.Where(e => e.Timestamp >= since.Value);
+        var total = await query.CountAsync(ct);
+        var items = await query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id)
+            .Take(AuditExportMaxRows).ToListAsync(ct);
+        var now = timeProvider.GetUtcNow();
+        var payload = new
+        {
+            formatVersion = 1,
+            exportedAt = now,
+            totalMatching = total,
+            exported = items.Count,
+            truncated = total > items.Count,
+            maxRows = AuditExportMaxRows,
+            items = items.Select(ToAuditView).ToArray(),
+        };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, AuditExportJsonOptions);
+        return Results.File(bytes, "application/json", $"m365-audit-export-{now:yyyyMMddTHHmmssZ}.json");
     }
 
     private static async Task<IResult> VerifyAudit(IAuditService audit, CancellationToken ct)

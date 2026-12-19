@@ -51,4 +51,34 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal("high", finding.GetProperty("severity").GetString());
         Assert.Contains("Production", finding.GetProperty("title").GetString());
     }
+
+    [Fact]
+    public async Task Audit_export_is_an_attachment_with_bounded_metadata_and_filters()
+    {
+        using var factory = new TestGatewayFactory();
+        using var admin = factory.CreateAdminClient();
+        using var response = await admin.GetAsync("/api/admin/audit/export");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Contains("m365-audit-export-", response.Content.Headers.ContentDisposition?.FileName);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        Assert.Equal(1, root.GetProperty("formatVersion").GetInt32());
+        Assert.Equal(5000, root.GetProperty("maxRows").GetInt32());
+        Assert.False(root.GetProperty("truncated").GetBoolean());
+        var total = root.GetProperty("totalMatching").GetInt32();
+        var exported = root.GetProperty("exported").GetInt32();
+        Assert.True(total >= 1);
+        Assert.Equal(total, exported);
+        Assert.Equal(exported, root.GetProperty("items").GetArrayLength());
+        Assert.Contains(root.GetProperty("items").EnumerateArray(), item => item.GetProperty("eventType").GetString() == "system.demo_seeded");
+
+        using var filtered = await admin.GetAsync("/api/admin/audit/export?tool=m365_get_site&outcome=not-a-real-outcome");
+        Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
+        using var filteredDocument = JsonDocument.Parse(await filtered.Content.ReadAsStringAsync());
+        Assert.Equal(0, filteredDocument.RootElement.GetProperty("totalMatching").GetInt32());
+        Assert.Equal(0, filteredDocument.RootElement.GetProperty("exported").GetInt32());
+        Assert.Empty(filteredDocument.RootElement.GetProperty("items").EnumerateArray());
+    }
 }
