@@ -678,19 +678,25 @@ public static class AdminEndpoints
 
     // ---------------------------------------------------------------- Approvals
 
-    private static async Task<IResult> ListApprovals(string? status, GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    private static async Task<IResult> ListApprovals(
+        string? status, string? agentId, int? limit, int? offset,
+        GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow();
         var filter = (status ?? "pending").Trim().ToLowerInvariant();
         IQueryable<ApprovalEntity> query = db.Approvals.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(agentId)) query = query.Where(a => a.AgentId == agentId);
         query = filter switch
         {
             "pending" => query.Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt > now).OrderBy(a => a.CreatedAt),
             "history" => query.Where(a => a.Status != ApprovalStatus.Pending && a.Status != ApprovalStatus.Approved).OrderByDescending(a => a.CreatedAt),
             "decided" => query.Where(a => a.Status == ApprovalStatus.Approved && a.ExpiresAt > now).OrderBy(a => a.CreatedAt),
+            "processed" => query.Where(a => a.Status != ApprovalStatus.Pending).OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id),
             _ => query.OrderByDescending(a => a.CreatedAt),
         };
-        var items = await query.Take(100).ToListAsync(ct);
+        var take = Math.Clamp(limit ?? 100, 1, 200);
+        var skip = Math.Max(offset ?? 0, 0);
+        var items = await query.Skip(skip).Take(take).ToListAsync(ct);
         var agentIds = items.Select(a => a.AgentId).Distinct().ToArray();
         var names = await db.Agents.AsNoTracking().Where(a => agentIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Name, ct);
         return Results.Ok(items.Select(a => ToApprovalView(a, names.GetValueOrDefault(a.AgentId), now)).ToArray());

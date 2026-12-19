@@ -24,9 +24,16 @@ import type {
   ToolsResponse,
 } from '../lib/types';
 
+const HISTORY_PAGE_SIZE = 50;
+const HISTORY_MAX_LIMIT = 200;
+
 export function ApprovalsPage() {
   const pending = useAsync<ApprovalView[]>((signal) => apiGet('/api/admin/approvals?status=pending', signal), []);
-  const all = useAsync<ApprovalView[]>((signal) => apiGet('/api/admin/approvals?status=all', signal), []);
+  const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE_SIZE);
+  const all = useAsync<ApprovalView[]>(
+    (signal) => apiGet(`/api/admin/approvals?status=processed&limit=${historyLimit}`, signal),
+    [historyLimit],
+  );
   const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), []);
   const [selectedId, setSelectedId] = useState('');
   const [notice, setNotice] = useState<{ intent: 'success' | 'warning' | 'info'; text: string } | undefined>(undefined);
@@ -38,7 +45,7 @@ export function ApprovalsPage() {
   useRefreshEvent(reload);
 
   const pendingList = pending.data ?? [];
-  const historyList = useMemo(() => (all.data ?? []).filter((approval) => approval.status !== 'pending'), [all.data]);
+  const historyList = useMemo(() => all.data ?? [], [all.data]);
   const toolTitle = useMemo(() => new Map((tools.data?.tools ?? []).map((tool) => [tool.name, tool.title])), [tools.data]);
 
   useEffect(() => {
@@ -222,6 +229,19 @@ export function ApprovalsPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {historyList.length >= historyLimit && historyLimit < HISTORY_MAX_LIMIT && (
+              <div className="panel-actions" style={{ marginTop: '0.75rem', justifyContent: 'space-between' }}>
+                <span className="panel-footnote">Showing {historyList.length} decided requests; more history may exist on the server.</span>
+                <Button
+                  appearance="secondary"
+                  size="small"
+                  disabled={all.loading}
+                  onClick={() => setHistoryLimit((current) => Math.min(HISTORY_MAX_LIMIT, current + HISTORY_PAGE_SIZE))}
+                >
+                  Load more history
+                </Button>
               </div>
             )}
           </section>

@@ -151,6 +151,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Audit export boundary test inserts 5001 additional audit rows (5002 matching with seeded event) and asserts export returns exactly 5000 newest items with `truncated=true`, `maxRows=5000`, `exported=5000`, `totalMatching=5002`, and the oldest exported row is the expected fixture event (81 backend / 43 Security total).
 
+- Approval decision history is now server-side paginated: `GET /api/admin/approvals` accepts optional `agentId`, `limit` (1–200, default 100) and `offset`, plus `status=processed` for all non-pending decisions (approved awaiting execution, rejected, completed, expired, cancelled, indeterminate). Approvals console loads decided history in 50-row steps with “Load more history” up to 200, while pending queue behavior remains unchanged; E2E approval workflows pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
