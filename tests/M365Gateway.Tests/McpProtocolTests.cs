@@ -423,6 +423,67 @@ public sealed class McpProtocolTests
     }
 
     [Fact]
+    public async Task Approval_list_supports_processed_agent_limit_and_offset_pagination()
+    {
+        using var factory = new TestGatewayFactory();
+        await using var agent = await ConnectAsync(factory, factory.AgentKey);
+        using var admin = factory.CreateAdminClient();
+        var firstCall = await CallAsync(agent, "m365_send_email", EmailArgs("Approval pagination one"));
+        var secondCall = await CallAsync(agent, "m365_send_email", EmailArgs("Approval pagination two"));
+        var firstId = firstCall.Envelope.Approval!.ApprovalId;
+        var secondId = secondCall.Envelope.Approval!.ApprovalId;
+        Assert.NotEqual(firstId, secondId);
+
+        using (var firstPageDocument = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/approvals?status=pending&limit=1&offset=0")))
+        {
+            var firstPage = firstPageDocument.RootElement;
+            Assert.Single(firstPage.EnumerateArray());
+            Assert.Equal(firstId, firstPage[0].GetProperty("id").GetString());
+        }
+        using (var secondPageDocument = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/approvals?status=pending&limit=1&offset=1")))
+        {
+            var secondPage = secondPageDocument.RootElement;
+            Assert.Single(secondPage.EnumerateArray());
+            Assert.Equal(secondId, secondPage[0].GetProperty("id").GetString());
+        }
+        using (var thirdPageDocument = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/approvals?status=pending&limit=1&offset=2")))
+        {
+            Assert.Empty(thirdPageDocument.RootElement.EnumerateArray());
+        }
+
+        string agentId;
+        using (var pendingDocument = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/approvals?status=pending&limit=10")))
+        {
+            agentId = pendingDocument.RootElement[0].GetProperty("agentId").GetString()!;
+        }
+        using (var approve = await admin.PostAsJsonAsync($"/api/admin/approvals/{firstId}/approve", new { comment = "Fixture approval for processed pagination." }))
+        {
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        }
+
+        // processed excludes pending; agent filter narrows to the approved fixture; offset pages.
+        using (var processedFirst = JsonDocument.Parse(await admin.GetStringAsync($"/api/admin/approvals?status=processed&agentId={Uri.EscapeDataString(agentId)}&limit=1&offset=0")))
+        {
+            var item = Assert.Single(processedFirst.RootElement.EnumerateArray());
+            Assert.Equal(firstId, item.GetProperty("id").GetString());
+            Assert.Equal("approved", item.GetProperty("status").GetString());
+        }
+        using (var processedBeyond = JsonDocument.Parse(await admin.GetStringAsync($"/api/admin/approvals?status=processed&agentId={Uri.EscapeDataString(agentId)}&limit=1&offset=1")))
+        {
+            Assert.Empty(processedBeyond.RootElement.EnumerateArray());
+        }
+        using (var otherAgent = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/approvals?status=processed&agentId=agt_not_the_fixture&limit=10")))
+        {
+            Assert.Empty(otherAgent.RootElement.EnumerateArray());
+        }
+        using (var pendingAfterDecision = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/approvals?status=pending&limit=10")))
+        {
+            var remaining = Assert.Single(pendingAfterDecision.RootElement.EnumerateArray());
+            Assert.Equal(secondId, remaining.GetProperty("id").GetString());
+        }
+    }
+
+    [Fact]
     public async Task Approved_unconsumed_approval_expires_and_rejecting_an_expired_request_is_refused()
     {
         using var factory = new TestGatewayFactory();

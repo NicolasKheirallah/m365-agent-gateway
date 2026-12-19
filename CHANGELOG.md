@@ -169,6 +169,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Focused review fixes: credential health and connection-test preflight now load password-encrypted PEM/CRT certificates with `CreateFromEncryptedPemFile` (matching runtime MSAL loaders) instead of falsely reporting `credential_file_unavailable`; non-object JWT assertion payloads (`[]`, string, number, null) return `credential_assertion_unreadable` instead of causing HTTP 500; HSTS is now also emitted behind a TLS-terminating proxy when the direct peer is in `Gateway:Http:TrustedProxies` and the rightmost `X-Forwarded-Proto` is `https` (untrusted clients/downgraded values cannot trigger it); approval list ordering now includes deterministic `Id` tie-breakers for pending/history/decided/default offset pagination. Extended credential-health/header tests for encrypted PEM valid/wrong-password, non-object assertion payloads, and trusted/untrusted/downgraded forwarded proto; all 81 backend tests and full UI verification pass.
 
+- Added approvals integration test covering new list query parameters: `status=pending` with `limit=1` and offsets 0/1/2 returns deterministic first/second/empty pages; after approval, `status=processed&agentId=…` returns only the approved request and excludes pending; offset beyond and wrong agent return empty; pending list then contains only the undecided request (82 backend / 43 Security / 10 MCP / 4 OPA / 14 Policy + 11 untagged total). Corrected README category count to 43 Security.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
