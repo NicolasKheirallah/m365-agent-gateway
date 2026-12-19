@@ -226,6 +226,33 @@ public sealed class EntraTokenValidationTests : IDisposable
         Assert.Equal(beforeRotation + 1, server.JwksFetches);
     }
 
+    [Fact]
+    public async Task Caller_cancellation_propagates_while_rollover_metadata_refresh_is_in_flight()
+    {
+        using var attacker = RSA.Create(2048);
+        var source = new BlockingRefreshConfigurationSource(_authority.CreateConfiguration(TenantA));
+        var settings = new GatewaySettings
+        {
+            Entra = new EntraSettings
+            {
+                AuthorityHost = "https://login.microsoftonline.com",
+                GatewayAudience = Audience,
+                ApiScope = "access_as_user",
+                AllowedClientIds = [Client],
+            },
+        };
+        var validator = new EntraTokenValidator(source, Options.Create(settings), TimeProvider.System, NullLogger<EntraTokenValidator>.Instance);
+        var unknown = _authority.CreateToken(
+            TenantA, Audience, Client, signingKey: attacker, keyId: "key-during-blocked-refresh");
+        using var cancellation = new CancellationTokenSource();
+        var pending = validator.ValidateAsync(unknown, Tenants, Clients, false, cancellation.Token);
+        await source.RefreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Equal(1, source.Refreshes);
+    }
+
     private static string Jwks(params (string Kid, RSA Key)[] keys) => JsonSerializer.Serialize(new
     {
         keys = keys.Select(pair =>
@@ -482,5 +509,26 @@ public sealed class EntraTokenValidationTests : IDisposable
         }
 
         public void RequestRefresh(string tenantId) => Refreshes++;
+    }
+
+    private sealed class BlockingRefreshConfigurationSource(OpenIdConnectConfiguration initial) : IEntraConfigurationSource
+    {
+        private bool _refreshRequested;
+        public TaskCompletionSource RefreshStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Refreshes { get; private set; }
+
+        public async Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            if (!_refreshRequested) return initial;
+            RefreshStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return initial;
+        }
+
+        public void RequestRefresh(string tenantId)
+        {
+            Refreshes++;
+            _refreshRequested = true;
+        }
     }
 }
