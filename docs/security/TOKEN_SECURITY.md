@@ -30,7 +30,7 @@ metadata; issuer `{authority}/{tid}/v2.0` (v2 tokens only); audience equals
 `Gateway:Entra:GatewayAudience`; lifetime with clamped skew (≤300 s); `tid` is a GUID in the allowed
 set and matches the validated claims; subject from `oid`/`sub`; client from `azp`/`appid` in
 `AllowedClientIds`; required scope `ApiScope`. Admin role required only when requested.
-Tests: `EntraTokenValidationTests.cs` (11 cases).
+Tests: `EntraTokenValidationTests.cs` (15 signed-token/rollover cases).
 
 **Gaps and recommendations**
 

@@ -110,6 +110,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | THR-28 | E | TB3 | Disabled user keeps access through cached tokens | 3 | 3 | Medium (9) | P | AGW-AUTH-004; Mode A revoke | TT-28 |
 | THR-29 | I | TB2 | Every admin can read every approval’s decrypted arguments | 3 | 3 | Medium (9) | O | AGW-SEC-001 (Approver/Auditor scoping) | TT-29 |
 | THR-30 | T | TB1 | Agent retries an Indeterminate write and duplicates a side effect | 3 | 3 | Medium (9) | P | New approval required; AGW-APR-009 | TT-30 |
+| THR-31 | D | TB2 | Entra signing-key rollover causes outage, or unknown-key tokens drive metadata refresh flood | 3 | 3 | Medium (9) | P | Refresh once on unknown key; manager replacement; five-minute regular refresh; 30-second per-tenant forced-refresh cooldown; cancellation propagation | TT-31 |
 
 ## Detailed analysis of open or partial High threats
 

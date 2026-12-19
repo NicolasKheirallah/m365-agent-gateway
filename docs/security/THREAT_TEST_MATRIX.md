@@ -1,7 +1,7 @@
 # Threat-to-test traceability matrix
 
 **Date:** 2026-12-19. Threats from [THREAT_MODEL.md](THREAT_MODEL.md). Existing tests are named by
-their xUnit method in `tests/M365Gateway.Tests/` (all 90 passed on 2026-12-19) or by E2E spec in
+their xUnit method in `tests/M365Gateway.Tests/` (all 95 passed on 2026-12-19) or by E2E spec in
 `apps/admin-console/e2e/`. "Missing" tests are acceptance criteria for the listed feature.
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
@@ -10,7 +10,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 90 passed on 2026-12-19) o
 | TT-02 | THR-11 | Integration: persisted key XML contains no plaintext master key when protection is configured; Production startup refuses unprotected keys | none | Missing | AGW-AUTH-002 |
 | TT-03 | THR-05 | Integration: approver `oid` equal to approval `UserObjectId` is refused with audit | none | Missing | AGW-APR-002 |
 | TT-04 | THR-05, THR-09 | Integration: per-endpoint minimum-role table; approver cannot PUT policy; auditor cannot approve | `Unauthenticated_and_read_only_scoped_calls_are_rejected_before_tool_execution` (agent vs admin only) | Missing | AGW-SEC-001, AGW-POL-004 |
-| TT-05 | THR-02 | Unit | `Forged_token_signed_by_an_unknown_key_is_rejected`, `Tampered_token_payload_is_rejected`, `Unsigned_and_symmetric_algorithm_tokens_are_rejected`, `Invalid_audience_and_issuer_are_rejected`, `Expired_and_not_yet_valid_tokens_are_rejected_even_with_small_clock_skew`, `Wrong_client_wrong_scope_missing_subject_and_algorithm_none_are_rejected` | Exists | — |
+| TT-05 | THR-02 | Unit | `Forged_token_signed_by_an_unknown_key_is_rejected`, `Tampered_token_payload_is_rejected`, `Unsigned_and_symmetric_algorithm_tokens_are_rejected`, `Invalid_audience_and_issuer_are_rejected`, `Expired_and_not_yet_valid_tokens_are_rejected_even_with_small_clock_skew`, `Wrong_client_wrong_scope_missing_subject_and_algorithm_none_are_rejected`; key-rollover, cooldown, concurrent and outage tests referenced in TT-31 | Exists | — |
 | TT-06 | THR-03 | Integration: expired key → 401 `agent_key_expired`; non-allowed CIDR → 401 and audit | none | Missing | AGW-AUTH-005 |
 | TT-07 | THR-04 | Integration: unassigned user completes fake Entra redemption; no session row; audit `delegated.session_denied` | `Invalid_tenant_incomplete_consent_denial_and_expired_state_never_issue_sessions` (other denial paths) | Missing | AGW-AUTH-007 |
 | TT-08 | THR-06 | MCP protocol | `Write_requires_human_approval_and_is_consumed_exactly_once_with_identical_arguments`; `Canonical_approval_arguments_are_order_independent_but_value_and_array_order_sensitive` | Exists | — |
@@ -36,13 +36,14 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 90 passed on 2026-12-19) o
 | TT-28 | THR-28 | Integration (fake Graph returns 401 `insufficient_claims`) + live (disable test user) | `Revoked_expired_or_disabled_agent_sessions_are_rejected_without_downstream_calls` (gateway-side revoke) | Partial | AGW-AUTH-004 |
 | TT-29 | THR-29 | Integration: auditor sees approval metadata but not decrypted arguments unless granted | none | Missing | AGW-SEC-001 |
 | TT-30 | THR-30 | MCP protocol | `Cancelled_in_flight_approved_write_is_marked_indeterminate_even_after_client_disconnect`; `Approved_write_with_invalid_provider_output_is_indeterminate_and_is_not_retried_automatically` | Exists | Add reconciliation test with AGW-APR-009 |
+| TT-31 | THR-31 | Loopback HTTP OIDC/JWKS + unit | `Real_configuration_manager_fetches_rotated_jwks_on_unknown_key_and_not_for_known_key_bad_signature`; `Concurrent_unknown_keys_allow_one_rollover_fetch_and_only_real_new_key_succeeds`; `Unknown_signing_key_triggers_one_metadata_refresh_but_known_key_bad_signature_does_not`; `Caller_cancellation_propagates_while_rollover_metadata_refresh_is_in_flight` | Partial: real Entra rollover not live-tested; residual one forced fetch per tenant per 30 s | — |
 
 ## Coverage summary
 
 | Status | Count |
 |---|---:|
 | Exists | 9 |
-| Partial | 7 |
+| Partial | 8 |
 | Missing | 14 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or

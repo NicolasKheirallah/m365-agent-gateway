@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added THR-31 and TT-31 to the security threat model and test matrix for signing-key rollover and unknown-key refresh flooding; updated token-security guidance with the one-retry refresh, manager replacement, 30-second cooldown, cancellation and outage behavior. Corrected matrix test-count baseline to 95.
+
 - Added Security regression `Caller_cancellation_propagates_while_rollover_metadata_refresh_is_in_flight`: unknown-key retry waits on blocked metadata refresh, caller cancels, validator propagates OperationCanceledException instead of converting it to an authentication/config error. Backend suite now 95 tests (54 Security).
 
 - Added loopback Security regression `Concurrent_unknown_keys_allow_one_rollover_fetch_and_only_real_new_key_succeeds`: fifteen distinct unknown-kid tokens plus one valid rotated-key token run concurrently against the real metadata/JWKS server. Only the valid token succeeds; rejects return `invalid_token`; exactly one JWKS fetch occurs. Backend suite now 94 tests (53 Security).
