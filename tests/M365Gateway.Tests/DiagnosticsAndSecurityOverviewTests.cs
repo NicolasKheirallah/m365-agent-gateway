@@ -218,6 +218,9 @@ public sealed class DiagnosticsAndSecurityOverviewTests
             Assert.NotNull(wrongPassword);
             Assert.Equal("high", wrongPassword!.Severity);
             Assert.Equal("credential_file_unavailable", wrongPassword.Code);
+            var opaquePfxPath = Path.Combine(directory, "opaque.pfx");
+            File.WriteAllBytes(opaquePfxPath, [0x00, 0x01, 0x02, 0x03]);
+            Assert.Null(AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Credentials(opaquePfxPath), now));
         }
         finally
         {

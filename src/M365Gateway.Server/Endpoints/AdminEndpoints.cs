@@ -839,12 +839,13 @@ public static class AdminEndpoints
                 try
                 {
                     // Mirror runtime PEM selection; PFX/P12 or unknown extensions are handled by
-                    // platform certificate loaders at token acquisition, so only existence is
-                    // checked here (PFX inspection would import keys into the host key store).
+                    // platform certificate loaders at token acquisition, so only existence and
+                    // read access are checked here (PFX parsing would import keys into the host key store).
                     var isPem = certificatePath.EndsWith(".pem", StringComparison.OrdinalIgnoreCase) ||
                                 certificatePath.EndsWith(".crt", StringComparison.OrdinalIgnoreCase);
                     if (!isPem)
                     {
+                        using var _ = File.OpenRead(certificatePath);
                         return null;
                     }
                     using var certificate = string.IsNullOrEmpty(credentials.CertificatePassword)

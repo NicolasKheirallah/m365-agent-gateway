@@ -185,6 +185,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Startup credential-health logging now also warns for active Graph connections with no configured server-side credential (`connection_credential_missing`, high when an active agent references it else medium) instead of skipping them. Local smoke with isolated gateway/connection confirmed one safe `CredentialHealthStartup` warning at medium severity for an active Graph connection without credentials and no active agents; temporary data/listener cleaned. 82 backend tests pass.
 
+- Credential health now opens/read-checks non-PEM certificate files (`.pfx`/`.p12` and other runtime loader formats) instead of only `File.Exists`; opaque-readable PFX fixture documents that content parsing/expiry remains intentionally deferred to the runtime loader at token acquisition to avoid importing keys into the host key store. Auth guide updated. Also advanced the deterministic clock by 1 ms between the two approval-pagination fixture requests so CreatedAt ordering assertions do not depend on ID sort when timestamps tie (82 backend tests pass).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

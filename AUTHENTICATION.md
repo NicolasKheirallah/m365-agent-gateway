@@ -151,7 +151,10 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
   `Gateway:ConnectionCredentials:<connectionId>`:
   - `Kind=ClientSecret` + `ClientSecret`
   - `Kind=ClientCertificate` + `CertificatePath` (`.pem`/`.crt` or `.pfx/.p12`) and optional
-    `CertificatePassword`
+    `CertificatePassword`. Credential health parses PEM/CRT (including password-encrypted keys)
+    for expiry warnings; for PFX/P12 it checks file existence/read access only (and connection
+    test delegates actual parsing/token acquisition to the runtime loader), avoiding importing
+    private keys into the host key store during health inspection.
   - `Kind=ClientAssertionFile` + `ClientAssertionFile` (workload identity federation assertion).
     The file must contain a current compact-serialized signed assertion JWT for the tenant token
     endpoint (`aud`, `iss`/`sub` = app ID, short `exp`); the gateway re-reads it for each uncached

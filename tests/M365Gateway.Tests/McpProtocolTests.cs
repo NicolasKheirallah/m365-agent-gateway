@@ -429,6 +429,7 @@ public sealed class McpProtocolTests
         await using var agent = await ConnectAsync(factory, factory.AgentKey);
         using var admin = factory.CreateAdminClient();
         var firstCall = await CallAsync(agent, "m365_send_email", EmailArgs("Approval pagination one"));
+        factory.Clock.Advance(TimeSpan.FromMilliseconds(1));
         var secondCall = await CallAsync(agent, "m365_send_email", EmailArgs("Approval pagination two"));
         var firstId = firstCall.Envelope.Approval!.ApprovalId;
         var secondId = secondCall.Envelope.Approval!.ApprovalId;
