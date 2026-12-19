@@ -20,10 +20,14 @@ public static class EmailRecipientPolicy
             any = true;
             if (recipient.ValueKind != JsonValueKind.String) return false;
             var address = recipient.GetString();
-            if (string.IsNullOrWhiteSpace(address)) return false;
-            var at = address.LastIndexOf('@');
+            if (string.IsNullOrWhiteSpace(address) ||
+                address.Any(char.IsWhiteSpace) ||
+                address.Any(char.IsControl)) return false;
+            var at = address.IndexOf('@');
             if (at <= 0 || at == address.Length - 1) return false;
-            var domain = address[(at + 1)..].TrimEnd('.');
+            if (address.IndexOf('@', at + 1) >= 0) return false;
+            var domain = address[(at + 1)..];
+            if (domain.EndsWith('.') || domain.StartsWith('.')) return false;
             if (!allowedDomains.Any(allowed => string.Equals(allowed, domain, StringComparison.OrdinalIgnoreCase)))
             {
                 return false;

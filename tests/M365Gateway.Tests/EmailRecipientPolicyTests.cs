@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Security;
 using M365Gateway.Tests.TestSupport;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -107,5 +108,23 @@ public sealed class EmailRecipientPolicyTests
             var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
             Assert.Contains("AllowedRecipientDomains", error.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void Recipient_helper_fails_closed_on_malformed_multiple_at_whitespace_and_trailing_dot()
+    {
+        string[] allowed = ["contoso.example"];
+        static JsonElement Args(params string[] recipients) =>
+            JsonSerializer.SerializeToElement(new { to = recipients });
+
+        Assert.True(EmailRecipientPolicy.AllRecipientsAllowed(Args("a@contoso.example", "B@CONTOSO.EXAMPLE"), allowed));
+        Assert.True(EmailRecipientPolicy.AllRecipientsAllowed(Args("external@elsewhere.example"), []));
+        Assert.False(EmailRecipientPolicy.AllRecipientsAllowed(Args("a@b@contoso.example"), allowed));
+        Assert.False(EmailRecipientPolicy.AllRecipientsAllowed(Args("a @contoso.example"), allowed));
+        Assert.False(EmailRecipientPolicy.AllRecipientsAllowed(Args("a@contoso.example."), allowed));
+        Assert.False(EmailRecipientPolicy.AllRecipientsAllowed(Args("@contoso.example"), allowed));
+        Assert.False(EmailRecipientPolicy.AllRecipientsAllowed(Args("missing-at.contoso.example"), allowed));
+        Assert.False(EmailRecipientPolicy.AllRecipientsAllowed(Args(), allowed));
+        Assert.False(EmailRecipientPolicy.AllRecipientsAllowed(JsonSerializer.SerializeToElement(new { to = new[] { 1 } }), allowed));
     }
 }
