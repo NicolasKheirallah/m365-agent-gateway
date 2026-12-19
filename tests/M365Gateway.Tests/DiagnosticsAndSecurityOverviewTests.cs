@@ -303,6 +303,11 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         await middleware.InvokeAsync(oauth);
         Assert.Equal("no-store", oauth.Response.Headers.CacheControl.ToString());
 
+        var adminShell = new DefaultHttpContext();
+        adminShell.Request.Path = "/admin/";
+        await middleware.InvokeAsync(adminShell);
+        Assert.Equal("no-store", adminShell.Response.Headers.CacheControl.ToString());
+
         var proxied = new SecurityHeadersMiddleware(_ => Task.CompletedTask, Options.Create(new GatewaySettings
         {
             Http = new HttpSettings { TrustedProxies = ["10.0.0.0/8"] },

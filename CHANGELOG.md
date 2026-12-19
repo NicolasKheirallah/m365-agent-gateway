@@ -227,6 +227,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - `AuditService.AppendCoreAsync` now detaches the newly added AuditEvent entity when `SaveChangesAsync` throws, preventing a phantom `Added` entity from being retried by later persistence in the same scoped DbContext. Nested serialized-gate append path shares this behavior; 89 backend tests pass.
 
+- Admin console HTML shell (`/admin/`, `/admin/index.html`) now receives `Cache-Control: no-store` in addition to APIs/MCP/OAuth; header test covers `/admin/`. Static hashed assets remain cacheable; 89 backend tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
