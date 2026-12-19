@@ -91,6 +91,31 @@ public sealed class AgentKeyExpiryTests
         Assert.False(ClientIpResolver.IsValidNetworkOrAddress("10.0.0.0/33"));
     }
 
+    [Fact]
+    public async Task Agent_key_max_age_zero_disables_expiry_and_out_of_range_values_fail_startup()
+    {
+        await using (var disabled = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:AgentKeys:MaxAgeDays"] = "0",
+        }))
+        {
+            disabled.Clock.Advance(TimeSpan.FromDays(3650));
+            using var agentClient = disabled.CreateAgentClient();
+            using var response = await agentClient.GetAsync("/api/admin/session");
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        foreach (var invalid in new[] { "-1", "3651" })
+        {
+            await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:AgentKeys:MaxAgeDays"] = invalid,
+            });
+            var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+            Assert.Contains("MaxAgeDays", error.Message, StringComparison.Ordinal);
+        }
+    }
+
     private sealed class LoopbackRemoteIpStartupFilter : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
