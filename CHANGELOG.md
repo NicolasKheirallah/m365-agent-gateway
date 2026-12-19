@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added optional `Gateway:Entra:AdminTenantIds` tenant allowlist for role-bearing Entra administrator tokens. When set, admin tokens from any other tenant are rejected even if that tenant has an active Graph connection; empty/unset preserves existing multi-tenant behavior. Extended onboarding Security test to register a second active tenant connection and confirm its admin is rejected with the pin while the designated tenant remains accepted. Documented recommended pin and residual default sharing; backend 101 tests (60 Security) pass.
+
 - Pinned Entra administrator onboarding: `Entra:AllowedTenants` is now honored only while no active Graph connection exists. After onboarding creates an active connection, a role-bearing admin token from another configured-but-inactive tenant is rejected; the active tenant remains accepted. Updated onboarding Security test, AUTHENTICATION.md, token-security residual gap and THR-01/TT-01 to partial. Backend 101 tests (60 Security) still pass.
 
 - Added optional `Gateway:Entra:GatewayAudienceAliases` exact-audience allowlist to support the same Entra API presenting both client-ID GUID and `api://` App ID URI audiences. Validator still requires primary `GatewayAudience` and rejects unlisted audiences; duplicates/whitespace normalized. Security test covers primary, alias and unrelated rejection. Backend 101 tests (60 Security); close token-security single-audience gap and update auth/deployment docs, counts and changelog.

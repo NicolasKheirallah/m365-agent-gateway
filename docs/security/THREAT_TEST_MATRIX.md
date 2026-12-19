@@ -6,7 +6,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 101 passed on 2026-12-19) 
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
 |---|---|---|---|---|---|
-| TT-01 | THR-01 | Integration (signed fixtures, two tenants) | `Entra_admin_in_configured_tenant_can_onboard_first_connection_without_bootstrap_enabled_or_existing_graph_connection` additionally asserts a second configured-but-inactive tenant admin is rejected after first connection and active tenant remains accepted; multiple simultaneously active admin tenants remain unverified | Partial | AGW-AUTH-001 |
+| TT-01 | THR-01 | Integration (signed fixtures, two tenants) | `Entra_admin_in_configured_tenant_can_onboard_first_connection_without_bootstrap_enabled_or_existing_graph_connection` additionally creates a second active connection for the other tenant and verifies its admin is rejected with `AdminTenantIds` configured while designated tenant stays accepted; default-unset multiple active admin sharing remains unverified/open | Partial | AGW-AUTH-001 |
 | TT-02 | THR-11 | Integration: persisted key XML contains no plaintext master key when protection is configured; Production startup refuses unprotected keys | none | Missing | AGW-AUTH-002 |
 | TT-03 | THR-05 | Integration: approver `oid` equal to approval `UserObjectId` is refused with audit | none | Missing | AGW-APR-002 |
 | TT-04 | THR-05, THR-09 | Integration: per-endpoint minimum-role table; approver cannot PUT policy; auditor cannot approve | `Unauthenticated_and_read_only_scoped_calls_are_rejected_before_tool_execution` (agent vs admin only) | Missing | AGW-SEC-001, AGW-POL-004 |

@@ -80,7 +80,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 
 | ID | STRIDE | TB | Threat | L | I | Sev | Status | Controls | Tests |
 |---|---|---|---|---:|---:|---|---|---|---|
-| THR-01 | S/E | TB2 | Foreign-tenant admin token gains global admin | 3 | 5 | High (15) | P | AGW-AUTH-001, AGW-SEC-001; onboarding allowlist expires after first active connection | TT-01 |
+| THR-01 | S/E | TB2 | Foreign-tenant admin token gains global admin | 3 | 5 | High (15) | P | AGW-AUTH-001, AGW-SEC-001; onboarding allowlist expires after first active connection; optional `AdminTenantIds` pins role-bearing admins across multiple active tenants (unset remains shared) | TT-01 |
 | THR-02 | S | TB1 | Forged or tampered Entra token | 2 | 5 | Medium (10→M) | M | EntraTokenValidator | TT-05 |
 | THR-03 | S | TB1 | Stolen agent key replayed | 3 | 4 | High (12) | P | AGW-AUTH-005, AGW-AUTH-006, AGW-SPO-003 | TT-06 |
 | THR-04 | S | TB10 | User mints Mode A session for an agent not meant for them | 3 | 3 | Medium (9) | O | AGW-AUTH-007 | TT-07 |

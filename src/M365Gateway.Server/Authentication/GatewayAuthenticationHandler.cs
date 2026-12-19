@@ -256,6 +256,11 @@ public sealed class GatewayAuthenticationHandler(
         var isAdmin = validated.Roles.Contains(settings.Value.Admin.AdministratorRole);
         if (isAdmin)
         {
+            if (entra.AdminTenantIds.Any(id => !string.IsNullOrWhiteSpace(id)) &&
+                !entra.AdminTenantIds.Any(id => string.Equals(id.Trim(), validated.TenantId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return await RejectAsync("administrator_tenant_not_allowed", "entra-token", "entra-jwt");
+            }
             var admin = new GatewayPrincipal
             {
                 CredentialKind = CredentialKind.EntraAdminToken,

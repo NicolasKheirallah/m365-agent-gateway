@@ -85,6 +85,7 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
       "ApiScope": "access_as_user",
       "AllowedClientIds": ["<calling-client-app-id>"],
       "AllowedTenants": ["<onboarding-tenant-guid>"],
+      "AdminTenantIds": ["<designated-admin-tenant-guid>"],
       "ClockSkewSeconds": 60
     },
     "McpOAuthMetadata": { "Enabled": false, "ResourceName": "M365 Agent Gateway" },
@@ -95,13 +96,16 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
 
 Environment form: `Gateway__Entra__GatewayAudience`,
 `Gateway__Entra__GatewayAudienceAliases__0` (optional), `Gateway__Entra__AllowedClientIds__0`,
-`Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
+`Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__AdminTenantIds__0` (optional but recommended),
+`Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
 
 `AllowedTenants` is an **onboarding-only** administrator allowlist. It is honored only while the
 database has no active Graph connection; after a tenant connection is active, a role-bearing
-administrator token from another configured-but-inactive tenant is rejected. Multiple active
-connection tenants still share the global administrator surface pending full per-tenant admin
-pinning.
+administrator token from another configured-but-inactive tenant is rejected. Configure
+`AdminTenantIds` with the designated administrator tenant GUID(s) so role-bearing tokens from any
+other tenant are rejected even when that tenant has an active connection. If `AdminTenantIds` is
+unset, multiple active connection tenants still share the global administrator surface; set the
+allowlist in multi-tenant deployments.
 `GatewayAudience` must equal the exact `aud` claim Entra issues. For a v2 API app (as exercised in
 the 2026-12-19 live run) this was the API app's **client-ID GUID**, not `api://<client-id>`; a
 v1/custom API audience can differ. Decode a test access token and configure the observed `aud` as

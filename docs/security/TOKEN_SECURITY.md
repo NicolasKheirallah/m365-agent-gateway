@@ -44,9 +44,11 @@ Tests: `EntraTokenValidationTests.cs` (17 signed-token/rollover cases).
    re-authenticate (AGW-AUTH-004).
 2. **Admin tenant pinning (partially closed)** (AGW-AUTH-001): `AllowedTenants` onboarding is
    honored only while no active Graph connection exists, so another configured-but-inactive
-   tenant's administrator is rejected once onboarding completes. With multiple active connection
-   tenants, an administrator token from one active tenant still reaches the global admin surface;
-   per-tenant administrative scoping remains open.
+   tenant's administrator is rejected once onboarding completes. `AdminTenantIds` can further pin
+   role-bearing admin tokens to designated tenant GUID(s), rejecting admins from other active
+   connection tenants. If `AdminTenantIds` is unset, multiple active connection tenants still
+   share the global admin surface; per-tenant administrative scoping without this allowlist
+   remains open, and setting the pin is recommended.
 
 ## Downstream token acquisition
 

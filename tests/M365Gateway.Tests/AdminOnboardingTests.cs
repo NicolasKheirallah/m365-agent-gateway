@@ -45,6 +45,7 @@ public sealed class AdminOnboardingTests : IDisposable
                 ["Gateway:Entra:AllowedTenants:0"] = TenantAllowed,
                 ["Gateway:Entra:AllowedTenants:1"] = TenantConfiguredButNotAdmin,
                 ["Gateway:Entra:AllowedTenants:2"] = "not-a-guid",
+                ["Gateway:Entra:AdminTenantIds:0"] = $" {TenantAllowed} ",
             },
             environmentName: "Production");
         // Test JWTs are generated against the wall clock; align the injected gateway clock.
@@ -98,11 +99,25 @@ public sealed class AdminOnboardingTests : IDisposable
         using var created = JsonDocument.Parse(body);
         Assert.Equal(TenantAllowed, created.RootElement.GetProperty("tenantId").GetString());
 
-        // The configured onboarding allowlist no longer admits another tenant's administrator
-        // once an active connection pins the gateway to the onboarded tenant.
-        using var configuredButInactiveAdmin = ClientWithToken(
+        // With multiple active tenants, the explicit administrator tenant allowlist still pins
+        // role-bearing admins to the designated tenant even though the second tenant is active.
+        using var second = await admin.PostAsJsonAsync("/api/admin/connections", new
+        {
+            name = "Second tenant connection",
+            description = "Registered to verify administrator tenant pinning with multiple active connections.",
+            provider = "graph",
+            tenantId = TenantConfiguredButNotAdmin,
+            tenantName = "Second allowed tenant",
+            clientId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            authenticationMode = AuthenticationMode.OnBehalfOf.ToString(),
+        });
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+
+        // The onboarding allowlist also no longer admits another tenant's administrator, and the
+        // explicit AdminTenantIds allowlist rejects the now-active second tenant's admin token.
+        using var secondTenantAdmin = ClientWithToken(
             Token(TenantConfiguredButNotAdmin, roles: [GatewayRoles.Administrator]));
-        using var rejected = await configuredButInactiveAdmin.GetAsync("/api/admin/session");
+        using var rejected = await secondTenantAdmin.GetAsync("/api/admin/session");
         Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
 
         using var activeTenantSession = await admin.GetAsync("/api/admin/session");

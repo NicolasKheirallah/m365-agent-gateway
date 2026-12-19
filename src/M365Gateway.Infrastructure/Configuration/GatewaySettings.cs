@@ -63,6 +63,8 @@ public sealed class EntraSettings
     /// Entries must be GUIDs; non-GUID values are ignored.
     /// </summary>
     public string[] AllowedTenants { get; set; } = [];
+    /// <summary>Optional tenant GUID allowlist for role-bearing administrator tokens. When set, an admin token from any other tenant is rejected even if that tenant has an active connection.</summary>
+    public string[] AdminTenantIds { get; set; } = [];
     public int ClockSkewSeconds { get; set; } = 60;
     public string TokenValidationMode { get; set; } = "Live";
 }
