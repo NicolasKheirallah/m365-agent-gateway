@@ -77,6 +77,19 @@ public sealed class EntraTokenValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task V1_access_token_is_rejected_with_explicit_version_guidance_before_metadata_or_signature_checks()
+    {
+        var v1 = _authority.CreateToken(
+            TenantA, Audience, Client, extraClaims: new Dictionary<string, object> { ["ver"] = "1.0" });
+        var callsBefore = _configSource.Calls;
+        var result = await Validate(v1);
+        Assert.False(result.Success);
+        Assert.Equal("token_version_unsupported", result.ErrorCode);
+        Assert.Contains("v2.0", result.SafeMessage, StringComparison.Ordinal);
+        Assert.Equal(callsBefore, _configSource.Calls);
+    }
+
+    [Fact]
     public async Task Unknown_signing_key_triggers_one_metadata_refresh_but_known_key_bad_signature_does_not()
     {
         using var rolloverAuthority = new TestSigningAuthority();

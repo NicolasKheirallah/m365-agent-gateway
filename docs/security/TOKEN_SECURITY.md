@@ -29,20 +29,19 @@
 metadata; issuer `{authority}/{tid}/v2.0` (v2 tokens only); audience equals
 `Gateway:Entra:GatewayAudience`; lifetime with clamped skew (≤300 s); `tid` is a GUID in the allowed
 set and matches the validated claims; subject from `oid`/`sub`; client from `azp`/`appid` in
-`AllowedClientIds`; required scope `ApiScope`. Admin role required only when requested.
-Tests: `EntraTokenValidationTests.cs` (15 signed-token/rollover cases).
+`AllowedClientIds`; required scope `ApiScope`. Admin role required only when requested. Tokens carrying `ver=1.0` are rejected
+before metadata or signature work with `token_version_unsupported`; request a v2.0 token for the
+gateway API audience (set `requestedAccessTokenVersion: 2` on the API app).
+Tests: `EntraTokenValidationTests.cs` (16 signed-token/rollover cases).
 
 **Gaps and recommendations**
 
-1. **v1 tokens are rejected implicitly** (issuer mismatch) with a generic `invalid_token`. Detect
-   `ver == "1.0"` and return `token_version_unsupported` with guidance to set
-   `requestedAccessTokenVersion: 2` on the API app (AGW-ADM-004).
-2. **Single audience value.** Accept both the API client-ID GUID and the `api://` App ID URI as
+1. **Single audience value.** Accept both the API client-ID GUID and the `api://` App ID URI as
    configured alternatives; the live run showed `aud` was the GUID, which surprises operators.
-3. **No `xms_cc`/CAE.** Add `cp1` client capability for OBO and Mode A, and translate Graph
+2. **No `xms_cc`/CAE.** Add `cp1` client capability for OBO and Mode A, and translate Graph
    `insufficient_claims` challenges into an MCP error carrying the claims challenge so the client can
    re-authenticate (AGW-AUTH-004).
-4. **Admin tenant pinning** (AGW-AUTH-001).
+3. **Admin tenant pinning** (AGW-AUTH-001).
 
 ## Downstream token acquisition
 

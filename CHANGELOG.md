@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added explicit fail-closed Entra v1 token rejection: `ver=1.0` returns `token_version_unsupported` with v2 guidance before any metadata fetch or signature validation. Added Security regression asserting no metadata call. Backend suite now 100 tests (59 Security); update counts/evidence, authentication guidance and changelog.
+
 - Updated docs/API.md with opt-in RFC 9728 metadata contract, configuration gates, MCP-only challenge behavior, no-store discovery headers and explicit unimplemented resource-indicator/DPoP/client-flow gaps. Corrected stale Entra token live-validation statement to distinguish what was and was not live-validated.
 
 - Local Release smoke on loopback verified opt-in RFC 9728 metadata returns `200` with `no-store`/`nosniff`, canonical loopback resource, Entra organizations auth server and API scope; unauthenticated `/mcp` returns `401` generic body with `resource_metadata` challenge; no unhandled log error. Temp process/data removed. Recorded in scorecard and GATES.

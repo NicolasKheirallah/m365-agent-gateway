@@ -113,6 +113,12 @@ public sealed class EntraTokenValidator(
         {
             return Fail("invalid_token", "The bearer token is invalid.");
         }
+        if (string.Equals(ReadString(unvalidated, "ver"), "1.0", StringComparison.Ordinal))
+        {
+            return Fail(
+                "token_version_unsupported",
+                "Microsoft Entra v1.0 access tokens are not accepted. Request a v2.0 token for the gateway API audience.");
+        }
 
         var tid = ReadString(unvalidated, "tid");
         if (string.IsNullOrWhiteSpace(tid) || !Guid.TryParse(tid, out var tenantGuid) ||
