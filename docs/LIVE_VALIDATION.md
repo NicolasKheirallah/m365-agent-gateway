@@ -479,3 +479,18 @@ does not replace a true wrong-tenant or wrong-issuer v2 token test, which remain
   for audience, client allowlist, scope and tenant allowlist. A token genuinely issued by a
   second tenant and a wrong-issuer token remain unverified because only one authorized tenant is
   available.
+
+### Unauthenticated Work IQ endpoint probe
+
+To check the Work IQ surface before deciding whether it fits a later gateway tool, an unauthenticated
+`POST https://workiq.svc.cloud.microsoft/mcp` was sent on 2026-12-19. It returned HTTP `401` with
+`WWW-Authenticate: Bearer` naming the Work IQ resource metadata URL
+`https://workiq.svc.cloud.microsoft/.well-known/oauth-protected-resource/mcp`. Fetching that URL
+returned JSON with resource `https://workiq.svc.cloud.microsoft/mcp`, authorization server
+`https://login.microsoftonline.com/organizations/v2.0`, and supported scope
+`fdcc1f02-fc51-4226-8753-f668596af7f7/WorkIQAgent.Ask`. The base metadata path without `/mcp`
+returned HTTP `400`. The tenant has a Work IQ service principal with `WorkIQAgent.Ask`,
+`WorkIQ.Read` and `WorkIQ.Act` scopes, but the Azure CLI client could not acquire a Work IQ token
+(`AADSTS65002`). No authenticated Work IQ call, tools/list, billing action or Copilot Credit use
+occurred. This probe does not change the gateway's Work IQ status: no Work IQ tools are
+implemented.

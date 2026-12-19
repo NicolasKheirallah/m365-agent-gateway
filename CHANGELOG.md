@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Live unauthenticated probe of Work IQ remote MCP: `/mcp` returned 401 and advertised metadata at `/.well-known/oauth-protected-resource/mcp`; metadata lists `organizations/v2.0` authorization server and `WorkIQAgent.Ask` scope. Corrected research notes that listed only base metadata path. Tenant service principal exposes Work IQ scopes, but no authenticated call or billing action was performed; gateway still has no Work IQ tools.
+
 - Live validation: fourteenth private-tenant run checked live v2 token boundaries. A correctly configured gateway returned `200` on `/api/admin/overview`; separate fresh gateways with one mismatch each for audience, allowed client, expected scope or allowed tenant returned `401`. Gateway logs contained no JWT marker. Temporary apps, grant, role assignment, service principals and data were removed; no tenant side effect remained. Update live report, scorecard, gates, features and inventory.
 - Supplemental live negative probe: an Azure CLI-issued v1 Microsoft Graph token was refused with `401` on both `/api/admin/overview` and `/mcp`; gateway logs recorded `SecurityTokenInvalidSignatureException` with no token marker, and temporary process/data were removed. This confirms cross-resource rejection but does not claim a full wrong-tenant v2 token test.
 

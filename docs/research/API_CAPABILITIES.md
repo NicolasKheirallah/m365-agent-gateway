@@ -27,7 +27,7 @@
 
 | Protocol | Documented entry point | Status | Notes |
 |---|---|---|---|
-| Remote MCP | `https://workiq.svc.cloud.microsoft/mcp` | Documented and supported; individual tools vary | OAuth protected-resource metadata: `https://workiq.svc.cloud.microsoft/.well-known/oauth-protected-resource`. [S5][S18] |
+| Remote MCP | `https://workiq.svc.cloud.microsoft/mcp` | Documented and supported; individual tools vary | OAuth protected-resource metadata advertised by the live MCP endpoint: `https://workiq.svc.cloud.microsoft/.well-known/oauth-protected-resource/mcp` (base path without `/mcp` returned HTTP `400` in a 2026-12-19 unauthenticated probe). [S5][S18] |
 | Local MCP | `workiq mcp` over stdio, installed through npm `@microsoft/workiq` | Documented and supported; CLI GA June 16, 2026 | User runs on Windows, Linux, macOS, or WSL with browser support; EULA acceptance required. [S14] |
 | A2A | `https://workiq.svc.cloud.microsoft/a2a/` | Documented and supported; versions 1.0 and 0.3 | JSON-RPC envelope; `A2A-Version` selects 1.0, omitted defaults to 0.3. A2A REST binding is not documented as available. [S9][S10] |
 | REST | `https://workiq.svc.cloud.microsoft/rest/...` | Documented and supported for conversational endpoints | Stable paths and `/rest/beta/...` paths are both shown; `/beta` is subject to change and not supported for production. [S11][S12][S13] |

@@ -61,7 +61,7 @@ The older Microsoft 365 Copilot APIs require a **Microsoft 365 Copilot license p
 
 - Work IQ uses Microsoft Entra ID **delegated** authentication. Requests run in the signed-in user's context; **application-only authentication is not supported**. [W2]
 - OBO is supported. The A2A quickstart explicitly tells server-side agents to use a confidential-client registration with a secret or certificate and the On-Behalf-Of flow; the API surface and `WorkIQAgent.Ask` delegated permission are the same. The public-client flow in the quickstart is for the sample, not the production gateway pattern. [W2][W10]
-- Protected-resource metadata for MCP clients is discovered at `/.well-known/oauth-protected-resource` on `https://workiq.svc.cloud.microsoft`. [W3]
+- Protected-resource metadata for MCP clients is discovered from the `WWW-Authenticate` header at `https://workiq.svc.cloud.microsoft/.well-known/oauth-protected-resource/mcp`. A live unauthenticated probe on 2026-12-19 confirmed this path; the base path without `/mcp` returned HTTP `400`. [W3]
 - Work IQ resource/audience: `api://workiq.svc.cloud.microsoft`; the token's `aud` must match it. [W8][W10]
 - The permission reference currently lists three delegated scopes, all requiring admin consent: `WorkIQAgent.Ask`, `WorkIQ.Read`, and `WorkIQ.Act`. [W8] The MCP overview refers to “four broad OAuth permissions”; the fourth is not named. **Unverified**; do not invent or request an unknown scope. [W3][W8]
 - The docs reviewed do not provide a tool-by-tool mapping for `WorkIQ.Read` versus `WorkIQ.Act`. `WorkIQAgent.Ask` is the only scope tied to concrete read/ask examples (MCP retrieve, REST Chat, A2A quickstart). Treat any broader scope request as a separate security review. [W5][W8][W10]
