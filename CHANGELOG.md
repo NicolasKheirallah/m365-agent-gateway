@@ -193,6 +193,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added registry audit-failure rollback integration test with a switchable `IAuditService` wrapper that throws on audit append: creating an agent through `RegistryService` fails, no agent row commits, no `agent.created` audit event remains, audit chain stays valid, and the serialized gate is released (84 backend tests / 44 Security total).
 
+- Added approval audit-failure rollback regression: switchable audit wrapper lets `CreatePendingAsync` persist normally then fails audit on `ApproveAsync`; approval row remains Pending with DecidedAt/DecidedBy null, no `approval.approved` audit event persists, chain valid (85 backend tests / 45 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

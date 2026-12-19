@@ -11,8 +11,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Http;
 using M365Gateway.Infrastructure.Admin;
+using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Core.Auth;
 using M365Gateway.Infrastructure.Security;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Server.Endpoints;
@@ -397,6 +399,41 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
         Assert.True((await audit.VerifyChainAsync()).Valid);
         Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "agent.created" && entry.ActorId == "fixture-admin"));
+    }
+
+    [Fact]
+    public async Task Approval_decision_rolls_back_when_audit_append_fails_inside_serialized_transaction()
+    {
+        var auditSwitch = new AuditFailureSwitch();
+        using var factory = new TestGatewayFactory(configureServices: services =>
+        {
+            services.RemoveAll<IAuditService>();
+            services.AddScoped<AuditService>();
+            services.AddScoped<IAuditService>(provider => new SwitchableAuditService(provider.GetRequiredService<AuditService>(), auditSwitch));
+        });
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var agent = await db.Agents.AsNoTracking().FirstAsync();
+        var policy = await db.Policies.AsNoTracking().FirstAsync(p => p.Id == agent.PolicyId);
+        var connection = await db.Connections.AsNoTracking().FirstAsync(c => c.Id == agent.ConnectionId);
+        var binding = new ApprovalBinding(
+            agent.Id, policy.Id, policy.Version, connection.Id, connection.TenantId,
+            "dddddddd-dddd-4ddd-8ddd-dddddddddddd", connection.ClientId,
+            connection.AuthenticationMode, "m365_send_email", "1.0.0", new string('a', 64));
+        var pending = await approvals.CreatePendingAsync(binding, """{"to":["fixture@example.test"]}""", 15, "fixture-correlation", CancellationToken.None);
+
+        auditSwitch.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            approvals.ApproveAsync(pending.Id, "fixture-admin", "Rollback fixture decision", "fixture-correlation", CancellationToken.None));
+        db.ChangeTracker.Clear();
+        var row = await db.Approvals.AsNoTracking().SingleAsync(approval => approval.Id == pending.Id);
+        Assert.Equal(ApprovalStatus.Pending, row.Status);
+        Assert.Null(row.DecidedAt);
+        Assert.Null(row.DecidedBy);
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+        Assert.True((await audit.VerifyChainAsync()).Valid);
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "approval.approved"));
     }
 }
 
