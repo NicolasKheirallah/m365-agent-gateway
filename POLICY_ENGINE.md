@@ -24,7 +24,9 @@ an unknown engine name denies (`policy_engine_not_configured`), not falls back.
 
 ## Policy document
 
-Strict JSON, `schemaVersion: 1`:
+Strict JSON, `schemaVersion: 1` or `2`. Schema 2 is required for `requireApproval` rules and for
+rule `constraints`; saving either in a version 1 document is rejected. Version 1 documents keep their
+previous meaning and serialization. The example is version 1:
 
 ```json
 {
@@ -68,10 +70,32 @@ Fields and semantics:
   `resourcePrefixes` (non-empty prefix match against the tool's designated resource argument), and
   `timeWindowsUtc` (`start`/`end` `HH:mm` in UTC; start must precede end, no overnight wrap; empty
   list means no time restriction). Empty optional lists mean "no constraint".
-- **effect**: `allow` or `deny`. Evaluation denies on the first matching `deny` rule; otherwise
-  allows on the first matching `allow` rule. No matching allow rule denies
-  (`no_matching_allow_rule`). An explicitly denied tool or out-of-bound attribute yields stable
-  reason codes before rules.
+- **effect**: `allow`, `deny`, or `requireApproval` (schema 2). Ordering is deny, then
+  requireApproval, then allow. A matching `deny` rule wins outright. Otherwise the call must be
+  permitted by a matching `allow` rule (no matching allow rule denies with `no_matching_allow_rule`).
+  A matching `requireApproval` rule then adds human approval to that permitted call
+  (`approval_required_by_rule`), and it applies to reads as well as writes. A `requireApproval` rule
+  never grants access on its own, and a policy can add approval but never remove the structural
+  approval that writes always need. An explicitly denied tool or out-of-bound attribute yields
+  stable reason codes before rules.
+- **constraints** (schema 2, allow rules only): a map from a declared tool argument to a constraint.
+  Only the arguments a tool declares in the catalogue can be constrained. A rule that names an
+  argument the tool does not declare does not match, so it cannot widen access.
+  - `recipients` (`m365_send_email.to`): `domains` (plain domain names; exact, case-insensitive match on
+    the part after `@`) and an optional `max` of 1 to 5 addresses. Every entry must be a bare ASCII
+    address. Display-name forms, whitespace, commas, quotes, trailing dots, non-ASCII, and non-string
+    values are malformed.
+  - `identifier` (`team_id`, `channel_id`, `site_id`, `drive_id`): an `allow` list of exact,
+    case-sensitive values (ordinal comparison). A case variant does not match, which can refuse a
+    legitimate variant but cannot allow an unlisted one.
+  - `dateSpan` (`list_calendar_events` `start` and `end`): `maxDays` from 1 to 366. Both values must be
+    RFC 3339 with an explicit offset. A reversed span or a span longer than `maxDays` is violated.
+  - A missing, wrong-typed, or malformed value for a declared constrained argument is malformed and
+    denies the call with `constraint_not_evaluable`, even when another allow rule would permit it. A
+    violated constraint only stops that rule from matching (`constraint_not_satisfied` when no other
+    allow rule matches).
+  - `m365_send_email` declares only `to`. Its schema has no `cc` or `bcc`, so those are refused by
+    schema validation before policy runs. The Graph provider sends only `to`.
 - **rateLimits**: integer limits per category (`read`, `search`, `write`) per agent per minute.
   The policy's rate category for each tool must be present; missing rate limit denies fail-closed.
   A limit of 0 or negative is invalid. Limits are enforced by a process-local fixed-window limiter.
@@ -90,7 +114,7 @@ block saving but are shown in console/API.
 
 ```json
 {
-  "outcome": "allow | deny",
+  "outcome": "allow | deny | requireApproval",
   "reasonCode": "allowed | denied_by_rule | no_matching_allow_rule | ...",
   "matchedRuleId": "allow-assigned-reads | null",
   "engine": "builtin | opa"
@@ -116,15 +140,22 @@ POST {OpaBaseUrl}/v1/data/{OpaDecisionPath}
 Default: `http://127.0.0.1:8181/v1/data/m365/gateway/decision`, timeout 1500 ms, path
 `m365/gateway/decision`. The Rego package `m365.gateway` in
 [policies/rego/gateway.rego](policies/rego/gateway.rego) returns
-`{"outcome":"allow|deny","reason_code":"...","matched_rule_id":"..."}`. Only an explicit
-`outcome: "allow"` with a valid shape is allowed. HTTP errors, network failures, timeouts (the
-inner timeout, not caller cancellation), malformed JSON, missing result, or unknown outcome produce
-a deny decision (`opa_unavailable`, `opa_timeout`, `opa_invalid_response`) and are recorded.
+`{"outcome":"allow|deny|require_approval","reason_code":"...","matched_rule_id":"..."}`. Only an
+explicit `outcome: "allow"`, or `require_approval` with a matched rule ID, with a valid shape is
+accepted. HTTP errors, network failures, timeouts (the inner timeout, not caller cancellation),
+malformed JSON, missing result, unknown outcome, or `require_approval` without a rule ID produce a
+deny decision (`opa_unavailable`, `opa_timeout`, `opa_invalid_response`) and are recorded.
 
-OPA native tests (`policies/rego/gateway_test.rego`, 16 tests) and a shared C# case table (27
+The Rego constraint rules mirror `ArgumentConstraintEvaluator` line for line, including the same
+address and RFC 3339 timestamp patterns, and exact identifier comparison. The OPA input carries only
+the declared constrained argument values (`context.constrainedArguments`) and the declared
+descriptors (`tool.constraints`); message bodies are never sent to OPA.
+
+OPA native tests (`policies/rego/gateway_test.rego`, 24 tests) and a shared C# case table (50
 scenarios covering structural bounds, rule ordering, risk/sensitivity/operation/auth/user/tenant/
-resource/time-window, wildcard patterns, missing rate limits, shadowing) are exercised against the
-built-in evaluator and a real OPA process. Configure OPA with `Gateway:Policy:Engine=Opa`; see
+resource/time-window, wildcard patterns, missing rate limits, shadowing, recipient domains in `to`
+with case, display-name and whitespace bypasses, identifier allow lists, calendar spans, and
+requireApproval ordering) are exercised against the built-in evaluator and a real OPA process. Configure OPA with `Gateway:Policy:Engine=Opa`; see
 [scripts/verify-policies.mjs](scripts/verify-policies.mjs) and [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Rate limiting
@@ -137,7 +168,8 @@ consume a token for that minute; retry in the next window after `retryAfterSecon
 
 ## Approval workflow
 
-1. Writes (and any tool marked `requiresApproval`) compute canonical JSON arguments (object keys
+1. Writes, any tool marked `requiresApproval`, and any call matched by a `requireApproval` rule
+   compute canonical JSON arguments (object keys
    sorted recursively, arrays order-preserved, original string/number representation preserved) and
    a SHA-256 hash.
 2. `ApprovalService` looks up an approved request for the exact binding: agent, policy ID +

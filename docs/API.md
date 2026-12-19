@@ -217,6 +217,18 @@ Unknown fields and invalid enum values are rejected. Rule order is significant; 
 checked before allow rules. Wildcards are allowed only in tool patterns (exact name, `*`, or a
 trailing `*` prefix), never in tenants, users, or clients. See [POLICY_ENGINE.md](../POLICY_ENGINE.md).
 
+Schema version 2 adds two things. A rule with `"effect": "requireApproval"` adds human approval to a
+call that an allow rule already permits, including reads; it never grants access alone and never
+removes the approval that writes need. An allow rule may carry `constraints` on arguments a tool
+declares: `recipients` for `m365_send_email.to` (`domains`, optional `max`), `identifier` for
+`team_id`, `channel_id`, `site_id` and `drive_id` (`allow` list, exact and case-sensitive), and
+`dateSpan` for calendar `start`/`end` (`maxDays`). Constraints on undeclared arguments, on
+deny or requireApproval rules, or in the wrong form fail on save with `400`, and the current policy
+revision is kept. A malformed constrained argument is refused with error code `policy_denied` and
+`error.details.reasonCode` `constraint_not_evaluable`; a value outside a constraint is refused with
+`policy_denied` and `constraint_not_satisfied`. Version 1 documents are unchanged. Simulation
+(`POST /policies/simulate`) returns `requiresApproval: true` when a `requireApproval` rule applies.
+
 ### Example: validation only (no execution)
 
 ```http
