@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added end-to-end Security/MCP regression `Provider_injection_reaches_mcp_only_in_data_and_never_gateway_envelope_fields`: test IProviderRegistry injects prompt text into mock profile data, official MCP client calls tool through real pipeline; injection appears only in text data.displayName and structuredContent data, status/meta gateway fields clean, error/approval absent, no tokens. Backend 130 tests (88 Security); TT-14 Exists, coverage 14/11/6; update threat/inventory/counts/evidence/changelog.
+
 - Harden PKCS#12 certificate loading flags: use `EphemeralKeySet` on Linux/Windows to avoid importing private keys into an OS key store; retain platform-required `DefaultKeySet` on macOS. 129 backend tests (87 Security) pass on macOS branch; update auth/deployment/ADR/changelog. No count change.
 
 - Added Security corpus regression `Prompt_injection_corpus_stays_in_untrusted_data_and_never_becomes_envelope_control_fields`: five instruction/tool-output injection patterns survive ResponseSanitizer only in data.subject/displayName, envelope status/meta unaffected and error/approval null. Backend 129 tests (87 Security); TT-14 Missing→Partial, coverage 13/12/6; update threat/inventory/counts/evidence/changelog. End-to-end pipeline fixture remains pending.
