@@ -2,10 +2,13 @@
 
 This document describes the implemented authentication paths and how to configure them. It is not a
 substitute for Microsoft Entra documentation; see the dated research in
-[AUTHENTICATION_MODELS.md](docs/research/AUTHENTICATION_MODELS.md). **No live tenant flow has been
-validated in this repository.** Modes B (**On-Behalf-Of**), C (**Application**), and opt-in Mode A
-(**interactive delegated OAuth**, authorization code + PKCE) are implemented and fixture-tested
-offline. **Not implemented:** Work IQ tools; that path fails closed.
+[AUTHENTICATION_MODELS.md](docs/research/AUTHENTICATION_MODELS.md). Modes B (**On-Behalf-Of**), C
+(**Application**), and opt-in Mode A (**interactive delegated OAuth**, authorization code + PKCE)
+are implemented and fixture-tested offline. Mode A's core browser consent, encrypted refresh,
+five Graph reads, approval-gated self-email, and revocation were additionally live-validated on
+2026-12-19 in one private test tenant ([sanitized report](docs/LIVE_VALIDATION.md)); Modes B/C,
+OBO, application permissions, Conditional Access/MFA denial, and other tools/tenants remain
+**live-unverified**. **Not implemented:** Work IQ tools; that path fails closed.
 
 ## Surface-to-credential matrix
 
@@ -172,8 +175,9 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
 
 Mode A is an **operator-enabled** authorization-code + PKCE flow for a signed-in Microsoft Entra
 user. It is disabled by default; when disabled, creating a `Delegated` Graph connection is rejected
-and `m365dlg_` tokens are rejected. No live Entra consent or Graph refresh has been verified in this
-repository; behavior below is exercised with offline OAuth/Graph doubles.
+and `m365dlg_` tokens are rejected. The core flow was live-validated on 2026-12-19 in one private
+tenant ([LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md)); behavior below is also exercised with
+offline OAuth/Graph doubles, and each deployment must run its own credentialed check.
 
 ### Configuration
 
@@ -286,11 +290,13 @@ repository; behavior below is exercised with offline OAuth/Graph doubles.
 
 ### Deliberate limits
 
-- Interactive Mode A has **no live-tenant validation** in this repository; MSAL auth-code/silent
-  operations and real Entra consent, Conditional Access, MFA, and refresh-token behavior must be
-  validated in a non-production tenant before production use. The console lists/revokes sessions
-  and generates a copyable authorize link, but the intended user completes sign-in in their own
-  browser; there is no self-service user portal.
+- Mode A core auth-code/silent MSAL operations, Entra consent, encrypted refresh, five Graph reads,
+  one approval-gated self-email, and revoke/cache scrub were live-validated on 2026-12-19 in one
+  private non-production tenant ([LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md)). Conditional
+  Access/MFA denial, wrong-tenant/incomplete-consent, expiry sweep, other tenants/tools, and your
+  deployment's own configuration remain unverified live and must be tested before production use.
+  The console lists/revokes sessions and generates a copyable authorize link, but the intended user
+  completes sign-in in their own browser; there is no self-service user portal.
 - The per-session refresh lock is a singleton within one process. The persistent SQLite deployment is single-node;
   multi-replica operation would require a distributed lock/coordination story. A Data Protection
   key-ring loss makes stored session caches unreadable (fail closed; users re-authenticate).

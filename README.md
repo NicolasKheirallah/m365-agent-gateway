@@ -4,9 +4,11 @@
 modes, deny-by-default policy, human approval for writes, and a hash-chained audit trail.**
 
 > **Alpha / private-preview quality.** This repository is **not production-ready**. The
-> offline-verifiable slice is built and tested; Microsoft Entra/Graph calls, OBO and application
-> token flows, Docker/Compose, and Helm/Kubernetes have **not** been verified against a live tenant
-> or runtime. Read [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) before relying on it.
+> offline-verifiable slice is built and tested. Mode A delegated OAuth was live-validated on
+> 2026-12-19 for sign-in/consent, encrypted refresh, five Graph reads, one approval-gated
+> self-email, and revocation ([sanitized report](docs/LIVE_VALIDATION.md)); OBO, application
+> permissions, other tools, Work IQ, and Docker/Compose/Helm/Kubernetes runtime remain
+> **live-unverified / not run**. Read [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) before relying on it.
 
 ## What is in this repository
 
@@ -19,7 +21,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 - **Eleven reviewed tools** — nine read tools and two approval-gated writes (`m365_send_email`,
   `m365_post_teams_message`) with pinned JSON input/output schemas, least-privilege permission
   contracts, risk, sensitivity, and timeouts. No raw Graph request tool exists.
-- **Three authentication paths that execute today** (all fixture-tested; no live tenant run):
+- **Three authentication paths that execute today** (fixture-tested; Mode A core flow additionally live-validated):
   - synthetic mock agent keys → labelled synthetic data (local demo/evaluation);
   - validated Entra user tokens bound to an **On-Behalf-Of** agent, or explicit agent keys for
     **Application** connections with server-side credentials;
@@ -59,7 +61,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 | Stdio bridge unit checks | **3 passed** (`node:test`) | No stdout diagnostics, no credential printing, HTTPS requirement for remote URLs |
 | Accessibility | **0 axe WCAG A/AA violations** on 6 core surfaces | Automated check only; not a manual audit |
 | Screenshots | **13 captured** | Light, dark, and mobile from the built UI ([index](docs/screenshots/README.md)) |
-| Live Microsoft 365 | **Not verified** | No tenant credentials used; Entra/Graph/OBO/application calls have not been run live |
+| Live Microsoft 365 | **Mode A core validated 2026-12-19; OBO/application unverified** | Private operator-authorized tenant: real Entra code+PKCE/consent, encrypted MSAL refresh, five delegated Graph reads, one approval-gated self-email, concurrency, and revoke/401/cache scrub; ephemeral app deleted. See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). OBO, application permissions, Conditional Access/MFA denial, other tools/tenants, and Docker/Kubernetes runtime were not live-validated |
 | Containers / Kubernetes | **Not run** | Docker/Helm/K8s unavailable in the authoring environment; assets statically validated |
 | Helm chart | **Linted/rendered offline** with Helm 3.19.0 | Strict lint, default/alternate renders, schema guards; no Kubernetes cluster install |
 
@@ -67,10 +69,12 @@ Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QU
 
 ## Not implemented / not claimed
 
-- Live-tenant verification of Mode A consent, Conditional Access, or Graph token refresh (the
-  flow is implemented and offline-tested only; it is disabled by default).
+- Live-tenant verification beyond the recorded 2026-12-19 Mode A core validation: OBO, application
+  credentials/app roles, Conditional Access/MFA denial paths, cross-tenant/incomplete consent,
+  other Graph tools/tenants, and your own deployment's Mode A configuration remain unverified.
 - **Work IQ** tools (research only; see [WORK_IQ_LIMITATIONS.md](docs/research/WORK_IQ_LIMITATIONS.md)).
-- Live Microsoft Graph reads/writes, live OBO exchange, app-role consent, or tenant validation.
+- Live OBO exchange, application-permission Graph calls, app-role consent, and live validation
+  beyond the recorded Mode A run and its five reads/self-email.
 - PostgreSQL, Redis/Valkey, distributed rate limiting, multi-replica coordination, or HA.
 - Historical schema upgrade/rollback rehearsals beyond the initial migration (startup applies
   versioned EF Core migrations; SQLite only).

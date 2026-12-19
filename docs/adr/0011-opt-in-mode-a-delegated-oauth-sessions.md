@@ -1,6 +1,6 @@
 # ADR 0011: Opt-in Mode A delegated OAuth with bounded gateway sessions
 
-**Status:** Accepted for alpha; offline-verified only; live validation and distributed coordination pending.
+**Status:** Accepted for alpha; offline-verified and core Mode A flow live-validated on 2026-12-19 in one private tenant ([LIVE_VALIDATION.md](../LIVE_VALIDATION.md)); distributed coordination, CA/MFA denial, expiry sweep, and production deployment validation pending.
 
 ## Context
 
@@ -50,8 +50,12 @@ identity would silently elevate privilege.
 
 - Offline tests using recorded OAuth/Graph doubles cover PKCE/state/form_post, tenant and consent
   rejection, one-time session issuance, read + approval-gated write, cache rotation, revoke,
-  expiry, disabled agent, audit redaction, and no fallback. Live Entra consent/MFA/Conditional
-  Access/refresh behavior remains unverified and must be validated before production use.
+  expiry, disabled agent, audit redaction, and no fallback. On 2026-12-19 one private operator
+  tenant additionally validated real Entra consent, code exchange, encrypted cache/silent refresh,
+  five Graph reads, one approval-gated self-email, concurrent calls, and immediate revoke/cache
+  scrub ([report](../LIVE_VALIDATION.md)); the ephemeral app was deleted. MFA/Conditional Access
+  denial, incomplete/cross-tenant consent, real-time expiry sweep, other tenants/tools, and
+  multi-node behavior remain unverified and must be tested before production use.
 - SQLite and the per-session refresh lock remain single-node. Distributed operation requires
   cross-instance session/cache coordination and a shared rate limiter. Losing the Data Protection
   key ring invalidates cached sessions (re-authenticate); revocation blocks the gateway credential

@@ -8,6 +8,7 @@ import type { Diagnostics } from '../lib/types';
 
 function matrixTone(status: string): 'success' | 'warning' | 'danger' | 'informative' | 'subtle' {
   if (status.startsWith('exercised') || status === 'healthy' || status === 'pass') return 'success';
+  if (status.startsWith('live-verified')) return 'success';
   if (status.startsWith('not-implemented') || status.startsWith('not_implemented')) return 'danger';
   if (status.startsWith('live-unverified') || status.includes('fail-closed') || status.includes('unverified')) return 'warning';
   if (status.startsWith('synthetic')) return 'informative';
@@ -51,8 +52,8 @@ export function DiagnosticsPage() {
         }
       />
       {diagnostics.error && diagnostics.data && <ErrorPanel title="Refresh failed — showing last loaded diagnostics" message={diagnostics.error} onRetry={diagnostics.reload} />}
-      <NoticeBar intent="warning" title="No live Microsoft 365 validation is claimed">
-        This deployment has not verified live interactive delegated consent, Work IQ, or live Graph calls against a real tenant unless a separate credentialed validation run is recorded. Mode A OAuth is fixture-tested offline only. The matrix below distinguishes synthetic, fixture-tested, live-unverified, and not-implemented capabilities.
+      <NoticeBar intent="info" title="Maintainer live validation does not replace your deployment check">
+        On 2026-12-19 the Mode A browser flow, five delegated Graph reads, one approval-gated self-email write, concurrent refresh, and immediate revocation were live-validated in a private test tenant; see <code>docs/LIVE_VALIDATION.md</code>. OBO, application-permission calls, the other Graph tools, and Work IQ remain live-unverified. Run your own credentialed validation for this deployment before exposing tenant data.
       </NoticeBar>
       <div className="diagnostic-meta">
         <span>
@@ -149,7 +150,7 @@ export function DiagnosticsPage() {
                   {data.authentication.delegatedInteractiveSessions.enabled ? 'Enabled' : 'Disabled'}
                 </Badge>{' '}
                 {data.authentication.delegatedInteractiveSessions.implemented ? 'Implemented (authorization code + PKCE, form_post callback, encrypted per-session MSAL cache).' : 'Not implemented.'}{' '}
-                Active sessions: <strong>{data.authentication.delegatedInteractiveSessions.activeSessions}</strong> · session TTL <strong>{data.authentication.delegatedInteractiveSessions.sessionTtlMinutes} min</strong>. Live tenant sign-in and Graph refresh remain unverified; no fallback to app-only or synthetic identity exists.
+                Active sessions: <strong>{data.authentication.delegatedInteractiveSessions.activeSessions}</strong> · session TTL <strong>{data.authentication.delegatedInteractiveSessions.sessionTtlMinutes} min</strong>. Core sign-in/refresh/revoke was live-validated by maintainers on 2026-12-19 in one private tenant; validate your own tenant and review limitations in <code>docs/LIVE_VALIDATION.md</code>. No fallback to app-only or synthetic identity exists.
               </dd>
             </div>
           </dl>

@@ -33,11 +33,13 @@ schemas, and behavior may change. This is **not** a production release.
   (only SHA-256 stored), Data-Protection-encrypted per-session MSAL user cache refreshed under a
   per-session lock, per-request binding/expiry/revocation checks, no fallback, hash-chained audit
   events, admin list/revoke APIs, and a confirmed Security console revoke dialog with a Vitest
-  component test. Five offline fixture tests (`DelegatedOAuthModeATests`) cover issue/replay,
+  component test. Eight offline fixture tests (`DelegatedOAuthModeATests`) cover issue/replay,
   wrong tenant/partial consent/denial/state expiry, read + approved write, cache rotation,
   revoke/expiry/disabled agent, encrypted-cache scrubbing on revocation and expired-session
   maintenance, and safety of disabled/unsafe configuration. The Security console can also generate
-  and copy a delegated agent sign-in link. Live Entra consent and refresh remain unverified.
+  and copy a delegated agent sign-in link. Core Mode A was live-validated on 2026-12-19 in one
+  private operator tenant; OBO, application permissions, denial paths, expiry sweep, and other
+  tools/tenants remain unverified.
 - EF Core migration `AddDelegatedOAuthSessions` adds the encrypted cache/account/revocation columns,
   unique session token hash index, and `DelegatedOAuthRequests` table. Helm `delegatedOAuth.*`
   values/schema (HTTPS-only callback), schema guard test, Compose/.env/Production examples.
@@ -49,6 +51,12 @@ schemas, and behavior may change. This is **not** a production release.
   `http.trustedProxies`); correlated lifecycle audit and attributed revocation; revoked session
   view returned directly by revoke API; MSAL account/object ID cross-checks; tests now 68 backend /
   31 Security.
+- Private-tenant Mode A live validation record (`docs/LIVE_VALIDATION.md`): real Entra consent and
+  code+PKCE callback, MSAL encrypted cache/silent refresh, six least-privilege scopes, five live
+  Graph reads, one approval-gated self-addressed email, concurrent refresh, immediate revoke/401 +
+  cache scrub, and audit-chain verification; ephemeral app deleted afterward. Diagnostics matrix
+  updated to distinguish partial Graph live validation and this single-tenant Mode A evidence from
+  still-live-unverified OBO/application/Work IQ paths.
 
 ### Fixed / hardened
 
