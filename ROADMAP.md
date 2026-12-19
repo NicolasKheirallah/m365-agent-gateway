@@ -84,6 +84,11 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       scoping), Conditional Access/CAE claim handling documentation.
 - [ ] Harden token validation configuration: explicit HTTPS-only authority hosts, key rotation/
       refresh tests, OpenID metadata failure behaviour, optional downstream proof-of-possession.
+      Progress (2026-12-19): optional PKCS#12 Data Protection key-ring certificate encryption
+      with startup validity checks and Production findings; optional global local-agent-key max
+      age and source IPv4/IPv6 CIDR allowlist with audit reasons and diagnostics. ADR 0013
+      records the opt-in decision; HSM/KMS, per-agent lifecycle/CIDR and automatic rotation remain
+      open.
       Progress (2026-12-19): HTTPS-only authority origin validation and unknown-signing-key
       metadata refresh tests are implemented, including real ConfigurationManager rollover and
       unknown-kid refresh cooldown and expiry using injected time; initial and rollover OpenID

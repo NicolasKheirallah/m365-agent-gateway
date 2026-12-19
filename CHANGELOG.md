@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added ADR 0013 documenting opt-in PKCS#12 Data Protection key-ring encryption, global agent-key max age/source CIDRs, audit/error behavior, Production diagnostics and residual limits. Updated ADR index, roadmap progress and ADR count; static verifiers pass with 126 backend tests unchanged.
+
 - Hardened key-ring certificate loading errors: wrap PKCS#12 CryptographicException in InvalidOperationException naming CertificatePath/CertificatePassword, preserving inner exception without echoing password. Security regression wrong-password startup asserts safe message and no secret in error text. Backend 126 tests (84 Security); update counts/evidence/auth/inventory/changelog.
 
 - Production `/api/admin/security` now emits low `agent_key_source_restriction_disabled` when AgentKeys:AllowedSourceCidrs is empty, with exact egress CIDR remediation. Extended Production overview test; verified encrypted Production host with MaxAgeDays=30 and loopback CIDR omits both agent-key findings. 125 backend tests (83 Security); update auth/threat/inventory/scorecard stale MCP count/changelog.
