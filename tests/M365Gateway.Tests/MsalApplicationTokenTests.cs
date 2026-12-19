@@ -1,0 +1,64 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using M365Gateway.Core.Auth;
+using M365Gateway.Infrastructure;
+using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Security;
+using Xunit;
+
+namespace M365Gateway.Tests;
+
+[Trait("Category", "Security")]
+public sealed class MsalApplicationTokenTests
+{
+    [Fact]
+    public void Application_token_scope_uses_graph_default_not_an_individual_permission()
+    {
+        Assert.Equal(["https://graph.microsoft.com/.default"], MsalConnectionTokenService.ApplicationTokenScopes);
+        Assert.DoesNotContain("Sites.Read.All", MsalConnectionTokenService.ApplicationTokenScopes);
+        Assert.DoesNotContain("Files.Read.All", MsalConnectionTokenService.ApplicationTokenScopes);
+    }
+
+    [Fact]
+    public void Msal_application_factory_is_singleton_and_reuses_one_client_app_per_connection()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "m365-msal-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var settings = new Dictionary<string, string?>
+            {
+                ["Gateway:DataDirectory"] = directory,
+                ["Gateway:ConnectionCredentials:conn_reuse_test:Kind"] = "ClientSecret",
+                ["Gateway:ConnectionCredentials:conn_reuse_test:ClientSecret"] = "fixture-only-not-a-real-secret",
+            };
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            var services = new ServiceCollection();
+            services.AddGatewayInfrastructure(configuration, directory);
+            Assert.Equal(ServiceLifetime.Singleton,
+                services.Single(d => d.ServiceType == typeof(MsalClientApplicationFactory)).Lifetime);
+            Assert.Equal(ServiceLifetime.Scoped,
+                services.Single(d => d.ServiceType == typeof(MsalConnectionTokenService)).Lifetime);
+
+            var factory = new MsalClientApplicationFactory(configuration, Options.Create(new GatewaySettings()));
+            var connection = new ConnectionEntity
+            {
+                Id = "conn_reuse_test",
+                Name = "Reuse fixture",
+                Provider = "graph",
+                TenantId = Guid.NewGuid().ToString(),
+                ClientId = Guid.NewGuid().ToString(),
+                AuthenticationMode = AuthenticationMode.OnBehalfOf,
+            };
+            var first = factory.GetOrCreate(connection);
+            var second = factory.GetOrCreate(connection);
+            Assert.Same(first, second);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}

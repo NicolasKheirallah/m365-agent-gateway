@@ -163,8 +163,10 @@ Environment variables use double underscores for configuration sections. See
 
 Not executed in this repository; complete in your tenant and record evidence:
 
-1. Register the gateway API app; expose scope `access_as_user`; record its client ID and use
-   `api://<gateway-client-id>` (or verified custom audience) as `Gateway:Entra:GatewayAudience`.
+1. Register the gateway API app; expose scope `access_as_user`; record its client ID and set
+   `Gateway:Entra:GatewayAudience` to the exact `aud` Entra issues (for a v2 API app in the
+   2026-12-19 live run this was the client-ID GUID, not `api://<client-id>`; v1/custom audiences
+   can differ). Decode a test token to confirm `aud`.
 2. Register each calling client application allowed to obtain user tokens; add its client ID to
    `AllowedClientIds`. Grant delegated permission to the gateway scope and configure pre-consent
    where needed.

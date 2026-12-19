@@ -4,11 +4,14 @@ This document describes the implemented authentication paths and how to configur
 substitute for Microsoft Entra documentation; see the dated research in
 [AUTHENTICATION_MODELS.md](docs/research/AUTHENTICATION_MODELS.md). Modes B (**On-Behalf-Of**), C
 (**Application**), and opt-in Mode A (**interactive delegated OAuth**, authorization code + PKCE)
-are implemented and fixture-tested offline. Mode A's core browser consent, encrypted refresh,
-five Graph reads, approval-gated self-email, and revocation were additionally live-validated on
-2026-12-19 in one private test tenant ([sanitized report](docs/LIVE_VALIDATION.md)); Modes B/C,
-OBO, application permissions, Conditional Access/MFA denial, and other tools/tenants remain
-**live-unverified**. **Not implemented:** Work IQ tools; that path fails closed.
+are implemented and fixture-tested offline. Core flows of all three modes were additionally
+live-validated on 2026-12-19 in one private test tenant ([sanitized report](docs/LIVE_VALIDATION.md)):
+Mode A consent/code exchange/encrypted refresh/five reads/self-email/revocation; Mode B real Entra
+user-token validation, OBO exchange, five reads and approval-gated self-email; Mode C app-only
+`list_sites`/`get_site`/`list_drives`. Conditional Access/MFA and consent-denial paths, four
+unexercised tools, certificate/assertion/managed-identity credentials, Gateway.Administrator
+Entra tokens, and other tenants remain **live-unverified**. **Not implemented:** Work IQ tools;
+that path fails closed.
 
 ## Surface-to-credential matrix
 
@@ -74,7 +77,7 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
   "Gateway": {
     "Entra": {
       "AuthorityHost": "https://login.microsoftonline.com",
-      "GatewayAudience": "api://<gateway-app-client-id>",
+      "GatewayAudience": "<exact-aud-issued-for-gateway-api>",
       "ApiScope": "access_as_user",
       "AllowedClientIds": ["<calling-client-app-id>"],
       "AllowedTenants": ["<onboarding-tenant-guid>"],
@@ -86,6 +89,9 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
 
 Environment form: `Gateway__Entra__GatewayAudience`, `Gateway__Entra__AllowedClientIds__0`,
 `Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
+`GatewayAudience` must equal the exact `aud` claim Entra issues. For a v2 API app (as exercised in
+the 2026-12-19 live run) this was the API app's **client-ID GUID**, not `api://<client-id>`; a
+v1/custom API audience can differ. Decode a test access token and configure the observed `aud`.
 
 ### Validation performed
 
@@ -155,8 +161,11 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
   required app roles. Only four tools support Application mode:
   `m365_get_file_metadata`, `m365_list_sites`, `m365_get_site`, `m365_list_drives`. Write tools are
   delegated-only and never run app-only.
-- Token caching is MSAL's in-memory per-connection app cache in this process; no persistent
-  distributed token cache.
+- Token acquisition requests Microsoft Graph's `/.default` scope (client-credential and managed
+  identity flows require it); least privilege is enforced by checking the token's granted app roles
+  against the tool's application-permission contract. Token/application caching is MSAL's
+  in-memory per-connection cache shared process-wide via a singleton MSAL client factory; no
+  persistent distributed token cache.
 - The Admin API `POST /connections/{id}/test` for Application connections checks credential
   presence and may acquire a token for `Sites.Read.All`; it **does not call Graph** and does not
   prove tenant app-role consent. OBO test is non-interactive and reports `unverified`.
@@ -170,6 +179,19 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
   exchanges its own credentials server-side.
 - **Cross-tenant app-only allowlists:** Application connections use the configured tenant + server
   credential; choose tenant and app roles carefully.
+
+### Live validation status (2026-12-19)
+
+The core Mode B and Mode C paths were live-validated in one private tenant using ephemeral apps
+that were deleted afterward: real Entra user-token signature/issuer/audience/tenant/client/scope
+validation, OBO agent mapping and five delegated Graph reads plus an approval-gated self-email,
+valid-user-token admin `403` and tampered-token `401`, and app-only client-credential calls for
+`m365_list_sites`, `m365_get_site`, and `m365_list_drives`. This run exposed and fixed a real
+app-only defect (individual permission scopes instead of `https://graph.microsoft.com/.default`).
+See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). Not yet live-validated: certificate/
+assertion/managed-identity credentials, other Graph tools including Teams writes,
+Gateway.Administrator Entra tokens, MFA/Conditional Access/expiry/revocation denial paths,
+other tenants, and multi-node/runtime deployment.
 
 ## Mode A: interactive delegated OAuth (opt-in)
 

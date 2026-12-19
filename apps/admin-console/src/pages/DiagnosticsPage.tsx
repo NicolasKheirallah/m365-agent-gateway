@@ -9,6 +9,7 @@ import type { Diagnostics } from '../lib/types';
 function matrixTone(status: string): 'success' | 'warning' | 'danger' | 'informative' | 'subtle' {
   if (status.startsWith('exercised') || status === 'healthy' || status === 'pass') return 'success';
   if (status.startsWith('live-verified')) return 'success';
+  if (status.startsWith('partially-live-verified')) return 'informative';
   if (status.startsWith('not-implemented') || status.startsWith('not_implemented')) return 'danger';
   if (status.startsWith('live-unverified') || status.includes('fail-closed') || status.includes('unverified')) return 'warning';
   if (status.startsWith('synthetic')) return 'informative';
@@ -53,7 +54,7 @@ export function DiagnosticsPage() {
       />
       {diagnostics.error && diagnostics.data && <ErrorPanel title="Refresh failed — showing last loaded diagnostics" message={diagnostics.error} onRetry={diagnostics.reload} />}
       <NoticeBar intent="info" title="Maintainer live validation does not replace your deployment check">
-        On 2026-12-19 the Mode A browser flow, five delegated Graph reads, one approval-gated self-email write, concurrent refresh, and immediate revocation were live-validated in a private test tenant; see <code>docs/LIVE_VALIDATION.md</code>. OBO, application-permission calls, the other Graph tools, and Work IQ remain live-unverified. Run your own credentialed validation for this deployment before exposing tenant data.
+        On 2026-12-19 maintainers live-validated Mode A, Entra JWT validation, On-Behalf-Of exchange, application-permission Graph reads, one approval-gated self-email per delegated flow, and immediate revocation in a private test tenant; see <code>docs/LIVE_VALIDATION.md</code>. Three Graph tools, Teams writes, Work IQ, MFA/CA denial paths, and other tenants remain live-unverified. Run your own credentialed validation for this deployment before exposing tenant data.
       </NoticeBar>
       <div className="diagnostic-meta">
         <span>
@@ -140,7 +141,7 @@ export function DiagnosticsPage() {
             <div>
               <dt>Entra token validation</dt>
               <dd>
-                Audience configured: <strong>{validation.audienceConfigured ? 'yes' : 'no'}</strong> · allowed client IDs: <strong>{validation.allowedClients}</strong>. Live validation performed: <strong>{validation.liveValidationPerformed ? 'yes' : 'no'}</strong>. Signed-token behavior is fixture-tested offline; a live Entra tenant has not been verified by this runtime.
+                Audience configured: <strong>{validation.audienceConfigured ? 'yes' : 'no'}</strong> · allowed client IDs: <strong>{validation.allowedClients}</strong>. Live validation performed: <strong>{validation.liveValidationPerformed ? 'yes' : 'no'}</strong>. Maintainers live-validated the OBO user-token path on 2026-12-19; MFA/Conditional Access denial, Administrator-role tokens in other tenants, and your own deployment configuration require separate validation.
               </dd>
             </div>
             <div>

@@ -1,12 +1,8 @@
-using System.Collections.Concurrent;
-using System.Security.Cryptography.X509Certificates;
 using Azure.Core;
 using Azure.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.Identity.Client;
 using Microsoft.IdentityModel.JsonWebTokens;
 using M365Gateway.Core.Providers;
@@ -39,8 +35,7 @@ public interface IApplicationTokenProvider
 /// authentication mode, and target Graph scope. There is no silent fallback between modes.
 /// </summary>
 public sealed class MsalConnectionTokenService(
-    IConfiguration configuration,
-    IOptions<GatewaySettings> settings,
+    MsalClientApplicationFactory msalApplications,
     GatewayDbContext db,
     TimeProvider timeProvider,
     IDelegatedOAuthClient delegatedOAuthClient,
@@ -48,7 +43,13 @@ public sealed class MsalConnectionTokenService(
     ILogger<MsalConnectionTokenService> logger) : IOnBehalfOfTokenProvider, IApplicationTokenProvider, IDelegatedTokenProvider
 {
     public const string GraphScopePrefix = "https://graph.microsoft.com/";
-    private readonly ConcurrentDictionary<string, IConfidentialClientApplication> _apps = new(StringComparer.Ordinal);
+    /// <summary>
+    /// App-only client-credential and managed-identity requests use the Graph resource's
+    /// <c>/.default</c> scope. Individual permission names (for example Sites.Read.All) are
+    /// rejected by Entra with invalid_scope for client credentials; least privilege is enforced
+    /// by checking the granted app roles against each tool's application permission contract.
+    /// </summary>
+    public static IReadOnlyList<string> ApplicationTokenScopes { get; } = [$"{GraphScopePrefix}.default"];
 
     public async Task<TokenAcquisitionResult> ExchangeAsync(
         string connectionId,
@@ -77,7 +78,7 @@ public sealed class MsalConnectionTokenService(
 
         try
         {
-            var app = GetOrBuildApp(connection);
+            var app = msalApplications.GetOrCreate(connection);
             var scopes = ToGraphScopes(graphPermissions);
             var result = await app.AcquireTokenOnBehalfOf(scopes, new UserAssertion(incomingUserAssertion))
                 .ExecuteAsync(cancellationToken);
@@ -124,7 +125,7 @@ public sealed class MsalConnectionTokenService(
             return Fail("auth_mode_mismatch", "This connection is not configured for application-only authentication.");
         }
 
-        var credentialSettings = ReadCredentialSettings(connectionId);
+        var credentialSettings = msalApplications.ReadCredentialSettings(connectionId);
         if (credentialSettings.Kind == ConnectionCredentialKind.ManagedIdentity)
         {
             try
@@ -133,7 +134,7 @@ public sealed class MsalConnectionTokenService(
                     string.IsNullOrWhiteSpace(credentialSettings.ManagedIdentityClientId)
                         ? ManagedIdentityId.SystemAssigned
                         : ManagedIdentityId.FromUserAssignedClientId(credentialSettings.ManagedIdentityClientId));
-                var scopes = ToGraphScopes(graphPermissions);
+                var scopes = ApplicationTokenScopes;
                 var accessToken = await credential.GetTokenAsync(new TokenRequestContext(scopes.ToArray()), cancellationToken);
                 var (tokenScopes, tokenRoles) = ReadJwtClaims(accessToken.Token);
                 return TokenSuccess(accessToken.Token, accessToken.ExpiresOn, tokenScopes, tokenRoles);
@@ -157,9 +158,8 @@ public sealed class MsalConnectionTokenService(
 
         try
         {
-            var app = GetOrBuildApp(connection);
-            var scopes = ToGraphScopes(graphPermissions);
-            var result = await app.AcquireTokenForClient(scopes).ExecuteAsync(cancellationToken);
+            var app = msalApplications.GetOrCreate(connection);
+            var result = await app.AcquireTokenForClient(ApplicationTokenScopes).ExecuteAsync(cancellationToken);
             return Success(result, isSynthetic: false);
         }
         catch (MsalServiceException ex)
@@ -287,65 +287,6 @@ public sealed class MsalConnectionTokenService(
             ? permission[GraphScopePrefix.Length..]
             : permission;
 
-    private IConfidentialClientApplication GetOrBuildApp(ConnectionEntity connection)
-    {
-        if (_apps.TryGetValue(connection.Id, out var existing)) return existing;
-
-        var credentials = ReadCredentialSettings(connection.Id);
-        if (!credentials.IsConfigured())
-        {
-            throw new MsalClientException("credential_not_configured", "No client credential is configured for this connection.");
-        }
-
-        var authority = settings.Value.Entra.AuthorityHost.TrimEnd('/');
-        var builder = ConfidentialClientApplicationBuilder
-            .Create(connection.ClientId)
-            .WithAuthority(new Uri($"{authority}/{connection.TenantId}"), validateAuthority: true)
-            .WithTenantId(connection.TenantId)
-            .WithRedirectUri("http://localhost/unused");
-
-        switch (credentials.Kind)
-        {
-            case ConnectionCredentialKind.ClientSecret:
-                builder = builder.WithClientSecret(credentials.ClientSecret);
-                break;
-            case ConnectionCredentialKind.ClientCertificate:
-                builder = builder.WithCertificate(LoadCertificate(credentials));
-                break;
-            case ConnectionCredentialKind.ClientAssertionFile:
-                var path = credentials.ClientAssertionFile!;
-                builder = builder.WithClientAssertion(async ct => (await File.ReadAllTextAsync(path, ct)).Trim());
-                break;
-            case ConnectionCredentialKind.ManagedIdentity:
-                throw new MsalClientException("credential_kind_not_supported_for_msal", "Managed identity is handled by Azure.Identity for client-credential flows and cannot be used for OBO.");
-            default:
-                throw new MsalClientException("credential_kind_not_supported", "The configured credential kind is not supported.");
-        }
-
-        var app = builder.Build();
-        return _apps.GetOrAdd(connection.Id, app);
-    }
-
-    private static X509Certificate2 LoadCertificate(ConnectionCredentialSettings credentials)
-    {
-        var path = credentials.CertificatePath ?? throw new InvalidOperationException("Certificate path missing.");
-        if (path.EndsWith(".pem", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".crt", StringComparison.OrdinalIgnoreCase))
-        {
-            return string.IsNullOrEmpty(credentials.CertificatePassword)
-                ? X509Certificate2.CreateFromPemFile(path)
-                : X509Certificate2.CreateFromEncryptedPemFile(path, credentials.CertificatePassword);
-        }
-        return X509CertificateLoader.LoadPkcs12FromFile(path, credentials.CertificatePassword);
-    }
-
-    private ConnectionCredentialSettings ReadCredentialSettings(string connectionId)
-    {
-        var section = configuration.GetSection($"Gateway:ConnectionCredentials:{connectionId}");
-        var value = new ConnectionCredentialSettings();
-        section.Bind(value);
-        return value;
-    }
-
     private static List<string> ToGraphScopes(IReadOnlyList<string> permissions) =>
         permissions.Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(p => p.StartsWith(GraphScopePrefix, StringComparison.OrdinalIgnoreCase) ? p : GraphScopePrefix + p)
@@ -409,6 +350,12 @@ public sealed class MsalConnectionTokenService(
     private static TokenAcquisitionResult MapServiceError(MsalServiceException ex)
     {
         var error = ex.ErrorCode ?? string.Empty;
+        if (error.Contains("invalid_scope", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("invalid_client", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("unauthorized_client", StringComparison.OrdinalIgnoreCase))
+        {
+            return Fail("token_configuration_error", "Microsoft Entra rejected the configured client or scope for this operation.");
+        }
         if (error.Contains("interaction_required", StringComparison.OrdinalIgnoreCase) ||
             error.Contains("consent_required", StringComparison.OrdinalIgnoreCase) ||
             error.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase) ||

@@ -38,8 +38,8 @@ schemas, and behavior may change. This is **not** a production release.
   revoke/expiry/disabled agent, encrypted-cache scrubbing on revocation and expired-session
   maintenance, and safety of disabled/unsafe configuration. The Security console can also generate
   and copy a delegated agent sign-in link. Core Mode A was live-validated on 2026-12-19 in one
-  private operator tenant; OBO, application permissions, denial paths, expiry sweep, and other
-  tools/tenants remain unverified.
+  private operator tenant; Mode B/C core runs followed (below). Denial paths, expiry sweep,
+  three Graph/Teams tools, and other tenants remain unverified.
 - EF Core migration `AddDelegatedOAuthSessions` adds the encrypted cache/account/revocation columns,
   unique session token hash index, and `DelegatedOAuthRequests` table. Helm `delegatedOAuth.*`
   values/schema (HTTPS-only callback), schema guard test, Compose/.env/Production examples.
@@ -49,14 +49,23 @@ schemas, and behavior may change. This is **not** a production release.
   delegated token acquisition; unconditional deny rules excluded from consent scope planning;
   trusted-proxy/CIDR-aware client IP resolution for OAuth rate-limit buckets (Helm
   `http.trustedProxies`); correlated lifecycle audit and attributed revocation; revoked session
-  view returned directly by revoke API; MSAL account/object ID cross-checks; tests now 68 backend /
-  31 Security.
+  view returned directly by revoke API; MSAL account/object ID cross-checks.
 - Private-tenant Mode A live validation record (`docs/LIVE_VALIDATION.md`): real Entra consent and
   code+PKCE callback, MSAL encrypted cache/silent refresh, six least-privilege scopes, five live
   Graph reads, one approval-gated self-addressed email, concurrent refresh, immediate revoke/401 +
   cache scrub, and audit-chain verification; ephemeral app deleted afterward. Diagnostics matrix
   updated to distinguish partial Graph live validation and this single-tenant Mode A evidence from
-  still-live-unverified OBO/application/Work IQ paths.
+  still-live-unverified paths.
+- Private-tenant Mode B/C live validation (`docs/LIVE_VALIDATION.md`): real client-app user token
+  validated for gateway API scope with exact v2 `aud` (docs/examples corrected from `api://...`
+  to the observed client-ID GUID), OBO agent mapping and exchange for five Graph reads plus one
+  approval-gated self-addressed email, valid user token admin `403`, tampered token `401`;
+  application-only `list_sites`/`get_site`/`list_drives` using client credentials. Live testing
+  found and fixed application token acquisition requesting individual scopes instead of
+  `https://graph.microsoft.com/.default`; `invalid_scope`/`invalid_client`/`unauthorized_client`
+  now map to safe `token_configuration_error`; MSAL confidential clients/token caches moved to
+  singleton `MsalClientApplicationFactory` across scoped request services. Added 2 Security tests
+  (70 backend / 33 Security total). Ephemeral API and client apps deleted after the run.
 
 ### Fixed / hardened
 

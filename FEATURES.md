@@ -23,8 +23,8 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 
 | Mode / feature | Status | Evidence / boundary |
 |---|---|---|
-| Mode B: Entra user token validation + MSAL On-Behalf-Of exchange | Offline-verified with generated keys + fake token provider; **live-unverified** | 11 token validator tests; OBO fixture call succeeds; signed fixture doesn't contact Microsoft |
-| Mode C: explicit Application connection (agent API key + server-side credential) | Offline-verified with fixture provider; **live-unverified** | Application mode rejects user tokens; effective app permission checked; app credential configured out of band |
+| Mode B: Entra user token validation + MSAL On-Behalf-Of exchange | Offline-verified plus **core path live-validated 2026-12-19**; CA/MFA denial, expiry, admin-role tokens, other tenants remain live-unverified | 11 token validator tests; OBO fixture call succeeds; private-tenant run issued a real client-app user token for the gateway API scope, validated signature/issuer/exact audience/client/scope/tenant, mapped the OBO agent, completed five Graph reads + approval-gated self-email, rejected admin API `403` and tampered token `401` ([report](docs/LIVE_VALIDATION.md)) |
+| Mode C: explicit Application connection (agent API key + server-side credential) | Offline-verified plus **core app-only path live-validated 2026-12-19**; other tools/credentials/tenants remain live-unverified | Application mode rejects user tokens; effective app roles checked; credential configured out of band; live client-credential flow requests Graph `/.default` and completed `m365_list_sites` (5), `m365_get_site`, and `m365_list_drives` using ephemeral app roles; singleton MSAL client cache; 2 added Security scope/cache tests ([report](docs/LIVE_VALIDATION.md)) |
 | Gateway agent API keys | Offline-verified | `m365agt_` 256-bit random, shown once, SHA-256 stored; rejected on admin API and on OBO/Delegated/WorkIq connections; rotate/disable/enable/revoke |
 | Bootstrap administrator key | Offline-verified | `m365adm_`, local dev file or env; Production requires explicit `AllowBootstrapKey=true` and strong key; not Entra |
 | Entra administrator tokens (`Gateway.Administrator` role) | Offline-verified with fixtures; **live-unverified** | Validated audience/issuer/tenant/allowed client/scope/role; role required for admin API |
@@ -54,16 +54,20 @@ validation), least-privilege permission declarations, risk, sensitivity, rate ca
 | `m365_post_teams_message` | Write | Medium / Confidential | `ChannelMessage.Send` | — (delegated only) | **Always** |
 
 Provider behavior: **mock** returns synthetic data for all 11; **Graph adapter** is implemented with
-typed/metadata-only Graph SDK calls and one raw Kiota request for search, but **live-unverified**.
+typed/metadata-only Graph SDK calls and one raw Kiota request for search. Eight of eleven tools
+were live-validated in the 2026-12-19 private-tenant runs (`m365_get_file_metadata`,
+`m365_get_message_metadata`, and `m365_post_teams_message` remain live-unverified).
 Output sanitization strips/redacts token, content, and message-body fields; envelope provenance
 labels synthetic vs not.
 
 Authentication-mode support is per tool: `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, and `m365_list_drives` support `mockDelegated`, `onBehalfOf`, `delegated`, and
 `application`; the other tools are delegated modes only (`mockDelegated`, `onBehalfOf`, `delegated`).
-Executable modes in this slice are mock, OBO (fixture-verified offline), Application
-(fixture-verified offline), and opt-in `delegated` Mode A (fixture-verified offline; live consent
-and Graph refresh unverified). Live Microsoft calls are not claimed for any mode.
+Executable modes are mock, OBO (live-validated core: user JWT validation, exchange, five reads,
+self-email), Application (live-validated core: list/get sites and list drives), and opt-in
+`delegated` Mode A (live-validated core: consent/exchange/encrypted refresh, five reads,
+self-email, concurrency, revoke). Remaining unverified areas are listed in
+[docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
 
 ## Policy and approvals
 

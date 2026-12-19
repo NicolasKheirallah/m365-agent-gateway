@@ -14,12 +14,12 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 187 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 193 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
-  EXPECT: `Passed!  - Failed:     0, Passed:    68`
-  EVIDENCE (2026-12-19): Release build 0 warnings/0 errors (`TreatWarningsAsErrors=true`), full suite 68 passed / 0 failed / 0 skipped. Includes migrations/WAL/idempotence for two migrations, readiness fault handling, Entra-admin onboarding, valid-write replay, cancelled-write terminal bookkeeping, and 8 Mode A fixture tests plus trusted-proxy IP tests. Exercises deterministic offline fixtures, not live Microsoft services.
+  EXPECT: `Passed!  - Failed:     0, Passed:    70`
+  EVIDENCE (2026-12-19): Release build 0 warnings/0 errors (`TreatWarningsAsErrors=true`), full suite 70 passed / 0 failed / 0 skipped. Includes migrations/WAL/idempotence for two migrations, readiness fault handling, Entra-admin onboarding, valid-write replay, cancelled-write terminal bookkeeping, 8 Mode A fixture tests, trusted-proxy IP tests, and 2 MSAL application tests (`.default` scope and singleton client cache). Offline fixtures plus separate recorded private-tenant live runs below.
 
 - [x] G1.2: MCP Streamable HTTP protocol tests pass end to end with a real SDK client: initialize, list filtered tools, call read tool, deny, validate, rate limit, approval round trip.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=MCP --logger "console;verbosity=minimal"`
@@ -29,7 +29,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.3: Security gates pass: forged/invalid tokens, tenant isolation, no token passthrough/fallback, approval replay/argument substitution/expiry/policy change, audit chain integrity.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=Security --logger "console;verbosity=minimal"`
   EXPECT: Passed!
-  EVIDENCE (2026-12-19): 31 passed / 0 failed. Includes forged/expired/wrong-tenant JWT cases, Entra validation, OBO/application fixture flows, no fallback, approval substitution/replay/policy-version/expiry, valid write once, in-flight cancellation → Indeterminate, indeterminate write output, four Entra-admin onboarding tests, eight Mode A tests (PKCE/form_post/state one-time + replay audit, wrong tenant/partial consent/denial/state expiry, read + approved write/cache refresh, revoke/expiry/agent-disable + cache scrub, concurrent refresh serialization, session-scope snapshot direct-call rejection, deny-rule scope exclusion, disabled/unsafe config), and trusted-proxy client IP resolution. **Live Entra validation is NOT verified**.
+  EVIDENCE (2026-12-19): 33 passed / 0 failed. Includes forged/expired/wrong-tenant JWT cases, Entra validation, OBO/application fixture flows, no fallback, approval substitution/replay/policy-version/expiry, valid write once, in-flight cancellation → Indeterminate, indeterminate write output, four Entra-admin onboarding tests, eight Mode A tests, trusted-proxy client IP resolution, and two MSAL application tests (`.default` scope, singleton cache). Separate private-tenant runs recorded live Entra token validation/OBO/application core flows below; CA/MFA/denial paths and other tenants remain live-unverified.
 
 - [x] G1.4: OPA/Rego and in-process policy engines pass shared policy cases plus Rego unit tests.
   CHECK: `node scripts/verify-policies.mjs`
@@ -49,7 +49,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G2.1: Critical self-review completed; findings fixed or recorded; quality scorecard and evidence audit regenerated from tested commit state.
   CHECK: `node scripts/verify-scorecard.mjs`
   EXPECT: scorecard verification passed
-  EVIDENCE (2026-12-19): passed — scorecard 11 scored areas with evidence/gaps, honest readiness levels (offline slice 8.6/10; live integration 3.0/10 reflecting the one-tenant Mode A core validation; production readiness 3.0/10; **NOT production-ready**), critical/self-review findings recorded (incl. OPA serializer, expiry worker, indeterminate/cancelled writes, startup migrations/WAL, Entra-admin onboarding, Helm rendering/schema, checksum-verified tool downloads, FluentProvider overlay, policy tabs/Axe, axe transition stabilization, MCP output-schema `$defs`, opt-in Mode A sessions plus independent review fixes, ignored source Data directory, private-tenant live validation limits), 6 priority gaps. This is a self-assessment, not external audit.
+  EVIDENCE (2026-12-19): passed — scorecard 11 scored areas with evidence/gaps, honest readiness levels (offline slice 8.6/10; live integration 3.0/10 reflecting one-tenant Mode A/B/C core validations; production readiness 3.0/10; **NOT production-ready**), critical/self-review findings recorded (incl. OPA serializer, expiry worker, indeterminate/cancelled writes, startup migrations/WAL, Entra-admin onboarding, Helm rendering/schema, checksum-verified tool downloads, FluentProvider overlay, policy tabs/Axe, axe transition stabilization, MCP output-schema `$defs`, opt-in Mode A sessions plus independent review fixes, ignored source Data directory, live-found application `.default`/MSAL cache fix, private-tenant live validation limits), 6 priority gaps. This is a self-assessment, not external audit.
 
 - [x] G2.2: Working tree clean of secrets and generated artifacts that must not ship; git commit exists; final diff inspected.
   CHECK: `node scripts/verify-hygiene.mjs`
@@ -69,7 +69,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   Helm 3.19.0 with schema guards. No image build, Compose up, cluster install, Kubernetes
   admission/NetworkPolicy run, or GitHub Actions execution is claimed.
 
-### Supplemental live validation — Mode A core flow (2026-12-19)
+### Supplemental live validation — Mode A, B, and C core flows (2026-12-19)
 
 - **Authorization:** operator explicitly authorized live testing in their private test tenant; a
   dedicated ephemeral single-tenant app was created solely for this run and deleted afterward
@@ -91,19 +91,30 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   JWT/session/admin-key markers in delegated audit metadata.
 - **Evidence:** [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). This is a one-environment
   validation, not a production deployment or certification.
-- **Still live-unverified:** OBO exchange, live gateway Entra JWT validation, application
-  permissions/app-role consent, Conditional Access/MFA denial, wrong-tenant/incomplete-consent
-  rejection, real-time expiry sweep, Teams/other Graph tools, Work IQ, other tenants/LLMs,
-  multi-replica coordination/rate limiting, reverse-proxy trusted headers, and Docker/Compose/
-  Kubernetes/CI execution. Live Microsoft OBO/application/Work IQ validation remains unverified.
+- **Second run — Mode B/C:** dedicated ephemeral API + client apps (deleted after; zero residual
+  apps/SPs) and local callback server obtained a real Entra user token (`scp=access_as_user`,
+  `aud` = API client-ID GUID — docs corrected from `api://...`). Real gateway JWT validation + OBO
+  mapping completed five delegated Graph reads and one approval-gated self-addressed email;
+  valid user token to admin API returned `403`, tampered token `401`, audit chain valid with 31
+  events. Application agent key first hit `invalid_scope`/`consent_required`: the live run exposed
+  client-credentials requesting individual scopes instead of `https://graph.microsoft.com/.default`;
+  fixed with least-privilege granted-role checks and singleton MSAL client cache, added 2 tests
+  (70/33 total), then `list_sites` (5), `get_site`, and `list_drives` completed app-only. Both
+  agents re-confirmed after cache refactor. Full sanitized record:
+  [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+- **Still live-unverified:** `m365_get_file_metadata`, `m365_get_message_metadata`,
+  `m365_post_teams_message`; certificate/assertion/managed-identity credential kinds;
+  Gateway.Administrator Entra-role onboarding; Conditional Access/MFA/consent-denial/expiry-sweep
+  paths; wrong-tenant rejection; other tenants/LLMs; multi-replica coordination/rate limiting;
+  reverse-proxy trusted headers; Work IQ; and Docker/Compose/Kubernetes/CI execution.
 
 ## Abandonments / explicit non-claims
 
 - Live Microsoft Graph/OBO/application/Work IQ validation is **not** generally met. The recorded
-  2026-12-19 supplemental run live-validated only the Mode A core flow and five delegated Graph
-  reads plus one approval-gated self-email in one private tenant. OBO, application permissions,
-  Work IQ, denial-path validation, multi-tenant/multi-node behavior, and production runtime remain
-  unverified. They are required, documented steps and are scored as unverified; they are NOT marked
-  as passing gates and no test substitutes mocks for them.
+  2026-12-19 supplemental runs live-validated core Mode A, B (gateway Entra JWT validation + OBO),
+  and C (application permissions), covering eight of eleven Graph tools in one private tenant.
+  Three tools, Work IQ, CA/MFA/denial-path validation, other credentials/tenants, multi-node
+  behavior, and production runtime remain unverified. They are required, documented steps and are
+  scored as unverified; they are NOT marked as passing gates and no test substitutes mocks for them.
 - Docker, Kubernetes, and `az`-based deployment execution are unavailable on this host. Assets may be validated statically and Helm rendered offline only; cluster deployment is not claimed.
 - Work IQ is not implemented in this slice if official interface documentation is insufficient; its limitations must be documented in the research deliverable and roadmap instead of inventing an API.

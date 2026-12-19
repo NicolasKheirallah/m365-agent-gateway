@@ -61,6 +61,7 @@ public static class DependencyInjection
         services.AddSingleton<IEntraConfigurationSource, EntraConfigurationSource>();
         services.AddSingleton<EntraTokenValidator>();
         services.AddSingleton<BootstrapAdminProvider>();
+        services.AddSingleton<MsalClientApplicationFactory>();
         services.AddScoped<MsalConnectionTokenService>();
         services.AddScoped<IOnBehalfOfTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
         services.AddScoped<IApplicationTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());

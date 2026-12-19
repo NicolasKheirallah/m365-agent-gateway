@@ -265,14 +265,12 @@ test.describe('Agent Gateway admin console', () => {
     await goTo(page, 'Diagnostics');
     await expect(page.locator('.matrix-table')).toBeVisible();
     await expect(page.locator('.matrix-table')).toContainText('Interactive delegated Mode A OAuth');
-    await expect(page.locator('.matrix-table')).toContainText(/Fixture verified live unverified/i);
     await expect(page.locator('.matrix-table')).toContainText(/Live verified/i);
     await expect(page.locator('.matrix-table')).toContainText(/Partially live verified/i);
     await expect(page.locator('.matrix-table')).toContainText('Not implemented');
     await expect(page.locator('.matrix-table')).toContainText(/exercised by automated tests/i);
-    await expect(page.locator('.matrix-table')).toContainText(/live unverified/i);
     await expect(page.getByText('Maintainer live validation does not replace your deployment check')).toBeVisible();
-    await expect(page.getByText(/OBO, application-permission calls, the other Graph tools, and Work IQ remain live-unverified/)).toBeVisible();
+    await expect(page.getByText(/Three Graph tools, Teams writes, Work IQ, MFA\/CA denial paths, and other tenants remain live-unverified/)).toBeVisible();
 
     await goTo(page, 'Settings');
     await expect(page.getByText('Read-only runtime settings')).toBeVisible();

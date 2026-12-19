@@ -1,13 +1,12 @@
-# Live tenant validation — Mode A delegated OAuth (2026-12-19)
+# Live tenant validation (2026-12-19)
 
-**Scope:** one operator-authorized, private Microsoft 365 test tenant, one dedicated ephemeral
-Microsoft Entra app registration, one Global Administrator account already signed in to Chrome.
-This supplemental live run sits beside the deterministic offline suite in [GATES.md](../GATES.md).
-It validates the **real browser → Entra → gateway → Microsoft Graph** path for Mode A; it does
-not prove production readiness or live-validate OBO, application permissions, Work IQ, other
-tenants, or every tool. No credential value, authorization code, state, PKCE verifier, session
-token, upstream token, encrypted cache, mailbox content, or personal tenant identifier is
-reproduced here.
+**Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
+account already signed in to Chrome. Two sequential supplemental runs sit beside the deterministic
+offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
+validation + On-Behalf-Of) and Mode C (application permissions) with dedicated ephemeral apps.
+They do not prove production readiness or live-validate Work IQ, other tenants, every tool, or
+every denial path. No credential value, authorization code, state, PKCE verifier, session token,
+access token, encrypted cache, mailbox content, or personal tenant identifier is reproduced here.
 
 ## Environment and isolation
 
@@ -56,9 +55,10 @@ silent refresh and concurrency serialization; delegated Graph reads for profile,
 file search, calendar view, and mail metadata; approval-gated Graph `Mail.Send`; immediate
 revocation rejection and encrypted-cache scrub; hash-chain verification and secret redaction.
 
-**Not live-validated by this run (stays unverified):** OBO exchange and gateway Entra JWT
-validation for OBO agents; application-permission / client-credential Graph flows and app roles;
-Conditional Access, MFA challenge/denial, and consent-refusal flows; wrong-tenant/cross-tenant or
+**Not live-validated by the Mode A run (later covered in part by the second run below):** OBO
+exchange and gateway Entra JWT validation for OBO agents; application-permission /
+client-credential Graph flows and app roles; Conditional Access, MFA challenge/denial, and
+consent-refusal flows; wrong-tenant/cross-tenant or
 incomplete-consent rejection (fixture-tested only); real-time session expiry sweep (fixture-tested
 only); multi-replica/distributed refresh or rate limiting; reverse-proxy/ingress trusted-header
 behavior; Docker/Compose/Kubernetes/CI execution; Teams chat write or the other Graph tools; Work IQ;
@@ -66,3 +66,56 @@ non-Entra LLM/MCP clients; and long-running/soak/load behavior. Run a fresh cred
 for each deployment, tenant, and client before production use. Overall readiness remains
 **not production-ready**; see [QUALITY_SCORECARD.md](../QUALITY_SCORECARD.md) and
 [GATES.md](../GATES.md).
+
+## Second run — Mode B OBO and Mode C application permissions (2026-12-19, 00:18–00:26 UTC)
+
+### Setup and isolation
+
+- **Gateway:** local Release build from `a0a87c4` on loopback port 5098, fresh `/tmp` SQLite data
+  directory, built-in policy engine. Mode A disabled for this run. Two isolated connections and
+  two agents were created via the admin API: one `onBehalfOf` connection/agent and one
+  `application` connection/agent.
+- **Ephemeral Entra apps:** a dedicated API app exposed `access_as_user` at `api://<api-id>` with
+  v2 access tokens, six delegated Graph scopes (`User.Read`, `Sites.Read.All`, `Files.Read`,
+  `Calendars.ReadBasic`, `Mail.ReadBasic`, `Mail.Send`), and two application app roles
+  (`Sites.Read.All`, `Files.Read.All`). A separate client app received a loopback callback and
+  requested only `api://<api-id>/access_as_user` plus OIDC. Both apps had separate ephemeral
+  client secrets, were admin-consented in the browser, and were **deleted after the run** (`204`;
+  Graph queries confirmed zero remaining app registrations and service principals).
+- **Configuration:** `Gateway:Entra:GatewayAudience` set to the API app's client-ID GUID,
+  `ApiScope=access_as_user`, allowed calling client = the client app, allowed tenant = test tenant.
+  Both connections were configured out of band with the API app's ephemeral credential.
+  No secret, token, or authorization code was logged or committed; temp files were mode `0600`
+  and removed afterward.
+
+### Sanitized observations
+
+| Step | Request / action | Observed result |
+|---|---|---|
+| 1. Real user token issuance | Local PKCE authorization-code flow in the Avarante Chrome profile; organization-wide consent | Admin consent completed for the API app; client authorization issued a real user access token. Decoded **claims only**: `aud` = API app client-ID GUID (not an `api://` URI), `azp` = client app ID, `scp` = `access_as_user`, `tid` = test tenant, `oid` = signed-in admin, refresh token present. Token stored only in a mode-`0600` temp file and never printed |
+| 2. Audience finding | Configured gateway audience to the live token's `aud` | A v2 API access token's `aud` was the client-ID GUID; the prior docs example `api://<gateway-app-client-id>` would not match this app's v2 token. `GatewayAudience` must be the exact `aud` Entra issues for the API app (client-ID GUID for this v2 app). Authentication succeeded once configured to the real value; docs/examples corrected |
+| 3. Gateway Entra validation live | `/mcp` with real user token | Gateway fetched live OpenID metadata/signing keys and validated RS256 signature, issuer, audience, lifetime, tenant, client, and API scope. Agent mapped to the active OBO agent with matching `entraClientId`; `tools/list` returned exactly the six policy-supported tools |
+| 4. Live OBO reads | Five tools via the inbound user token | `m365_user_profile` completed with signed-in account fields; `m365_list_sites` (query, top 5) completed count 5; `m365_search_files` (query, top 3) completed count 3; `m365_list_calendar_events` completed count 0; `m365_list_mail_metadata` (top 5) completed count 5. Each call performed a real MSAL `AcquireTokenOnBehalfOf` exchange for only that tool's Graph permission; no fallback identity |
+| 5. Negative/boundary checks | User token to admin API; tampered user token to `/mcp` | Valid user token on `/api/admin/overview` returned `403` (agent role cannot administer); user token with final character changed returned `401`; no JWT material persisted or present in audit metadata |
+| 6. Approval-gated OBO write | `m365_send_email` to the signed-in administrator only, subject `M365 Agent Gateway OBO live validation 2026-12-19` | First call `approval_required` with pending approval; admin approve `200`; exact retry `completed`, keys `accepted`, `messageId`, `submittedAt`; follow-up mail metadata listing found the test subject present. One synthetic self-addressed email sent |
+| 7. Mode C first attempt (defect found) | `m365_list_sites` with application-only agent API key | Returned `permission_denied`/`consent_required`; gateway log recorded MSAL `invalid_scope`. Root cause: client-credentials flow requested the individual permission `https://graph.microsoft.com/Sites.Read.All`; Entra requires the Graph resource `.default` scope for app-only tokens. This was a real production-blocking bug not caught by fake-provider tests |
+| 8. Fix and rebuild | Use `https://graph.microsoft.com/.default` for client-credential and managed-identity requests; keep least privilege by validating granted app roles against each tool's application-permission contract; distinguish configuration errors (`invalid_scope`/`invalid_client`/`unauthorized_client`) from consent errors; move MSAL confidential-client apps/token caches to singleton `MsalClientApplicationFactory` so scoped request services share them | Added 2 Security unit tests (application scope is exactly `/.default`; factory is singleton and reuses one MSAL client per connection). Backend suite now 70 passed, Security 33 |
+| 9. Live Mode C after fix | Application agent key → official TypeScript MCP SDK | `tools/list` returned exactly `m365_list_sites`, `m365_get_site`, `m365_list_drives`; `m365_list_sites` completed count 5; `m365_get_site` completed with metadata keys; `m365_list_drives` completed with drives array (count 0 for that site). App-only token carried granted app roles and no user identity |
+| 10. Re-confirmation after cache refactor | Both agents rerun after restart on singleton-cache build | OBO five reads completed again; application `list_sites`/`get_site`/`list_drives` completed again. Before the final cache refactor, `/api/admin/audit/verify` was valid with 31 events, DB/data directory checks found no `eyJ` token-prefix marker, and no delegated sessions existed; the refactor reruns were read-only |
+| 11. Cleanup | Delete both ephemeral apps via Graph; stop gateway and callback server; remove temp files/data; restore Chrome page | Both app deletes `204`; zero remaining apps/service principals for either client ID; listeners on test ports closed; temp app env, secrets, user/app tokens, callback script, and isolated data directory deleted. **Two synthetic self-addressed emails total** remain in the admin mailbox (Mode A subject `M365 Agent Gateway live validation 2026-12-19`, OBO subject `M365 Agent Gateway OBO live validation 2026-12-19`); both are safe to delete |
+
+### What the second run establishes — and residual unverified areas
+
+**Live-validated on 2026-12-19:** real Entra v2 user token validation (metadata, RS256 signature,
+issuer, exact audience, lifetime, tenant, client, API scope); OBO agent mapping and MSAL
+On-Behalf-Of exchange with no fallback; five delegated Graph reads and approval-gated Mail.Send
+through OBO; application-only client-credential token acquisition using `.default` with app-role
+checking; application Graph `list_sites`, `get_site`, `list_drives`; admin-role separation and
+tampered-token rejection; audit integrity and absence of persisted bearer tokens.
+
+**Still unverified live:** `m365_get_file_metadata`, `m365_get_message_metadata`,
+`m365_post_teams_message`; Teams reads/writes; certificate, client-assertion-file, and managed
+identity credential kinds; Gateway.Administrator Entra-role onboarding; MFA/Conditional Access
+denial and expired/revoked-token behavior; cross-tenant/wrong-issuer rejection (fixture-tested);
+multi-tenant/multi-node behavior; Work IQ; Docker/Compose/Kubernetes/CI; non-Entra/local-LLM
+client compatibility. Overall status remains **not production-ready**.
