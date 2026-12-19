@@ -159,6 +159,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Expired or abandoned Mode A authorization requests now have their protected PKCE verifiers cleared immediately by the existing one-minute maintenance worker (`ScrubExpiredAuthorizationVerifiersAsync`) instead of retaining the encrypted verifier until the 24-hour metadata prune; request state metadata remains for one-time replay/expiry audit. Extended expiry-maintenance fixture test asserts the expired pending request's protected verifier is empty and `ConsumedAt=null` while session cache scrub still behaves (81 backend tests pass). Documented in authentication guide.
 
+- Tenth supplemental live validation (`docs/LIVE_VALIDATION.md`): isolated gateway with one-minute authorization-request TTL; request-only flow stored protected PKCE verifier of 176 chars; one-minute maintenance worker cleared it to empty within ~53 s after expiry while retaining request metadata (`ConsumedAt=null`), zero sessions, audit chain valid 5 events including authorization requested, zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP), temp data removed. No browser consent/exchange or tenant side effect. Confirms the Round 40 verifier-scrub change live.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

@@ -370,7 +370,7 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   peers and the rightmost untrusted client is bucketed; without it all clients share the ingress
   bucket. Untrusted clients cannot spoof their bucket. Upstream proxy limits should also be applied.
   The one-minute maintenance worker clears protected PKCE verifiers from expired/abandoned
-  authorization requests as soon as it observes expiry; non-secret request metadata remains
+  authorization requests as soon as it observes expiry (live-confirmed in the tenth validation run); non-secret request metadata remains
   for one-time state replay audit and is pruned after 24 hours beyond expiry opportunistically
   on new starts.
 
