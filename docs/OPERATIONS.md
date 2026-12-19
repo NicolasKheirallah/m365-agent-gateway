@@ -120,7 +120,15 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    released after completion, failure or cancellation. The limiter and policy rate limiter are
    process-local, fixed-minute counters are not distributed, and Graph `Retry-After` backoff is not
    automatic. Multi-replica deployments need a distributed limiter/front door.
-6. **Re-run verification after changes.** Restart in the target environment, inspect the findings
+6. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
+   identities. For audit/approval metadata review, define and assign the fixed `Gateway.Auditor`
+   role only to dedicated audit identities: it can query/export/verify audit and list approval
+   metadata, but receives `403` for decrypted approval detail, mutations and other admin views.
+   `AdminTenantIds` pins both roles. A custom administrator role alias is canonicalized internally;
+   blank or reserved (`Gateway.Agent`/`Gateway.Auditor`) aliases fail startup. Auditors are global
+   metadata readers: there is no per-tenant or per-approval grant model and no dedicated auditor
+   console view yet.
+7. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,
    multi-node coordination or production approval.
