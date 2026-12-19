@@ -120,7 +120,13 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    released after completion, failure or cancellation. The limiter and policy rate limiter are
    process-local, fixed-minute counters are not distributed, and Graph `Retry-After` backoff is not
    automatic. Multi-replica deployments need a distributed limiter/front door.
-6. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
+6. **Restrict outbound email recipients where required.** Configure lowercase exact domains in
+   `Gateway__Email__AllowedRecipientDomains__0`, `__1`, etc. When nonempty, `m365_send_email`
+   recipients outside the list are denied (`recipient_domain_not_allowed`, category `policy`)
+   before approval creation and before consuming a rate-limit slot. Subdomains must be listed
+   separately; matching is exact/case-insensitive on the recipient domain. This global guard is
+   not part of BuiltIn/OPA policy parity and covers only the email send tool.
+7. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
    identities. For approval decisions, assign fixed `Gateway.Approver` only to dedicated approver
    identities: they can list approvals, open decrypted detail and approve/reject, but receive `403`
    for policies, keys, audit, security, settings, diagnostics and other admin views. For audit
@@ -133,7 +139,7 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    per-tenant/per-approval grant model or dedicated auditor/approver console view yet. The
    approver token's `oid` is compared with the initiating approval user, so an approver cannot
    approve an action they initiated (403 `self_approval_forbidden`; request remains pending).
-7. **Re-run verification after changes.** Restart in the target environment, inspect the findings
+8. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,
    multi-node coordination or production approval.

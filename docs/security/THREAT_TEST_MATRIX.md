@@ -1,7 +1,7 @@
 # Threat-to-test traceability matrix
 
 **Date:** 2026-12-19. Threats from [THREAT_MODEL.md](THREAT_MODEL.md). Existing tests are named by
-their xUnit method in `tests/M365Gateway.Tests/` (all 140 passed on 2026-12-19) or by E2E spec in
+their xUnit method in `tests/M365Gateway.Tests/` (all 142 passed on 2026-12-19) or by E2E spec in
 `apps/admin-console/e2e/`. "Missing" tests are acceptance criteria for the listed feature.
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
@@ -18,7 +18,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 140 passed on 2026-12-19) 
 | TT-10 | THR-08 | Unit + integration: checkpoint anchors detect whole-chain rewrite; external sink receives every event | `Audit_chain_is_tamper_evident_and_reports_the_first_broken_event` (partial tamper only) | Partial | AGW-OBS-002, AGW-OBS-003 |
 | TT-11 | THR-10 | Integration: bootstrap key rejected once an Entra admin has signed in and retirement is enabled | `Production_security_overview_flags_enabled_bootstrap_administrator_as_high` (finding only) | Partial | AGW-SEC-002 |
 | TT-12 | THR-12 | Integration | `Tools_list_does_not_advertise_tools_when_the_active_policy_tenant_bound_excludes_the_connection`; `Invalid_audience_signature_expiry_and_unregistered_tenant_tokens_are_rejected_at_mcp_ingress` | Exists | — |
-| TT-13 | THR-13 | Policy parity: external recipient denied before approval creation in both engines | none | Missing | AGW-TOOL-003 |
+| TT-13 | THR-13 | Policy parity: external recipient denied before approval creation in both engines | `Configured_recipient_allowlist_denies_external_before_approval_and_allows_exact_domain` (official MCP official-path call; optional global `Gateway:Email:AllowedRecipientDomains=contoso.example` denies external.example with `recipient_domain_not_allowed`, policy category, no approval row; exact case-insensitive recipient domain creates pending approval); `Default_empty_recipient_allowlist_keeps_external_allowed_and_invalid_domains_fail_startup`; global gateway guard only, not policy schema/BuiltIn+OPA parity and only m365_send_email | Partial | AGW-TOOL-003 |
 | TT-14 | THR-14 | Corpus test: fixtures with injection strings in subjects/names are returned inside the untrusted-content structure and never in envelope fields reserved for gateway text | `Response_sanitizer_strips_credentials_content_and_redacts_token_shaped_strings` (secret fields); `Prompt_injection_corpus_stays_in_untrusted_data_and_never_becomes_envelope_control_fields` (five patterns at sanitizer/envelope boundary); `Provider_injection_reaches_mcp_only_in_data_and_never_gateway_envelope_fields` (official MCP client through pipeline with injecting fixture provider: injection only in data.displayName, status/meta/structuredContent gateway fields clean, error/approval absent, no tokens) | Exists | — |
 | TT-15 | THR-15 | Unit + E2E | `Valid_obo_user_token_exchanges_server_side_and_returns_no_tokens`; `Authorize_uses_pkce_form_post_and_callback_shows_gateway_session_once_without_upstream_tokens`; E2E token-absence checks in `admin-console.spec.ts` | Exists | Add log-capture test asserting no `eyJ` strings in logs (TD-016) |
 | TT-16 | THR-16 | Unit: non-allowlisted Graph host, non-HTTPS, malformed URLs, redirect responses | `Non_global_malformed_or_unapproved_base_urls_are_refused_before_network` (eight host/scheme/path/userinfo/query cases; redirects disabled statically, no HTTP redirect test) | Partial | TD-016 |
@@ -43,8 +43,8 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 140 passed on 2026-12-19) 
 | Status | Count |
 |---|---:|
 | Exists | 15 |
-| Partial | 12 |
-| Missing | 4 |
+| Partial | 13 |
+| Missing | 3 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or
 Phase 3 in [PHASES.md](../planning/PHASES.md).

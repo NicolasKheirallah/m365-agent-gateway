@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Identity;
 using M365Gateway.Core.Policy;
@@ -50,6 +51,7 @@ public sealed class ToolExecutionPipeline(
     IDelegatedTokenProvider delegatedTokens,
     IProviderRegistry providerRegistry,
     TimeProvider timeProvider,
+    IOptions<GatewaySettings> settings,
     ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
 {
     public async Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken)
@@ -436,6 +438,18 @@ public sealed class ToolExecutionPipeline(
 
         policyDecision = "allow";
         reasonCode = "allowed";
+
+        // 5b. Optional global outbound-recipient exact-domain allowlist, before rate limit and approval creation.
+        if (tool.Name == "m365_send_email" &&
+            !EmailRecipientPolicy.AllRecipientsAllowed(arguments, settings.Value.Email.AllowedRecipientDomains))
+        {
+            policyDecision = "deny";
+            reasonCode = "recipient_domain_not_allowed";
+            return await FinishAsync(
+                ToolResultStatuses.Denied,
+                new ToolError("recipient_domain_not_allowed", "One or more email recipients are outside the domains allowed by gateway policy.", "policy", new Dictionary<string, string> { ["reasonCode"] = reasonCode }),
+                null, null, "gateway", false, null, "denied");
+        }
 
         // 6. Per-agent/category rate limit. Limits come only from the validated policy document.
         if (!document.RateLimits.TryGetValue(tool.RateLimitCategory, out var perMinute) || perMinute <= 0)

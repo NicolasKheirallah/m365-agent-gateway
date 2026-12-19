@@ -98,6 +98,17 @@ if (earlySettings.Concurrency.MaxInFlightPerAgent is < 0 or > 1000)
 {
     throw new InvalidOperationException("Gateway:Concurrency:MaxInFlightPerAgent must be between 0 (disabled) and 1000.");
 }
+if (earlySettings.Email.AllowedRecipientDomains.Any(domain =>
+        string.IsNullOrWhiteSpace(domain) ||
+        domain.Any(char.IsWhiteSpace) ||
+        domain.Any(c => c is >= 'A' and <= 'Z') ||
+        domain.StartsWith('.') || domain.EndsWith('.') ||
+        !domain.Contains('.') ||
+        domain.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-' || c == '.')) ||
+        domain.Split('.').Any(label => label.Length == 0 || label.Length > 63 || label.StartsWith('-') || label.EndsWith('-'))))
+{
+    throw new InvalidOperationException("Gateway:Email:AllowedRecipientDomains must contain exact valid domain names without whitespace or leading dots.");
+}
 var configuredAdminRole = earlySettings.Admin.AdministratorRole;
 if (string.IsNullOrWhiteSpace(configuredAdminRole) ||
     !string.Equals(configuredAdminRole, configuredAdminRole.Trim(), StringComparison.Ordinal) ||

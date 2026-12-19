@@ -57,7 +57,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 
 | Check | Result | Scope |
 |---|---|---|
-| Backend xUnit tests | **140 passed** | Unit + in-process gateway integration; categories MCP 11, Security 98, Policy 15, OPA 4; includes opt-in RFC 9728 MCP protected-resource metadata, migrations/WAL, readiness, Mode A OAuth tests, application `.default` scope, singleton MSAL cache, managed-identity claim binding, bounded auth-failure audit and culture-invariant policy window tests |
+| Backend xUnit tests | **142 passed** | Unit + in-process gateway integration; categories MCP 11, Security 100, Policy 15, OPA 4; includes opt-in RFC 9728 MCP protected-resource metadata, migrations/WAL, readiness, Mode A OAuth tests, application `.default` scope, singleton MSAL cache, managed-identity claim binding, bounded auth-failure audit and culture-invariant policy window tests |
 | MCP protocol | **10 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry/sweep, tools-list tenant consistency |
 | Entra/token/approval security | **50 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, Mode A PKCE/state/scope/session/revoke/expiry/refresh/concurrency/scope-snapshot/deny-rule/client-IP tests, application `.default` scope/singleton MSAL cache tests, managed-identity tenant/client claim binding, bounded auth-failure audit persistence, and MSAL failed-build cache eviction/retry, unknown-kid metadata refresh/key-rollover boundary |
 | Policy / OPA | **15 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point, culture-invariant `HH:mm` window input regression |
@@ -190,7 +190,9 @@ do not imply live Microsoft verification.
   decrypted arguments or mutation access. Administrators can still hold both roles.
   Production `/api/admin/security` highlights enabled bootstrap keys, unencrypted/unenforced Data Protection key rings, unbounded local agent-key lifecycle settings and disabled per-agent in-flight concurrency limits.
 - **Approvals** are human decisions bound to the exact call; replay/substitution/policy-version
-  changes do not reuse an approved binding.
+  changes do not reuse an approved binding. Operators can optionally restrict outbound
+  `m365_send_email` recipients to exact lowercase configured domains; disallowed recipients are
+  denied before approval creation.
 - **At-rest protection**: approval arguments and encrypted token caches use ASP.NET Core Data Protection. An optional PKCS#12 certificate encrypts new key-ring elements (`ProtectKeysWithCertificate`), with optional startup enforcement and validity checks. Newly created Unix data directories are restricted to `0700`; pre-existing directories and Windows ACLs remain operator-managed. Unencrypted key rings remain the default unless configured.
 - **Audit metadata** is explicit and non-secret. `audit/verify` detects modification or deletion in
   the middle of the chain that was not consistently rewritten; it cannot stop a database

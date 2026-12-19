@@ -10,6 +10,7 @@ public sealed class GatewaySettings
     public AdminSettings Admin { get; set; } = new();
     public AgentKeyPolicySettings AgentKeys { get; set; } = new();
     public ConcurrencySettings Concurrency { get; set; } = new();
+    public EmailPolicySettings Email { get; set; } = new();
     public EntraSettings Entra { get; set; } = new();
     public DelegatedOAuthSettings DelegatedOAuth { get; set; } = new();
     public McpOAuthMetadataSettings McpOAuthMetadata { get; set; } = new();
@@ -31,6 +32,12 @@ public sealed class AgentKeyPolicySettings
 public sealed class ConcurrencySettings
 {
     public int MaxInFlightPerAgent { get; set; }
+}
+
+/// <summary>Optional global exact recipient-domain allowlist for outbound email. Empty disables it.</summary>
+public sealed class EmailPolicySettings
+{
+    public string[] AllowedRecipientDomains { get; set; } = [];
 }
 
 /// <summary>Optional certificate encryption for the persisted ASP.NET Core Data Protection key ring.</summary>

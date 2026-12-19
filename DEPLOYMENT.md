@@ -141,6 +141,14 @@ Environment variables use double underscores for configuration sections. See
   key set, so secure the service account and key material there. Enabling encryption does not
   re-encrypt existing key-ring items; plan clearance/rotation of old token caches before retiring
   the previous key.
+- **Outbound email recipient allowlist (optional, disabled by default):**
+  `Gateway__Email__AllowedRecipientDomains__0`, `__1`, etc. list exact lowercase ASCII domain names
+  (valid labels, no whitespace, scheme, `@`, leading/trailing dot or uppercase; invalid entries fail
+  startup). When nonempty, `m365_send_email` is denied before rate-limit consumption or approval
+  creation with `denied` / `recipient_domain_not_allowed` (category `policy`) if any `to` recipient's
+  domain is not an exact case-insensitive match (subdomains must be listed separately). This is a
+  global gateway guard for the email send tool only; it is not part of the BuiltIn/OPA policy
+  document or parity matrix and does not inspect any other future tool that could send externally.
 - **Rate-limit retry metadata:** per-agent/per-category fixed-window limits are configured in
   policy documents. The tool error's `retryAfterSeconds` is the computed time remaining in the
   current UTC minute (and delegated OAuth rate-limited responses set the HTTP `Retry-After`
