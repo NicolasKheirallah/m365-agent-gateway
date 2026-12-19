@@ -1,4 +1,8 @@
 using System.Security.Cryptography;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -105,6 +109,159 @@ public sealed class EntraTokenValidationTests : IDisposable
         Assert.True(accepted.Success, accepted.ErrorCode);
         Assert.Equal(1, source.Refreshes);
         Assert.Equal(rolled, accepted.Token!.RawToken);
+    }
+
+    [Fact]
+    public async Task Real_configuration_manager_fetches_rotated_jwks_on_unknown_key_and_not_for_known_key_bad_signature()
+    {
+        using var keyA = RSA.Create(2048);
+        using var keyB = RSA.Create(2048);
+        using var attacker = RSA.Create(2048);
+        using var signing = new TestSigningAuthority();
+        const string kidA = "rollover-key-a";
+        const string kidB = "rollover-key-b";
+        await using var server = new TestJwksServer(TenantA, Jwks((kidA, keyA)));
+        var settings = new GatewaySettings
+        {
+            Entra = new EntraSettings
+            {
+                AuthorityHost = server.BaseUrl,
+                GatewayAudience = Audience,
+                ApiScope = "access_as_user",
+                AllowedClientIds = [Client],
+            },
+        };
+        var validator = new EntraTokenValidator(
+            new EntraConfigurationSource(Options.Create(settings)),
+            Options.Create(settings),
+            TimeProvider.System,
+            NullLogger<EntraTokenValidator>.Instance);
+        var oldToken = signing.CreateToken(TenantA, Audience, Client, signingKey: keyA, keyId: kidA, authority: server.BaseUrl);
+        var initial = await validator.ValidateAsync(oldToken, Tenants, Clients, false, CancellationToken.None);
+        Assert.True(initial.Success, initial.ErrorCode);
+        Assert.True(server.JwksFetches >= 1);
+
+        server.ReplaceJwks(Jwks((kidA, keyA), (kidB, keyB)));
+        var newToken = signing.CreateToken(TenantA, Audience, Client, signingKey: keyB, keyId: kidB, authority: server.BaseUrl);
+        var rolled = await validator.ValidateAsync(newToken, Tenants, Clients, false, CancellationToken.None);
+        Assert.True(rolled.Success, rolled.ErrorCode);
+        var afterRollover = server.JwksFetches;
+        Assert.True(afterRollover > 1, "Unknown key did not force a metadata/JWKS refresh.");
+
+        var forged = signing.CreateToken(TenantA, Audience, Client, signingKey: attacker, keyId: kidA, authority: server.BaseUrl);
+        var rejected = await validator.ValidateAsync(forged, Tenants, Clients, false, CancellationToken.None);
+        Assert.Equal("invalid_token", rejected.ErrorCode);
+        Assert.Equal(afterRollover, server.JwksFetches);
+
+        var unknownKidSpray = signing.CreateToken(
+            TenantA, Audience, Client, signingKey: attacker, keyId: "unknown-kid-spray", authority: server.BaseUrl);
+        var sprayed = await validator.ValidateAsync(unknownKidSpray, Tenants, Clients, false, CancellationToken.None);
+        Assert.Equal("invalid_token", sprayed.ErrorCode);
+        Assert.Equal(afterRollover, server.JwksFetches);
+    }
+
+    private static string Jwks(params (string Kid, RSA Key)[] keys) => JsonSerializer.Serialize(new
+    {
+        keys = keys.Select(pair =>
+        {
+            var parameters = pair.Key.ExportParameters(false);
+            return new
+            {
+                kty = "RSA",
+                use = "sig",
+                kid = pair.Kid,
+                alg = "RS256",
+                n = Base64UrlEncoder.Encode(parameters.Modulus),
+                e = Base64UrlEncoder.Encode(parameters.Exponent),
+            };
+        }),
+    });
+
+    private sealed class TestJwksServer : IAsyncDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly CancellationTokenSource _cancel = new();
+        private readonly Task _loop;
+        private readonly string _tenantId;
+        private volatile string _jwks;
+        private int _jwksFetches;
+
+        public TestJwksServer(string tenantId, string jwks)
+        {
+            _tenantId = tenantId;
+            _jwks = jwks;
+            using var socket = new TcpListener(IPAddress.Loopback, 0);
+            socket.Start();
+            var port = ((IPEndPoint)socket.LocalEndpoint).Port;
+            socket.Stop();
+            BaseUrl = $"http://127.0.0.1:{port}";
+            _listener.Prefixes.Add(BaseUrl + "/");
+            _listener.Start();
+            _loop = ServeAsync();
+        }
+
+        public string BaseUrl { get; }
+        public int JwksFetches => Volatile.Read(ref _jwksFetches);
+        public void ReplaceJwks(string jwks) => _jwks = jwks;
+
+        private async Task ServeAsync()
+        {
+            while (!_cancel.IsCancellationRequested)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await _listener.GetContextAsync().WaitAsync(_cancel.Token);
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or HttpListenerException or ObjectDisposedException)
+                {
+                    return;
+                }
+                string path = context.Request.Url!.AbsolutePath;
+                string body;
+                if (path.EndsWith("/.well-known/openid-configuration", StringComparison.Ordinal))
+                {
+                    body = JsonSerializer.Serialize(new
+                    {
+                        issuer = $"{BaseUrl}/{_tenantId}/v2.0",
+                        jwks_uri = $"{BaseUrl}/keys",
+                        authorization_endpoint = $"{BaseUrl}/authorize",
+                        token_endpoint = $"{BaseUrl}/token",
+                    });
+                }
+                else if (path == "/keys")
+                {
+                    Interlocked.Increment(ref _jwksFetches);
+                    body = _jwks;
+                }
+                else
+                {
+                    context.Response.StatusCode = 404;
+                    context.Response.Close();
+                    continue;
+                }
+                byte[] bytes = Encoding.UTF8.GetBytes(body);
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/json";
+                context.Response.ContentLength64 = bytes.Length;
+                await context.Response.OutputStream.WriteAsync(bytes, _cancel.Token);
+                context.Response.Close();
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cancel.Cancel();
+            _listener.Close();
+            try
+            {
+                await _loop;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            _cancel.Dispose();
+        }
     }
 
     [Fact]

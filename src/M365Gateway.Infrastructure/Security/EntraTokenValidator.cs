@@ -44,6 +44,8 @@ public interface IEntraConfigurationSource
 public sealed class EntraConfigurationSource(IOptions<GatewaySettings> settings) : IEntraConfigurationSource
 {
     private readonly ConcurrentDictionary<string, ConfigurationManager<OpenIdConnectConfiguration>> _managers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _forcedRefreshes = new(StringComparer.Ordinal);
+    private static readonly TimeSpan ForcedRefreshCooldown = TimeSpan.FromSeconds(30);
 
     public Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken)
     {
@@ -61,7 +63,14 @@ public sealed class EntraConfigurationSource(IOptions<GatewaySettings> settings)
 
     public void RequestRefresh(string tenantId)
     {
-        if (_managers.TryGetValue(tenantId, out var manager)) manager.RequestRefresh();
+        // ConfigurationManager's RequestRefresh is throttled by RefreshInterval. Replace the
+        // manager to force a fresh metadata/JWKS fetch immediately, with a per-tenant cooldown so
+        // attacker-supplied unknown key IDs cannot drive unbounded outbound metadata requests.
+        var now = DateTimeOffset.UtcNow;
+        var previous = _forcedRefreshes.GetOrAdd(tenantId, DateTimeOffset.MinValue);
+        if (now - previous < ForcedRefreshCooldown) return;
+        if (!_forcedRefreshes.TryUpdate(tenantId, now, previous)) return;
+        _managers.TryRemove(tenantId, out _);
     }
 }
 
