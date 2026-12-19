@@ -13,7 +13,8 @@ namespace M365Gateway.Infrastructure.Security;
 /// applications (and their in-memory token caches) are thread-safe and expensive to construct;
 /// registering this factory as a singleton lets separate scoped request services share them.
 /// Connection tenant, client ID, and authentication mode are immutable; credential configuration
-/// is read once when the app is first built and requires a process restart to rotate.
+/// is read once when the app is first built and requires a process restart to rotate. Failed
+/// constructions are evicted so a corrected configuration or readable credential can retry.
 /// </summary>
 public sealed class MsalClientApplicationFactory(
     IConfiguration configuration,
@@ -21,11 +22,25 @@ public sealed class MsalClientApplicationFactory(
 {
     private readonly ConcurrentDictionary<string, Lazy<IConfidentialClientApplication>> _apps = new(StringComparer.Ordinal);
 
-    public IConfidentialClientApplication GetOrCreate(ConnectionEntity connection) =>
-        _apps.GetOrAdd(connection.Id,
+    public IConfidentialClientApplication GetOrCreate(ConnectionEntity connection)
+    {
+        var lazy = _apps.GetOrAdd(connection.Id,
             _ => new Lazy<IConfidentialClientApplication>(
                 () => Build(connection),
-                LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            return lazy.Value;
+        }
+        catch
+        {
+            // A failed build (missing/malformed credential, unreadable certificate/assertion file)
+            // must not poison the singleton cache until restart. Remove only this failed instance
+            // so a corrected configuration or file can be retried without disturbing a concurrent winner.
+            _apps.TryRemove(new KeyValuePair<string, Lazy<IConfidentialClientApplication>>(connection.Id, lazy));
+            throw;
+        }
+    }
 
     public ConnectionCredentialSettings ReadCredentialSettings(string connectionId)
     {

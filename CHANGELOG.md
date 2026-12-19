@@ -17,6 +17,7 @@ schemas, and behavior may change. This is **not** a production release.
   fires whenever bootstrap is enabled in Production; policy time-window input uses
   `InvariantCulture`; real Graph profile output uses the validated identity tenant instead of an
   empty string. Added 3 regression tests (73 backend / 35 Security; Policy 14).
+- MSAL client-application factory evicts a failed `Lazy` construction (missing/malformed credential or unreadable certificate/assertion) instead of caching the exception until restart; corrected configuration can retry without disturbing a concurrent successful instance. Added a Security regression test (74 backend / 36 Security total).
 - Explicit `Gateway:Entra:AllowedTenants` onboarding allowlist so a role-bearing Entra administrator
   can register the first Graph connection in Production without enabling the static bootstrap key;
   non-admin tokens still require an active bound agent/connection. Diagnostics/settings expose

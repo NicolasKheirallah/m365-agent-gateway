@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Identity.Client;
 using M365Gateway.Core.Auth;
 using M365Gateway.Infrastructure;
 using M365Gateway.Infrastructure.Configuration;
@@ -82,5 +83,30 @@ public sealed class MsalApplicationTokenTests
         Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(null, tenant, client));
         Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(matching, "not-a-guid", client));
         Assert.True(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(Jwt(new { tid = tenant, azp = client }), tenant, client));
+    }
+
+    [Fact]
+    public void Msal_application_factory_does_not_cache_a_failed_configuration_build()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Gateway:ConnectionCredentials:conn_retry_test:Kind"] = "ClientSecret",
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var factory = new MsalClientApplicationFactory(configuration, Options.Create(new GatewaySettings()));
+        var connection = new ConnectionEntity
+        {
+            Id = "conn_retry_test",
+            Name = "Retry fixture",
+            Provider = "graph",
+            TenantId = Guid.NewGuid().ToString(),
+            ClientId = Guid.NewGuid().ToString(),
+            AuthenticationMode = AuthenticationMode.OnBehalfOf,
+        };
+
+        Assert.Throws<MsalClientException>(() => factory.GetOrCreate(connection));
+        configuration["Gateway:ConnectionCredentials:conn_retry_test:ClientSecret"] = "fixture-only-not-a-real-secret";
+        var recovered = factory.GetOrCreate(connection);
+        Assert.Same(recovered, factory.GetOrCreate(connection));
     }
 }
