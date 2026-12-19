@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added optional process-local per-agent MCP in-flight bound `Gateway:Concurrency:MaxInFlightPerAgent` (0 disabled..1000). Singleton limiter releases lease in using/finally after pipeline; excess same-agent calls fail fast with MCP `rate_limited`/`agent_concurrency_limited`, category rate_limit, retryAfterSeconds=1; distinct agents independent. Security integration uses blocking provider TCS and official MCP clients to hold call, assert denial/other-agent success, then release and success; invalid range fails startup. Backend 132 tests (90 Security); TT-20 evidence remains Partial for process-local/opt-in/no HTTP header/Graph Retry-After; update docs/inventory/counts/changelog.
+
 - Refreshed QUALITY_SCORECARD offline-verifiable mean from 8.6 to 8.7 with explicit evidence: identity stays 8.5 with expanded evidence for optional key lifecycles/source CIDR and certificate key-ring/startup hardening (policy caps this offline identity area below 9), approvals 9→9.5 (queue cap concurrency/expiry release and self-approval denial), backend 8.5→9 (130 tests, deterministic security regressions). Live 3.0, production 3.0 and NOT production-ready readiness unchanged; GATES summary aligned. No test count change; all static verifiers pass.
 
 - Removed dead `Gateway:RateLimit:RetryAfterSeconds` setting/class from default appsettings (never read; actual retryAfterSeconds is computed per-agent/category from remaining minute window). Strengthened rate-limit Security/MCP test with fixed clock at :20 asserting exact 40-second retry and recovery after boundary. 130 backend tests (88 Security) unchanged; update TT-20/changelog.

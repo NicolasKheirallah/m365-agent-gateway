@@ -81,6 +81,10 @@ if (earlySettings.AgentKeys.AllowedSourceCidrs.Any(entry => !ClientIpResolver.Is
 {
     throw new InvalidOperationException("Gateway:AgentKeys:AllowedSourceCidrs must contain valid IP addresses or CIDR prefixes.");
 }
+if (earlySettings.Concurrency.MaxInFlightPerAgent is < 0 or > 1000)
+{
+    throw new InvalidOperationException("Gateway:Concurrency:MaxInFlightPerAgent must be between 0 (disabled) and 1000.");
+}
 if (earlySettings.McpOAuthMetadata.Enabled &&
     OAuthProtectedResourceMetadata.TryCreate(earlySettings, builder.Environment.IsDevelopment(), out _) is null)
 {

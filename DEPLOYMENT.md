@@ -143,8 +143,12 @@ Environment variables use double underscores for configuration sections. See
 - **Rate-limit retry metadata:** per-agent/per-category fixed-window limits are configured in
   policy documents. The tool error's `retryAfterSeconds` is the computed time remaining in the
   current UTC minute (and delegated OAuth rate-limited responses set the HTTP `Retry-After`
-  header from the same limiter). There is no static `Gateway:RateLimit:RetryAfterSeconds` knob;
-  the process-local limiter does not coordinate across replicas.
+  header from the same limiter). There is no static `Gateway:RateLimit:RetryAfterSeconds` knob.
+  Optional `Gateway__Concurrency__MaxInFlightPerAgent` (default `0` disabled, `0..1000`) bounds
+  concurrent MCP tool requests per agent in this process. Excess calls fail fast with MCP
+  `rate_limited` / `agent_concurrency_limited` and error detail `retryAfterSeconds=1` (no HTTP
+  header); distinct agents have independent gates. Both limiters are process-local and do not
+  coordinate across replicas; automatic downstream Graph Retry-After backoff is not implemented.
 
 - **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
   enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or

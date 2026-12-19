@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Tools;
+using M365Gateway.Infrastructure.RateLimiting;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -94,7 +95,21 @@ public static class McpGatewayEndpoint
             {
                 var arguments = BuildArguments(context.Params.Arguments);
                 var pipeline = services.GetRequiredService<IToolExecutionPipeline>();
-                envelope = await pipeline.ExecuteAsync(principal, toolName, arguments, correlation, cancellationToken);
+                var limiter = services.GetRequiredService<IAgentConcurrencyLimiter>();
+                if (!limiter.TryAcquire(principal.AgentId ?? string.Empty, out var lease))
+                {
+                    envelope = ErrorEnvelope(
+                        ToolResultStatuses.RateLimited,
+                        new ToolError("agent_concurrency_limited", "Too many concurrent tool calls for this agent. Wait for an in-flight call to complete and retry.", "rate_limit", new Dictionary<string, string> { ["retryAfterSeconds"] = "1" }),
+                        "rate_limit", correlation);
+                }
+                else
+                {
+                    using (lease)
+                    {
+                        envelope = await pipeline.ExecuteAsync(principal, toolName, arguments, correlation, cancellationToken);
+                    }
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

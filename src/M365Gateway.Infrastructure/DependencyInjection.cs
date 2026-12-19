@@ -112,6 +112,7 @@ public static class DependencyInjection
         services.AddScoped<ApprovalService>();
         services.AddHostedService<ApprovalExpiryWorker>();
         services.AddSingleton<IRateLimiter, InMemoryRateLimiter>();
+        services.AddSingleton<IAgentConcurrencyLimiter, InMemoryAgentConcurrencyLimiter>();
 
         services.AddHttpClient(OpaPolicyEvaluator.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
         services.AddSingleton<IEntraConfigurationSource, EntraConfigurationSource>();

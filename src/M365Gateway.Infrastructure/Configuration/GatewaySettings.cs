@@ -9,6 +9,7 @@ public sealed class GatewaySettings
     public string DeploymentMode { get; set; } = "LocalDeveloper";
     public AdminSettings Admin { get; set; } = new();
     public AgentKeyPolicySettings AgentKeys { get; set; } = new();
+    public ConcurrencySettings Concurrency { get; set; } = new();
     public EntraSettings Entra { get; set; } = new();
     public DelegatedOAuthSettings DelegatedOAuth { get; set; } = new();
     public McpOAuthMetadataSettings McpOAuthMetadata { get; set; } = new();
@@ -24,6 +25,12 @@ public sealed class AgentKeyPolicySettings
     public int MaxAgeDays { get; set; }
     /// <summary>Optional source-IP/CIDR allowlist applied to local agent API keys. Empty disables source filtering.</summary>
     public string[] AllowedSourceCidrs { get; set; } = [];
+}
+
+/// <summary>Process-local in-flight request bound per agent. Zero disables it.</summary>
+public sealed class ConcurrencySettings
+{
+    public int MaxInFlightPerAgent { get; set; }
 }
 
 /// <summary>Optional certificate encryption for the persisted ASP.NET Core Data Protection key ring.</summary>
