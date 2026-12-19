@@ -59,6 +59,13 @@ public sealed class HostFilteringTests
         using var opaque = await client.SendAsync(Mcp("null"));
         Assert.Equal(HttpStatusCode.Forbidden, opaque.StatusCode);
 
+        using var multi = await client.SendAsync(Mcp("https://gateway.example.test, https://attacker.example"));
+        Assert.Equal(HttpStatusCode.Forbidden, multi.StatusCode);
+        using var nonRoot = await client.SendAsync(Mcp("https://gateway.example.test/admin"));
+        Assert.Equal(HttpStatusCode.Forbidden, nonRoot.StatusCode);
+        using var withUserInfo = await client.SendAsync(Mcp("https://user:pass@gateway.example.test"));
+        Assert.Equal(HttpStatusCode.Forbidden, withUserInfo.StatusCode);
+
         using var configured = await client.SendAsync(Mcp("https://gateway.example.test"));
         Assert.Equal(HttpStatusCode.Unauthorized, configured.StatusCode);
 
