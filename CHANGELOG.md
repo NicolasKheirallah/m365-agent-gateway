@@ -215,6 +215,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Documented in `ARCHITECTURE.md` that admin registry mutations, approval transitions and Mode A request/session/revocation state changes acquire the serialized audit gate before DB write transactions and commit state + audit atomically with rollback on audit/transaction failure.
 
+- Post-hardening real-CLI compatibility smoke re-run on current gateway: Claude Code v2.1.310 PASS for direct HTTP MCP and bundled stdio bridge (`mcp list`/`get` Connected), OpenCode v2.0.6 PASS connected, Codex 0.154.0 streamable HTTP bearer-env config accepted/enabled; Hermes Agent skipped (requires modifying user profile/install).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
