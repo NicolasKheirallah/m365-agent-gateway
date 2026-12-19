@@ -405,6 +405,7 @@ public sealed class DelegatedOAuthService(
         }
         var sessions = await query
             .OrderByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.Id)
             .Skip(Math.Max(offset, 0))
             .Take(Math.Clamp(limit, 1, 200))
             .ToListAsync(cancellationToken);
