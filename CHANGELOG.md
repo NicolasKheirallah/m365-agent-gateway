@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added approver integration regression using TestSigningAuthority default oid `user-object-id-1` as pending initiator: Entra `Gateway.Approver` token receives 403 self_approval_forbidden on its own action and approval remains pending. Backend 139 tests (97 Security); update counts/TT04/inventory/operations/changelog.
+
 - Added dedicated optional Entra `Gateway.Approver` role with handler priority admin>approver>auditor and `ApproverOnly`/`ApprovalMetadataRead` policies. Approvers can list approvals, read decrypted detail and approve/reject distinct-initiator actions; denied policies/keys/audit/security/settings/diagnostics/agents/overview. Updated audit/admin list policies so auditor still only metadata; reserved admin aliases now include Gateway.Approver (case-insensitive/padded rejected). Security integrations verify approver approval/rejection, denials, auditor non-decision and custom/invalid role behavior. Backend 138 tests (96 Security); TT-04 Exists coverage 15/12/4; THR-05/09 partial controls; docs/API role matrix/auth/deploy/README/operations/inventory/scorecard/evidence/changelog updated.
 
 - Tightened admin role alias startup validation: reject surrounding whitespace and case-insensitive reserved Gateway.Agent/Gateway.Auditor variants in addition to blanks. Extended Security test values. 136 backend tests (94 Security) pass; docs/evidence/changelog updated; no count change.

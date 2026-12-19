@@ -52,7 +52,7 @@ public sealed class ApproverRoleTests : IDisposable
         return client;
     }
 
-    private async Task<string> CreatePendingAsync()
+    private async Task<string> CreatePendingAsync(string initiator = "approver-fixture-initiator")
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
@@ -61,7 +61,7 @@ public sealed class ApproverRoleTests : IDisposable
         var policy = await db.Policies.AsNoTracking().FirstAsync(p => p.Id == agent.PolicyId);
         var pending = await approvals.CreatePendingAsync(new ApprovalBinding(
             agent.Id, agent.PolicyId, policy.Version, agent.ConnectionId, ToolCatalog.MockTenantId,
-            "approver-fixture-initiator", "approver-fixture-client", AuthenticationMode.MockDelegated,
+            initiator, "approver-fixture-client", AuthenticationMode.MockDelegated,
             "m365_send_email", "1.0.0", $"approver-fixture-{Guid.NewGuid():N}"), "{}", 15,
             "approver-fixture", CancellationToken.None);
         return pending.Id;
@@ -121,5 +121,21 @@ public sealed class ApproverRoleTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, reject.StatusCode);
         using var json = JsonDocument.Parse(await reject.Content.ReadAsStringAsync());
         Assert.Equal("rejected", json.RootElement.GetProperty("approval").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Approver_token_object_id_cannot_approve_its_own_initiated_action()
+    {
+        // TestSigningAuthority emits oid=user-object-id-1 by default; use the same identity as initiator.
+        var approvalId = await CreatePendingAsync(initiator: "user-object-id-1");
+        using var approver = ApproverClient();
+        using var response = await approver.PostAsJsonAsync($"/api/admin/approvals/{approvalId}/approve",
+            new { comment = "Attempted self approval through approver role" });
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("self_approval_forbidden", json.RootElement.GetProperty("reasonCode").GetString());
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        Assert.Equal(ApprovalStatus.Pending, (await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == approvalId)).Status);
     }
 }

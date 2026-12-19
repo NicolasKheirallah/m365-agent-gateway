@@ -23,7 +23,7 @@ const required = [
   ['AUTHENTICATION.md', 3500, [/On-Behalf-Of/, /no fallback/i, /Not implemented/, /AllowedClientIds/, /ManagedIdentity/]],
   ['POLICY_ENGINE.md', 3000, [/deny-by-default/i, /OPA/, /fail closed|fail-closed|fails closed/i, /approval/i]],
   ['THREAT_MODEL.md', 3000, [/Residual/i, /\bT1\b/, /WORM/, /unverified/i]],
-  ['QUALITY_SCORECARD.md', 5000, [/not production-ready/i, /Evidence/i, /Gaps/i, /138 passed/, /25 passed/, /13 passed/, /Mode A/, /unverified/i, /13 PNGs/]],
+  ['QUALITY_SCORECARD.md', 5000, [/not production-ready/i, /Evidence/i, /Gaps/i, /139 passed/, /25 passed/, /13 passed/, /Mode A/, /unverified/i, /13 PNGs/]],
   ['docs/CLIENT_COMPATIBILITY.md', 2500, [/Claude Code/, /Codex/, /OpenCode/, /Hermes Agent/, /Streamable HTTP/, /not executed/i, /docs\.claude\.com|code\.claude\.com|opencode\.ai|hermesagent\.com|learn\.chatgpt\.com/i]],
   ['docs/API.md', 3000, [/approval_required/, /indeterminate/, /\/api\/admin/i, /Authorization: Bearer/]],
   ['docs/OPERATIONS.md', 2000, [/health\/live/, /health\/ready/, /backup/i, /Indeterminate/i]],
