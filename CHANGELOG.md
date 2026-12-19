@@ -250,6 +250,7 @@ schemas, and behavior may change. This is **not** a production release.
 - Live validation: thirteenth private-tenant run validated `Gateway.Administrator` Entra-role onboarding and role-removal enforcement using dedicated ephemeral apps in the Avarante Chrome profile. Role-bearing token passed live signature/issuer/audience/tenant/client/scope/role checks, accessed `/api/admin/overview` and connections (`200`), created a fixture connection (`201`), and was refused by `/mcp` (`403`). Removing the role assignment produced a token without `roles` after propagation; the same gateway returned `401` on admin and MCP endpoints. All temporary grants/apps/SPs and data were removed; no tenant write side effect remained. Updated live report, scorecard, gates, features and inventory.
 
 ### Fixed / hardened
+- Supplemental live negative probe: an Azure CLI-issued v1 Microsoft Graph token was refused with `401` on both `/api/admin/overview` and `/mcp`; gateway logs recorded `SecurityTokenInvalidSignatureException` with no token marker, and temporary process/data were removed. This confirms cross-resource rejection but does not claim a full wrong-tenant v2 token test.
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
   as expired on approve/reject; terminal approval transitions verify the conditional update count.

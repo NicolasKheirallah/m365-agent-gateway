@@ -442,3 +442,13 @@ Entra consent page, authorization code, or token exchange was involved.
   live-validated. MFA/Conditional Access challenge-denial, wrong-tenant/issuer tokens, managed
   identity, other tenants, Work IQ, broader Teams workflows and runtime deployment remain
   live-unverified. Overall status remains **not production-ready**.
+
+### Supplemental negative probe: cross-resource Graph token
+
+An Azure CLI-issued Microsoft Graph token was sent to an isolated gateway configured with the
+token's tenant and client and with its audience and one of its scopes as the expected gateway
+audience/scope. Both `/api/admin/overview` and `/mcp` returned `401` with `WWW-Authenticate:
+Bearer`. The gateway logged `SecurityTokenInvalidSignatureException`, and its log contained no
+JWT marker. The CLI token was issued for Microsoft Graph as a v1 token; it is not a gateway API
+token and the gateway refused it. The temporary process and data directory were removed. This
+does not replace a true wrong-tenant or wrong-issuer v2 token test, which remains unverified.
