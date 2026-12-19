@@ -191,6 +191,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Registry mutations now persist state and audit atomically under the serialized audit gate: agent create/update/status/key-rotation, connection create/update/status, and policy create/update run inside `IAuditService.ExecuteSerializedAsync` plus one DB transaction (audit gate acquired before any write transaction; rollback on failed validation/conflict/audit). Policy-name conflict rolls back cleanly; policy updates write version, revision, and `policy.updated` audit in one commit. Backend 83 tests pass.
 
+- Added registry audit-failure rollback integration test with a switchable `IAuditService` wrapper that throws on audit append: creating an agent through `RegistryService` fails, no agent row commits, no `agent.created` audit event remains, audit chain stays valid, and the serialized gate is released (84 backend tests / 44 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

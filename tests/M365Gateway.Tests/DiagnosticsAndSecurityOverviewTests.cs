@@ -7,8 +7,11 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Http;
+using M365Gateway.Infrastructure.Admin;
+using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Security;
 using M365Gateway.Infrastructure.Data;
@@ -367,4 +370,51 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal(5000, exact.GetProperty("totalMatching").GetInt32());
         Assert.Equal(5000, exact.GetProperty("items").GetArrayLength());
     }
+
+    [Fact]
+    public async Task Registry_creation_rolls_back_when_audit_append_fails_inside_serialized_transaction()
+    {
+        var auditSwitch = new AuditFailureSwitch();
+        using var factory = new TestGatewayFactory(configureServices: services =>
+        {
+            services.RemoveAll<IAuditService>();
+            services.AddScoped<AuditService>();
+            services.AddScoped<IAuditService>(provider => new SwitchableAuditService(provider.GetRequiredService<AuditService>(), auditSwitch));
+        });
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var connection = await db.Connections.AsNoTracking().FirstAsync();
+        var policy = await db.Policies.AsNoTracking().FirstAsync(p => p.IsActive);
+        auditSwitch.Fail = true;
+        var registry = scope.ServiceProvider.GetRequiredService<RegistryService>();
+        var draft = new AgentDraft(
+            "Rollback audit fixture", "Rollback fixture", "tests", "mcp-client",
+            connection.Id, policy.Id, ["m365_user_profile"], [connection.TenantId], null, false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => registry.CreateAgentAsync(draft, "fixture-admin", CancellationToken.None));
+        db.ChangeTracker.Clear();
+        Assert.False(await db.Agents.AsNoTracking().AnyAsync(agent => agent.Name == "Rollback audit fixture"));
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+        Assert.True((await audit.VerifyChainAsync()).Valid);
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "agent.created" && entry.ActorId == "fixture-admin"));
+    }
+}
+
+public sealed class AuditFailureSwitch
+{
+    public bool Fail { get; set; }
+}
+
+public sealed class SwitchableAuditService(AuditService inner, AuditFailureSwitch failure) : IAuditService
+{
+    public Task<AuditEventEntity> AppendAsync(AuditDraft draft, CancellationToken cancellationToken = default) =>
+        failure.Fail
+            ? Task.FromException<AuditEventEntity>(new InvalidOperationException("audit_fixture_failure"))
+            : inner.AppendAsync(draft, cancellationToken);
+
+    public Task<AuditVerification> VerifyChainAsync(CancellationToken cancellationToken = default) =>
+        inner.VerifyChainAsync(cancellationToken);
+
+    public Task<T> ExecuteSerializedAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default) =>
+        inner.ExecuteSerializedAsync(operation, cancellationToken);
 }
