@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added ADR 0012 defining the Work IQ integration boundary from the live probe: separate provider and delegated token audience, read-only-only first scope, fixed gateway schemas, untrusted outputs, fail-closed billing/permission errors and required live validation before any claim. Work IQ remains absent from the alpha catalog.
+
 - Feature inventory, README, roadmap and scorecard now reflect live Work IQ discovery: remote MCP/server/tool inventory verified, no authenticated `tools/call` or billing action, and Work IQ remains absent from the gateway catalog pending least-privilege mapping and billing design.
 
 - Live authenticated Work IQ discovery with temporary delegated `WorkIQAgent.Ask` client: `initialize` rejected `2026-07-28` and succeeded with `2025-11-25` server `WorkIQ`; `tools/list` returned 12 tools (`ask`, `call_function`, `create_entity`, `delete_entity`, `do_action`, `fetch`, `fetch_blob`, `get_schema`, `list_agents`, `retrieve`, `search_paths`, `update_entity`). No `tools/call`, mutation or billing action sent. Ephemeral app/grant/SP and tokens deleted. Update live report and research notes; gateway Work IQ tools remain unimplemented.
