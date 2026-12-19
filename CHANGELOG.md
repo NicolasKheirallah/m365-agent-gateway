@@ -145,6 +145,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Seventh private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): real user consent prompt declined with Cancel; gateway callback reported Delegated sign-in failed / cancelled or denied / no session issued; admin session list empty; audit chain valid with 6 events including `delegated.authorization_requested` and `delegated.authorization_failed`; zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP) and temp secrets/config/data removed. Live user consent denial now validated; MFA/CA challenge-denial, wrong-tenant/expiry sweep, ManagedIdentity and other tenants remain unverified.
 
+- Supply-chain audit (2026-12-19): `dotnet list M365AgentGateway.sln package --vulnerable --include-transitive` found no vulnerable NuGet packages across Core/Infrastructure/Server/Tests; `pnpm audit --prod` found no known vulnerabilities in admin-console or mcp-stdio-bridge production dependencies. Point-in-time online advisory lookup; not SBOM signing/SLSA/continuous CI scanning.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

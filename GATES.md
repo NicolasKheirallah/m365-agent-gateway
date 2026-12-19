@@ -51,6 +51,11 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   EXPECT: Client compatibility smoke verification passed
   EVIDENCE (2026-12-19): passed — 3 CLI(s) exercised, 1 skipped/not run. Claude Code v2.1.310 HTTP MCP `add` accepted and `mcp list`/`get` reported Connected; a second server registered as stdio via `node apps/mcp-stdio-bridge/bridge.mjs` also reported Connected in the combined health check; OpenCode v2.0.6 remote config accepted and `mcp list` reported connected after its daemon initialized; Codex 0.154.0 `mcp add --url --bearer-token-env-var` accepted and `mcp list --json` confirmed enabled `streamable_http` with env-var credential reference (CLI exposes no health-check). Hermes Agent was not isolated/live-run (would modify user Hermes install); config syntax remains docs-checked. Script starts an isolated Development mock gateway, uses temporary config/home directories, prints no key, and removes temp files/stops the gateway.
 
+- [x] G1.8: Dependency vulnerability audit completed against current registry advisory data for .NET and production JavaScript packages.
+  CHECK: `dotnet list M365AgentGateway.sln package --vulnerable --include-transitive && pnpm --dir apps/admin-console audit --prod && pnpm --dir apps/mcp-stdio-bridge audit --prod`
+  EXPECT: no vulnerable .NET packages and no known production JavaScript vulnerabilities
+  EVIDENCE (2026-12-19): passed — NuGet reports no vulnerable packages for Core, Infrastructure, Server or Tests (direct/transitive); pnpm audit reports "No known vulnerabilities found" for admin-console and stdio bridge production dependencies. Point-in-time registry lookup only; no SBOM signing, SLSA provenance or CI scanner run.
+
 - [x] G2.1: Critical self-review completed; findings fixed or recorded; quality scorecard and evidence audit regenerated from tested commit state.
   CHECK: `node scripts/verify-scorecard.mjs`
   EXPECT: scorecard verification passed
