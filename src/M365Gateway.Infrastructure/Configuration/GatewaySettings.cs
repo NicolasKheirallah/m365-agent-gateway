@@ -10,10 +10,18 @@ public sealed class GatewaySettings
     public AdminSettings Admin { get; set; } = new();
     public EntraSettings Entra { get; set; } = new();
     public DelegatedOAuthSettings DelegatedOAuth { get; set; } = new();
+    public McpOAuthMetadataSettings McpOAuthMetadata { get; set; } = new();
     public PolicySettings Policy { get; set; } = new();
     public TelemetrySettings Telemetry { get; set; } = new();
     public RateLimitSettings RateLimit { get; set; } = new();
     public HttpSettings Http { get; set; } = new();
+}
+
+/// <summary>Opt-in RFC 9728 protected-resource metadata for browser/native MCP OAuth clients.</summary>
+public sealed class McpOAuthMetadataSettings
+{
+    public bool Enabled { get; set; }
+    public string ResourceName { get; set; } = "M365 Agent Gateway";
 }
 
 /// <summary>

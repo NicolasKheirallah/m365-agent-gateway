@@ -32,6 +32,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<Gat
         headers["Content-Security-Policy"] = ContentSecurityPolicy;
         if (context.Request.Path.StartsWithSegments("/api") ||
             context.Request.Path.StartsWithSegments("/mcp") ||
+            context.Request.Path.StartsWithSegments(OAuthProtectedResourceMetadata.EndpointPath) ||
             context.Request.Path.StartsWithSegments("/oauth") ||
             context.Request.Path.Equals("/admin", StringComparison.OrdinalIgnoreCase) ||
             context.Request.Path.Equals("/admin/", StringComparison.OrdinalIgnoreCase) ||

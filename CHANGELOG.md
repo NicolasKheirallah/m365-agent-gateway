@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added opt-in RFC 9728 MCP protected-resource metadata: `/.well-known/oauth-protected-resource/mcp` publishes canonical `resource`, Entra `authorization_servers`, API scope, header bearer method and resource name only when `Gateway:McpOAuthMetadata:Enabled=true` and `Gateway:PublicBaseUrl` is canonical HTTPS (loopback HTTP only in Development). `/mcp` 401 challenge adds `resource_metadata` URL; other endpoints retain `Bearer`; metadata responses are `no-store`. Tests cover enabled endpoint/challenge, default-off/plain bearer, GUID scope construction and insecure/noncanonical/invalid origin rejection. Backend 98 tests (57 Security). DPoP, dynamic client registration, resource-indicator binding and live client flow remain open.
+
 - Added THR-31 and TT-31 to the security threat model and test matrix for signing-key rollover and unknown-key refresh flooding; updated token-security guidance with the one-retry refresh, manager replacement, 30-second cooldown, cancellation and outage behavior. Corrected matrix test-count baseline to 95.
 
 - Added Security regression `Caller_cancellation_propagates_while_rollover_metadata_refresh_is_in_flight`: unknown-key retry waits on blocked metadata refresh, caller cancels, validator propagates OperationCanceledException instead of converting it to an authentication/config error. Backend suite now 95 tests (54 Security).

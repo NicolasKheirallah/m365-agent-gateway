@@ -16,7 +16,7 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 | `tools/call` structured envelope (`content` text + `structuredContent`) | Offline-verified | Envelope includes `data`, safe `error`, `approval`, `meta` provenance/audit |
 | `X-Correlation-Id` propagation | Offline-verified | Normalized to safe request ID; audit correlation |
 | Admin API `/api/admin/*` with administrator-only policy | Offline-verified | Session, overview, agents, connections, tools, policies, approvals, audit, security, diagnostics, settings; browser/API tests |
-| MCP OAuth protected-resource discovery, DPoP, dynamic client registration | Not implemented | Bearer credential model documented in [AUTHENTICATION.md](AUTHENTICATION.md) |
+| MCP OAuth protected-resource discovery, DPoP, dynamic client registration | **Partial: opt-in RFC 9728 metadata implemented and offline-tested** | `Gateway:McpOAuthMetadata:Enabled` exposes `/.well-known/oauth-protected-resource/mcp` and MCP `WWW-Authenticate` `resource_metadata` URL from canonical `PublicBaseUrl`; DPoP, dynamic client registration, resource-indicator token binding and live client OAuth remain unimplemented. Bearer model in [AUTHENTICATION.md](AUTHENTICATION.md) |
 | Admin console `/admin/` | Offline-verified | Fluent UI React v9; 10 views; light/dark; mobile; 25 Vitest + 13 Playwright |
 
 ## Identity and access

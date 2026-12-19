@@ -65,6 +65,11 @@ if (!EntraAuthorityValidation.IsValidHttpsAuthority(earlySettings.Entra.Authorit
 {
     throw new InvalidOperationException("Gateway:Entra:AuthorityHost must be an absolute HTTPS URL without credentials, query, or fragment.");
 }
+if (earlySettings.McpOAuthMetadata.Enabled &&
+    OAuthProtectedResourceMetadata.TryCreate(earlySettings, builder.Environment.IsDevelopment(), out _) is null)
+{
+    throw new InvalidOperationException("Gateway:McpOAuthMetadata requires a canonical HTTPS Gateway:PublicBaseUrl (loopback HTTP only in Development), Gateway:Entra:GatewayAudience and Gateway:Entra:ApiScope.");
+}
 var otlpEndpoint = earlySettings.Telemetry.OtlpEndpoint;
 var otlpUri = !string.IsNullOrWhiteSpace(otlpEndpoint) && Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var parsedOtlp) ? parsedOtlp : null;
 
@@ -119,6 +124,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGet("/", () => Results.Redirect("/admin/"));
+app.MapGet(OAuthProtectedResourceMetadata.EndpointPath, (IOptions<GatewaySettings> gatewayOptions, IHostEnvironment hostEnvironment) =>
+{
+    var metadata = OAuthProtectedResourceMetadata.TryCreate(gatewayOptions.Value, hostEnvironment.IsDevelopment(), out _);
+    return metadata is null ? Results.NotFound() : Results.Json(metadata);
+}).AllowAnonymous();
 app.MapGet("/health/live", (TimeProvider timeProvider) => Results.Json(new
 {
     status = "live",

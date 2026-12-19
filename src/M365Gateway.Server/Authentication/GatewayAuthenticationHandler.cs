@@ -38,7 +38,8 @@ public sealed class GatewayAuthenticationHandler(
     TimeProvider timeProvider,
     AuthenticationFailureAuditLimiter authFailureAuditLimiter,
     ClientIpResolver clientIpResolver,
-    IAuditService audit)
+    IAuditService audit,
+    IHostEnvironment hostEnvironment)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -401,7 +402,12 @@ public sealed class GatewayAuthenticationHandler(
         Response.Headers.CacheControl = "no-store";
         if (statusCode == StatusCodes.Status401Unauthorized)
         {
-            Response.Headers.WWWAuthenticate = "Bearer";
+            var metadata = OAuthProtectedResourceMetadata.TryCreate(
+                settings.Value, hostEnvironment.IsDevelopment(), out var metadataUrl);
+            Response.Headers.WWWAuthenticate =
+                metadata is not null && Context.Request.Path.StartsWithSegments(OAuthProtectedResourceMetadata.McpResourcePath)
+                    ? $"Bearer resource_metadata=\"{metadataUrl!.AbsoluteUri}\""
+                    : "Bearer";
         }
         return Response.WriteAsync(JsonSerializer.Serialize(new { error, message }, JsonOptions), Context.RequestAborted);
     }

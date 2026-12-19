@@ -76,8 +76,10 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       `2026-07-28`), and 12 upstream tools including mutation/action tools. No `tools/call`,
       billing call or gateway integration was attempted; permission-to-tool mapping and billing
       controls remain open. ADR 0012 records the integration boundary and read-only-first decision.
-- [ ] MCP OAuth protected-resource metadata and resource indicator binding; evaluate DPoP; ensure
-      token audience/scope validation matches client flow.
+- [ ] MCP OAuth resource indicator binding; evaluate DPoP; ensure token audience/scope validation
+      matches client flow. Progress (2026-12-19): opt-in RFC 9728 metadata endpoint and MCP
+      `resource_metadata` challenge implemented from canonical `PublicBaseUrl`; resource-indicator
+      request binding, dynamic client registration, DPoP and live MCP OAuth client flow remain open.
 - [ ] Multi-tenant agent mapping review (unique client binding limits, tenant allowlists, admin
       scoping), Conditional Access/CAE claim handling documentation.
 - [ ] Harden token validation configuration: explicit HTTPS-only authority hosts, key rotation/
