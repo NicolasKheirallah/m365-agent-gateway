@@ -377,11 +377,11 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   The same trusted-proxy list governs HSTS behind TLS termination: `Strict-Transport-Security`
   is emitted for direct HTTPS requests and for plain-HTTP requests only when the direct peer
   matches `TrustedProxies` and the rightmost (proxy-appended) `X-Forwarded-Proto` value is
-  exactly `https`. Otherwise rely on ingress-level HSTS. Cross-origin opener/resource policies
-  Startup refuses a missing/non-HTTPS `Gateway:Entra:AuthorityHost` or authority hosts containing
+  exactly `https`. Otherwise rely on ingress-level HSTS. Startup refuses a missing/non-HTTPS
+  `Gateway:Entra:AuthorityHost` or authority hosts containing
   credentials, query, fragment or extra path; use an explicit HTTPS origin.
-
-  are emitted on all responses, with `X-Robots-Tag: noindex, nofollow` and
+  Cross-origin opener/resource policies are emitted on all responses, with
+  `X-Robots-Tag: noindex, nofollow` and
   `X-Permitted-Cross-Domain-Policies: none`; API, MCP and
   `/oauth` responses and the admin shell paths `/admin`, `/admin/`, `/admin/index.html` also
   carry `Cache-Control: no-store` as defense in depth for one-time session HTML/callbacks and
