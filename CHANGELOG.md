@@ -237,6 +237,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added admin console build performance budgets to `verify-ui`: total emitted JS ≤ 950 KiB, gzip JS ≤ 350 KiB, largest JS chunk ≤ 640 KiB, CSS ≤ 64 KiB. Current measured build passes at JS 789.7 KiB / 232.9 KiB gzip / largest 548.1 KiB and CSS 42.8 KiB; full verify-ui passes 25 Vitest, 13 Playwright, 0 Axe on 6 surfaces, 13 screenshots refreshed.
 
+- Pinned all GitHub Actions workflow steps to immutable full commit SHAs with version comments (`actions/checkout`, `setup-dotnet`, `setup-node`, `upload-artifact`, `pnpm/action-setup`, Docker buildx/build-push, CodeQL init/analyze, dependency-review-action v4.9.0); Dependabot github-actions monitoring remains enabled for updates. Addresses roadmap supply-chain pinning item.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
