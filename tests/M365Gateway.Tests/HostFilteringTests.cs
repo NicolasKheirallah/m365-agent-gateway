@@ -74,6 +74,9 @@ public sealed class HostFilteringTests
         using var configured = await client.SendAsync(Mcp("https://gateway.example.test"));
         Assert.Equal(HttpStatusCode.Unauthorized, configured.StatusCode);
 
+        using var explicitDefaultPort = await client.SendAsync(Mcp("HTTPS://GATEWAY.EXAMPLE.TEST:443"));
+        Assert.Equal(HttpStatusCode.Unauthorized, explicitDefaultPort.StatusCode);
+
         using var requestOrigin = await client.SendAsync(Mcp("http://localhost"));
         Assert.Equal(HttpStatusCode.Unauthorized, requestOrigin.StatusCode);
 

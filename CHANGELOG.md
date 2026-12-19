@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Extended MCP Origin Security coverage to verify normalizing uppercase scheme/host with explicit default port `HTTPS://GATEWAY.EXAMPLE.TEST:443` matches configured origin and reaches auth. No count change (122 tests / Security 80); update TT-26/changelog.
+
 - Added agent-key lifetime boundary regression: `MaxAgeDays=0` keeps key usable after 3650-day clock advance (disabled), while -1 and 3651 fail startup citing MaxAgeDays. Added commented AgentKeys settings to .env.example. Backend 122 tests (80 Security); update counts/evidence/TT-06/changelog.
 
 - Added optional global agent-key source CIDR allowlist `Gateway:AgentKeys:AllowedSourceCidrs`. Invalid IP/CIDR entries fail startup; nonempty list resolves source via trusted-proxy-aware `ClientIpResolver` and rejects unmatched source with generic 401/audit `agent_source_not_allowed`. Added Security integration for denied source and invalid config, plus IPv4/IPv6 match/bounds assertions. Backend 121 tests (79 Security); update TT-06 evidence, threat/auth/deployment docs and counts/changelog. Per-agent CIDR/lifetimes remain pending. Extended Security test now asserts persisted auth.failure reasons agent_key_expired and agent_source_not_allowed, and assigns loopback RemoteIpAddress via test StartupFilter to verify an allowed source authenticates. Mark TT-06 Exists; coverage 13 Exists / 10 Partial / 8 Missing.
