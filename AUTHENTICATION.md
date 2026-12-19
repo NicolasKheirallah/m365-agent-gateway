@@ -24,6 +24,7 @@ closed.
 | Bootstrap admin key (`m365adm_…`) | No (admin role only; `/mcp` requires `AgentOnly`) | Yes when enabled and key valid | Local operator credential, **not** an Entra identity |
 | Entra user access token (RS256) | Yes — only when a unique active agent has `entraClientId == azp` on an active OBO Graph connection in the token tenant | Yes if `roles` contains `Gateway.Administrator` (and client/tenant allowed) | Client ID must be in `Gateway:Entra:AllowedClientIds`; admin role tokens are mapped to admin, never to an agent |
 | Entra auditor access token (RS256) | No | No | `roles` containing exact `Gateway.Auditor` (and no administrator role) maps to read-only audit access: `GET /api/admin/audit`, `/audit/export`, `/audit/verify` and `/approvals` metadata only |
+| Entra approver access token (RS256) | No | No | `roles` containing exact `Gateway.Approver` while not holding administrator or auditor priority maps to approval decisions only: `GET /approvals`, `GET /approvals/{id}` (decrypted arguments), `POST /approvals/{id}/approve` or `/reject` |
 | `m365dlg_…` interactive delegated session token | Yes — only when `DelegatedOAuth.Enabled` and session is active, unexpired, unrevoked, bound to an active `Delegated` Graph connection/agent/policy | No (agent role only) | Issued once by `/oauth/delegated/callback`; only SHA-256 stored; revoked/expired/disabled agent fail `401`; never falls back to app-only or synthetic |
 
 Authentication failures return generic `401 Unauthorized` JSON (`WWW-Authenticate: Bearer`) or
@@ -149,17 +150,22 @@ of assuming a format. Discovery metadata uses `GatewayAudience` to derive the ad
 
 If token validation is not configured (audience, tenant, or client list missing) or metadata
 retrieval fails, the request is rejected; there is no development bypass. An Entra token carrying
-`Gateway.Administrator` maps to the admin principal. A token with exact `Gateway.Auditor` (without
-administrator role) maps to a read-only audit principal allowed only to query/export/verify audit
-metadata and list approval metadata (which excludes decrypted arguments). Approval detail with
-decrypted arguments, all mutations, security/diagnostics/settings/agent/policy views and the rest of
-`/api/admin/*` still require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`) applies
-to both roles. The administrator role name is configured by `Gateway:Admin:AdministratorRole` (default
+Role priority is administrator, then approver, then auditor. `Gateway.Administrator` maps to the
+full admin principal. A token with exact `Gateway.Approver` (without administrator role) maps to an
+approval-only principal: it can list approvals, read decrypted approval detail and approve/reject
+actions, but cannot create/update policies, rotate keys, read audit/security/settings or use any
+other admin route. A token with exact `Gateway.Auditor` (without administrator/approver role) maps
+to a read-only audit principal allowed only to query/export/verify audit metadata and list approval
+metadata (which excludes decrypted arguments); it cannot open decrypted approval detail, decide
+approvals or access other admin views. All mutations and all other `/api/admin/*` routes still
+require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`) applies to all three roles.
+The admin/approver/auditor endpoint minimum-role matrix is maintained in [docs/API.md](docs/API.md). The administrator role name is configured by `Gateway:Admin:AdministratorRole` (default
 `Gateway.Administrator`); validated administrator tokens are canonicalized to the gateway's
 internal administrator role for authorization, independent of custom alias naming. Empty,
-whitespace, surrounding-whitespace, or case-variant `Gateway.Agent`/`Gateway.Auditor` values for
-`AdministratorRole` fail startup so auditor tokens cannot be elevated by misconfiguration. Auditors always use the fixed exact
-`Gateway.Auditor` role. Both token types still require allowed client and tenant validation; any
+whitespace, surrounding-whitespace, or case-variant `Gateway.Agent`/`Gateway.Auditor`/`Gateway.Approver`
+values for `AdministratorRole` fail startup so scoped role tokens cannot be elevated by
+misconfiguration. Auditors and approvers always use fixed exact `Gateway.Auditor` / `Gateway.Approver`
+roles. Both token types still require allowed client and tenant validation; any
 other valid user token is considered for OBO agent mapping.
 
 ### OBO agent mapping and exchange (Mode B)

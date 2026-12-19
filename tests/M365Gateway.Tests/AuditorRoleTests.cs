@@ -159,7 +159,7 @@ public sealed class AuditorRoleTests : IDisposable
         foreach (var role in new[]
         {
             "", " ", " Gateway.Administrator ", GatewayRoles.Agent, GatewayRoles.Auditor,
-            "gateway.agent", "gateway.auditor",
+            GatewayRoles.Approver, "gateway.agent", "gateway.auditor", "gateway.approver",
         })
         {
             await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>

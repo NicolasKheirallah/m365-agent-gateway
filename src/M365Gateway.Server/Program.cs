@@ -56,6 +56,15 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().RequireAssertion(context =>
             context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Administrator) ||
             context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Auditor)));
+    options.AddPolicy(GatewayAuthenticationDefaults.ApproverPolicy, policy =>
+        policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Administrator) ||
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Approver)));
+    options.AddPolicy(GatewayAuthenticationDefaults.ApprovalMetadataReadPolicy, policy =>
+        policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Administrator) ||
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Approver) ||
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Auditor)));
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -93,9 +102,10 @@ var configuredAdminRole = earlySettings.Admin.AdministratorRole;
 if (string.IsNullOrWhiteSpace(configuredAdminRole) ||
     !string.Equals(configuredAdminRole, configuredAdminRole.Trim(), StringComparison.Ordinal) ||
     string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Agent, StringComparison.OrdinalIgnoreCase) ||
-    string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Auditor, StringComparison.OrdinalIgnoreCase))
+    string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Auditor, StringComparison.OrdinalIgnoreCase) ||
+    string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Approver, StringComparison.OrdinalIgnoreCase))
 {
-    throw new InvalidOperationException("Gateway:Admin:AdministratorRole must be a non-empty role name without surrounding whitespace and distinct (case-insensitively) from Gateway.Agent and Gateway.Auditor.");
+    throw new InvalidOperationException("Gateway:Admin:AdministratorRole must be a non-empty role name without surrounding whitespace and distinct (case-insensitively) from Gateway.Agent, Gateway.Auditor and Gateway.Approver.");
 }
 if (earlySettings.McpOAuthMetadata.Enabled &&
     OAuthProtectedResourceMetadata.TryCreate(earlySettings, builder.Environment.IsDevelopment(), out _) is null)

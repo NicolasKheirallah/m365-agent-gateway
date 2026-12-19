@@ -1,7 +1,7 @@
 # Threat-to-test traceability matrix
 
 **Date:** 2026-12-19. Threats from [THREAT_MODEL.md](THREAT_MODEL.md). Existing tests are named by
-their xUnit method in `tests/M365Gateway.Tests/` (all 136 passed on 2026-12-19) or by E2E spec in
+their xUnit method in `tests/M365Gateway.Tests/` (all 138 passed on 2026-12-19) or by E2E spec in
 `apps/admin-console/e2e/`. "Missing" tests are acceptance criteria for the listed feature.
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
@@ -9,7 +9,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 136 passed on 2026-12-19) 
 | TT-01 | THR-01 | Integration (signed fixtures, two tenants) | `Entra_admin_in_configured_tenant_can_onboard_first_connection_without_bootstrap_enabled_or_existing_graph_connection` additionally creates a second active connection for the other tenant and verifies its admin is rejected with `AdminTenantIds` configured while designated tenant stays accepted; default-unset multiple active admin sharing remains unverified/open | Partial | AGW-AUTH-001 |
 | TT-02 | THR-11 | Integration: persisted key XML encrypted when protection configured; startup refuses missing required certificate | `Requiring_encrypted_key_ring_fails_startup_without_a_private_key_certificate`; `Certificate_protected_key_ring_encrypts_persisted_key_and_still_protects_payloads` (PFX, encryptedKey XML, protect/unprotect round-trip, Production security overview omits unprotected finding); `Expired_certificate_fails_startup`; `Wrong_certificate_password_fails_startup_without_echoing_secret`; `Data_directory_uses_owner_only_unix_permissions` (0700 on newly created data directory); `Existing_configured_data_directory_permissions_are_not_rewritten`; `Existing_data_directory_broad_unix_modes_are_detected_without_changing_owner_only_mode`; only enforced when RequireEncryptedKeyRing=true, not default Production | Partial | AGW-AUTH-002 |
 | TT-03 | THR-05 | Unit/integration: approver identity equal to approval `UserObjectId` refused with audit | `Approval_cannot_be_self_approved_by_matching_initiating_user_identity`; `Persisted_pending_approval_rejects_self_approval_with_audit_and_allows_different_admin` (real SQLite: service and HTTP bootstrap-admin self-approval return denial, unchanged status, denial audit; different admin approves) | Exists | — |
-| TT-04 | THR-05, THR-09 | Integration: per-endpoint minimum-role table; approver cannot PUT policy; auditor cannot approve | `Unauthenticated_and_read_only_scoped_calls_are_rejected_before_tool_execution` (agent vs admin only) | Missing | AGW-SEC-001, AGW-POL-004 |
+| TT-04 | THR-05, THR-09 | Integration: per-endpoint minimum-role table; approver cannot PUT policy; auditor cannot approve | Role matrix in AUTHENTICATION/API: Administrator all admin routes; dedicated `Gateway.Approver` can read approval detail and approve/reject only; `Gateway.Auditor` audit metadata + approval list only; agent cannot admin. `Dedicated_approver_can_read_decrypted_detail_and_decide_but_cannot_mutate_policies_or_read_admin_security_views` (approver approves fixture, denied session/security/settings/diagnostics/agents/policies/audit/overview, POST policy and rotate-key 403); `Approver_can_reject_action_initiated_by_a_distinct_user`; `Auditor_reads_audit_and_approval_metadata_but_cannot_decrypt_approvals_or_mutate_or_read_other_admin_views` (auditor approve/reject 403); self-approval denial tests | Exists | — |
 | TT-05 | THR-02 | Unit | `Forged_token_signed_by_an_unknown_key_is_rejected`, `Tampered_token_payload_is_rejected`, `Unsigned_and_symmetric_algorithm_tokens_are_rejected`, `Invalid_audience_and_issuer_are_rejected`, `Expired_and_not_yet_valid_tokens_are_rejected_even_with_small_clock_skew`, `Wrong_client_wrong_scope_missing_subject_and_algorithm_none_are_rejected`; key-rollover, cooldown, concurrent and outage tests referenced in TT-31 | Exists | — |
 | TT-06 | THR-03 | Integration: expired key → 401/audit; non-allowed CIDR → 401 and audit | `Configured_agent_key_max_age_expires_key_and_rotated_key_or_new_agent_remains_usable` (expired 401 with persisted `agent_key_expired` auth.failure audit; rotation resets age, new key authenticates and old key remains 401); `Agent_key_source_cidr_denies_non_matching_source_and_invalid_network_fails_startup` (denied source 401 with persisted `agent_source_not_allowed` audit, allowed loopback source authenticates, IPv4/IPv6 matching, startup validation); `Agent_key_max_age_zero_disables_expiry_and_out_of_range_values_fail_startup` | Exists | — |
 | TT-07 | THR-04 | Integration: unassigned user completes fake Entra redemption; no session row; audit `delegated.session_denied` | `Invalid_tenant_incomplete_consent_denial_and_expired_state_never_issue_sessions` (other denial paths) | Missing | AGW-AUTH-007 |
@@ -42,9 +42,9 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 136 passed on 2026-12-19) 
 
 | Status | Count |
 |---|---:|
-| Exists | 14 |
+| Exists | 15 |
 | Partial | 12 |
-| Missing | 5 |
+| Missing | 4 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or
 Phase 3 in [PHASES.md](../planning/PHASES.md).

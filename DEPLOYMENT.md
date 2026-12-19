@@ -222,15 +222,18 @@ Not executed in this repository; complete in your tenant and record evidence:
 2. Register each calling client application allowed to obtain user tokens; add its client ID to
    `AllowedClientIds`. Grant delegated permission to the gateway scope and configure pre-consent
    where needed.
-3. Define an app role `Gateway.Administrator` on the gateway API app and assign it to a dedicated
-   administrator app/identity if using Entra admin tokens. Optionally define `Gateway.Auditor`
-   and assign it only to dedicated audit identities; auditors can read/export/verify audit metadata
-   and list approval metadata but cannot open decrypted approval arguments or mutate state. Roles
-   are exact (no wildcard/prefix); `AdminTenantIds` pinning applies to both roles. The admin role
-   name defaults to `Gateway.Administrator` and can be customized with
-   `Gateway__Admin__AdministratorRole`; custom administrator tokens are canonicalized internally,
-   and blank, padded or case-variant reserved names (`Gateway.Agent`, `Gateway.Auditor`) fail
-   startup. The auditor role is fixed as `Gateway.Auditor`.
+3. Define an app role `Gateway.Administrator` on the gateway API app and assign it to dedicated
+   administrator identities. For least privilege also define fixed exact roles `Gateway.Approver`
+   and/or `Gateway.Auditor`. Approvers can list approvals, view decrypted approval detail and
+   approve/reject, but cannot create/update policies, rotate keys or read security/audit/settings
+   views. Auditors can read/export/verify audit metadata and list approval metadata, but cannot
+   open decrypted approval arguments, decide approvals or mutate state. A token holding multiple
+   scoped roles uses administrator > approver > auditor priority. Roles are exact (no wildcard or
+   prefix); `AdminTenantIds` pinning applies to all three. The admin role name defaults to
+   `Gateway.Administrator` and can be customized with `Gateway__Admin__AdministratorRole`; custom
+   administrator tokens are canonicalized internally, and blank, padded or case-variant reserved
+   names (`Gateway.Agent`, `Gateway.Auditor`, `Gateway.Approver`) fail startup. The approver and
+   auditor roles are fixed exact names.
 4. For each Graph OBO connection: configure gateway client credential out of band; add delegated
    Microsoft Graph permissions required by the tools the agent will use and grant tenant/user
    consent; create the agent with `entraClientId` = calling client app's client ID (unique).

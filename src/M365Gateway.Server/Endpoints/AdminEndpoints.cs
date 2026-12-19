@@ -28,6 +28,8 @@ public static class AdminEndpoints
     {
         var admin = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.AdminPolicy);
         var auditRead = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.AuditReadPolicy);
+        var approvalReaders = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApprovalMetadataReadPolicy);
+        var approvers = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApproverPolicy);
 
         admin.MapGet("/session", GetSession);
         admin.MapGet("/overview", GetOverview);
@@ -58,10 +60,10 @@ public static class AdminEndpoints
         admin.MapPut("/policies/{id}", UpdatePolicy);
         admin.MapPost("/policies/simulate", SimulatePolicy);
 
-        auditRead.MapGet("/approvals", ListApprovals);
-        admin.MapGet("/approvals/{id}", GetApproval);
-        admin.MapPost("/approvals/{id}/approve", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, true, request, http, approvals, db, time, ct));
-        admin.MapPost("/approvals/{id}/reject", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, false, request, http, approvals, db, time, ct));
+        approvalReaders.MapGet("/approvals", ListApprovals);
+        approvers.MapGet("/approvals/{id}", GetApproval);
+        approvers.MapPost("/approvals/{id}/approve", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, true, request, http, approvals, db, time, ct));
+        approvers.MapPost("/approvals/{id}/reject", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, false, request, http, approvals, db, time, ct));
 
         auditRead.MapGet("/audit", QueryAudit);
         auditRead.MapGet("/audit/export", ExportAudit);

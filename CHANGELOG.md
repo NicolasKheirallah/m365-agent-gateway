@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added dedicated optional Entra `Gateway.Approver` role with handler priority admin>approver>auditor and `ApproverOnly`/`ApprovalMetadataRead` policies. Approvers can list approvals, read decrypted detail and approve/reject distinct-initiator actions; denied policies/keys/audit/security/settings/diagnostics/agents/overview. Updated audit/admin list policies so auditor still only metadata; reserved admin aliases now include Gateway.Approver (case-insensitive/padded rejected). Security integrations verify approver approval/rejection, denials, auditor non-decision and custom/invalid role behavior. Backend 138 tests (96 Security); TT-04 Exists coverage 15/12/4; THR-05/09 partial controls; docs/API role matrix/auth/deploy/README/operations/inventory/scorecard/evidence/changelog updated.
+
 - Tightened admin role alias startup validation: reject surrounding whitespace and case-insensitive reserved Gateway.Agent/Gateway.Auditor variants in addition to blanks. Extended Security test values. 136 backend tests (94 Security) pass; docs/evidence/changelog updated; no count change.
 
 - Refreshed scorecard audit/observability area 8→8.5 for optional read-only auditor role, custom admin role canonicalization/reserved-role startup rejection and 136-test evidence; offline mean 8.7→8.8. Live/production readiness stay 3.0/NOT production-ready. Added least-privilege Entra role step to OPERATIONS runbook; docs/static verifiers pass. No test count change.

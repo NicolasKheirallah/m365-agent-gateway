@@ -121,13 +121,16 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    process-local, fixed-minute counters are not distributed, and Graph `Retry-After` backoff is not
    automatic. Multi-replica deployments need a distributed limiter/front door.
 6. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
-   identities. For audit/approval metadata review, define and assign the fixed `Gateway.Auditor`
-   role only to dedicated audit identities: it can query/export/verify audit and list approval
-   metadata, but receives `403` for decrypted approval detail, mutations and other admin views.
-   `AdminTenantIds` pins both roles. A custom administrator role alias is canonicalized internally;
-   blank, padded or case-variant reserved (`Gateway.Agent`/`Gateway.Auditor`) aliases fail startup. Auditors are global
-   metadata readers: there is no per-tenant or per-approval grant model and no dedicated auditor
-   console view yet.
+   identities. For approval decisions, assign fixed `Gateway.Approver` only to dedicated approver
+   identities: they can list approvals, open decrypted detail and approve/reject, but receive `403`
+   for policies, keys, audit, security, settings, diagnostics and other admin views. For audit
+   metadata review, assign fixed `Gateway.Auditor` only to dedicated audit identities: it can
+   query/export/verify audit and list approval metadata, but receives `403` for decrypted approval
+   detail, decisions, mutations and other admin views. `AdminTenantIds` pins all three roles.
+   Custom administrator role aliases are canonicalized internally; blank, padded or case-variant
+   reserved (`Gateway.Agent`/`Gateway.Auditor`/`Gateway.Approver`) aliases fail startup. Roles are
+   global and optional: a single administrator can still edit policy and approve, and there is no
+   per-tenant/per-approval grant model or dedicated auditor/approver console view yet.
 7. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,

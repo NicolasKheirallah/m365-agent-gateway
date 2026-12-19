@@ -21,6 +21,8 @@ public static class GatewayAuthenticationDefaults
     public const string AgentPolicy = "AgentOnly";
     public const string AdminPolicy = "AdminOnly";
     public const string AuditReadPolicy = "AuditReadOnly";
+    public const string ApproverPolicy = "ApproverOnly";
+    public const string ApprovalMetadataReadPolicy = "ApprovalMetadataRead";
 }
 
 /// <summary>
@@ -270,8 +272,9 @@ public sealed class GatewayAuthenticationHandler(
 
         var validated = validation.Token;
         var isAdmin = validated.Roles.Contains(settings.Value.Admin.AdministratorRole);
-        var isAuditor = !isAdmin && validated.Roles.Contains(GatewayRoles.Auditor);
-        if (isAdmin || isAuditor)
+        var isApprover = !isAdmin && validated.Roles.Contains(GatewayRoles.Approver);
+        var isAuditor = !isAdmin && !isApprover && validated.Roles.Contains(GatewayRoles.Auditor);
+        if (isAdmin || isApprover || isAuditor)
         {
             if (entra.AdminTenantIds.Any(id => !string.IsNullOrWhiteSpace(id)) &&
                 !entra.AdminTenantIds.Any(id => string.Equals(id.Trim(), validated.TenantId, StringComparison.OrdinalIgnoreCase)))
@@ -280,7 +283,9 @@ public sealed class GatewayAuthenticationHandler(
             }
             var admin = new GatewayPrincipal
             {
-                CredentialKind = isAdmin ? CredentialKind.EntraAdminToken : CredentialKind.EntraAuditorToken,
+                CredentialKind = isAdmin ? CredentialKind.EntraAdminToken
+                    : isApprover ? CredentialKind.EntraApproverToken
+                    : CredentialKind.EntraAuditorToken,
                 AdminId = validated.ObjectId,
                 TenantId = validated.TenantId,
                 UserObjectId = validated.ObjectId,
@@ -297,7 +302,9 @@ public sealed class GatewayAuthenticationHandler(
             return Success(admin,
             [
                 new Claim(ClaimTypes.NameIdentifier, validated.ObjectId),
-                new Claim(ClaimTypes.Role, isAdmin ? GatewayRoles.Administrator : GatewayRoles.Auditor),
+                new Claim(ClaimTypes.Role, isAdmin ? GatewayRoles.Administrator
+                    : isApprover ? GatewayRoles.Approver
+                    : GatewayRoles.Auditor),
                 new Claim("admin_id", validated.ObjectId),
             ]);
         }

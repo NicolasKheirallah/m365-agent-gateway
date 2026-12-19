@@ -128,11 +128,20 @@ and a safe exact `RedirectUri` is configured. See [AUTHENTICATION.md](../AUTHENT
 
 ## Admin API
 
-All routes are under `/api/admin`. Most require `Gateway.Administrator`; the audit metadata routes
-`GET /audit`, `GET /audit/export`, `GET /audit/verify` and metadata-only `GET /approvals` also accept
-an Entra token with exact `Gateway.Auditor` role. Auditor tokens receive `403` on approval detail
-(decrypted arguments), all mutations and every other admin read route. The console stores its
-credential in `sessionStorage` only (cleared when the tab closes).
+All routes are under `/api/admin`. The minimum accepted Entra role depends on the endpoint:
+
+| Endpoint group | Gateway.Administrator | Gateway.Approver | Gateway.Auditor |
+|---|---|---|---|
+| `GET /approvals` (metadata list) | Yes | Yes | Yes |
+| `GET /approvals/{id}` (decrypted arguments) | Yes | Yes | No (`403`) |
+| `POST /approvals/{id}/approve` and `/reject` | Yes | Yes | No (`403`) |
+| `GET /audit`, `/audit/export`, `/audit/verify` | Yes | No (`403`) | Yes |
+| All other `/api/admin/*` reads and all mutations (policies, agents, connections, keys, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) |
+
+Administrator has all capabilities, so deployments may still grant both policy and approval access to
+one administrator identity. A token carrying several scoped roles uses administrator > approver >
+auditor priority and receives only its highest role claim. The console stores its credential in
+`sessionStorage` only (cleared when the tab closes).
 
 | Method & path | Purpose |
 |---|---|
