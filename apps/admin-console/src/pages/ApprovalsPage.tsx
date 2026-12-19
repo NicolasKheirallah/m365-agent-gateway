@@ -28,7 +28,11 @@ const HISTORY_PAGE_SIZE = 50;
 const HISTORY_MAX_LIMIT = 200;
 
 export function ApprovalsPage() {
-  const pending = useAsync<ApprovalView[]>((signal) => apiGet('/api/admin/approvals?status=pending', signal), []);
+  const [pendingLimit, setPendingLimit] = useState(HISTORY_PAGE_SIZE);
+  const pending = useAsync<ApprovalView[]>(
+    (signal) => apiGet(`/api/admin/approvals?status=pending&limit=${pendingLimit}`, signal),
+    [pendingLimit],
+  );
   const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE_SIZE);
   const all = useAsync<ApprovalView[]>(
     (signal) => apiGet(`/api/admin/approvals?status=processed&limit=${historyLimit}`, signal),
@@ -105,7 +109,7 @@ export function ApprovalsPage() {
                   <h3 id="pending-heading" className="panel-title">
                     Pending decisions
                   </h3>
-                  <p className="panel-subtitle">Ordered by request time. Expired requests are not actionable.</p>
+                  <p className="panel-subtitle">Ordered by request time, up to {pendingLimit} newest pending requests. Expired requests are not actionable.</p>
                 </div>
                 <Badge appearance="tint" color={pendingList.length > 0 ? 'warning' : 'success'}>
                   {pendingList.length} pending
@@ -146,6 +150,19 @@ export function ApprovalsPage() {
                     </li>
                   ))}
                 </ul>
+              )}
+              {pendingList.length >= pendingLimit && pendingLimit < HISTORY_MAX_LIMIT && (
+                <div className="panel-actions" style={{ marginTop: '0.75rem', justifyContent: 'space-between' }}>
+                  <span className="panel-footnote">Showing {pendingList.length} pending requests; more may exist on the server.</span>
+                  <Button
+                    appearance="secondary"
+                    size="small"
+                    disabled={pending.loading}
+                    onClick={() => setPendingLimit((current) => Math.min(HISTORY_MAX_LIMIT, current + HISTORY_PAGE_SIZE))}
+                  >
+                    Load more pending
+                  </Button>
+                </div>
               )}
             </section>
 
