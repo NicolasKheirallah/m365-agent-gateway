@@ -223,6 +223,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added `X-Permitted-Cross-Domain-Policies: none` to all gateway responses (blocks legacy cross-domain policy-file loading); header regression asserts it alongside X-Robots/no-store/COOP/CORP/HSTS (89 backend tests pass).
 
+- Re-verified full console after adding `X-Permitted-Cross-Domain-Policies: none`: 25 Vitest across 7 files, 13 Playwright E2E, 0 Axe violations on 6 surfaces, 13 screenshots refreshed; backend 89 tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
