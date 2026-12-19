@@ -129,8 +129,9 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
 7. **Restrict interactive delegated users if required.** For Mode A deployments set
    `Gateway__DelegatedOAuth__AllowedUserObjectIds__0`, `__1`, etc. to normalized GUID user object
    IDs. Empty allows any validated tenant user. Nonmatching callbacks return `400`, issue no token or
-   session row and audit `delegated_user_not_allowed`; invalid GUIDs fail startup. This is global,
-   not per-agent assignment, and does not affect Mode B/OBO.
+   session row and audit `delegated_user_not_allowed` before consent-completeness is evaluated;
+   invalid GUIDs fail startup. This is global, not per-agent assignment, and does not affect
+   Mode B/OBO.
 8. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
    identities. For approval decisions, assign fixed `Gateway.Approver` only to dedicated approver
    identities: they can list approvals, open decrypted detail and approve/reject, but receive `403`

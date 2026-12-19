@@ -980,6 +980,36 @@ public sealed class DelegatedOAuthModeATests
                 entry.ReasonCode == "delegated_user_not_allowed"));
         }
 
+        var precedenceFixture = CreateFixture(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:DelegatedOAuth:AllowedUserObjectIds:0"] = TenantB,
+        });
+        using var ___precedence = precedenceFixture.Factory;
+        precedenceFixture.OAuth.ExchangeResponder = (connection, _) => new DelegatedExchangeResult
+        {
+            Success = true,
+            ProtectedTokenCache = RecordingDelegatedOAuthClient.FixtureProtectedCache,
+            AccountId = "fixture-delegated-account.tenant",
+            ObjectId = RecordingDelegatedOAuthClient.DefaultUserId,
+            TenantId = connection.TenantId,
+            GrantedScopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        };
+        var precedenceReg = await CreateDelegatedRegistrationAsync(precedenceFixture.Factory);
+        var precedenceStart = await StartFlowAsync(precedenceFixture.Factory, precedenceReg.AgentId);
+        using var precedenceCallback = await PostCallbackAsync(precedenceFixture.Factory, precedenceStart.State, "denied-incomplete-consent-code");
+        Assert.Equal(HttpStatusCode.BadRequest, precedenceCallback.StatusCode);
+        using (var scope = precedenceFixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            Assert.Equal(0, await db.DelegatedSessions.CountAsync());
+            Assert.Contains(await db.AuditEvents.AsNoTracking().ToListAsync(), entry =>
+                entry.EventType == "delegated.authorization_failed" &&
+                entry.ReasonCode == "delegated_user_not_allowed");
+            Assert.DoesNotContain(await db.AuditEvents.AsNoTracking().ToListAsync(), entry =>
+                entry.EventType == "delegated.authorization_failed" &&
+                entry.ReasonCode == "delegated_consent_incomplete");
+        }
+
         var allowedFixture = CreateFixture(extraConfig: new Dictionary<string, string?>
         {
             ["Gateway:DelegatedOAuth:AllowedUserObjectIds:0"] =

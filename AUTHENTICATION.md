@@ -175,7 +175,8 @@ other valid user token is considered for OBO agent mapping.
 `Gateway:DelegatedOAuth:AllowedUserObjectIds__0`, `__1`, etc. is an optional **global** GUID
 allowlist for Mode A interactive delegated sessions. Empty allows any validated user in the
 connected tenant who completes consent. When nonempty, the callback compares the validated Entra
-`oid` after code exchange/consent checks; a nonmatching user receives `400` HTML with no gateway
+`oid` after code exchange and identity validation, before the consent-completeness check; a
+nonmatching user receives `400` HTML with no gateway
 session token or persisted session row and a `delegated.authorization_failed` audit with reason
 `delegated_user_not_allowed`. Invalid GUID entries fail startup. Matching is GUID-normalized and
 case-insensitive. This does not assign users to specific agents; all allowed users can start a
