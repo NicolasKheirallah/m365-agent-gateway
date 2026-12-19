@@ -6,8 +6,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Http;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Security;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Server.Endpoints;
 using M365Gateway.Server.Middleware;
@@ -156,6 +158,15 @@ public sealed class DiagnosticsAndSecurityOverviewTests
             Assert.NotNull(unreadableAssertion);
             Assert.Equal("high", unreadableAssertion!.Severity);
             Assert.Equal("credential_assertion_unreadable", unreadableAssertion.Code);
+            var assertionHeader = Segment(new { alg = "RS256", typ = "JWT" });
+            foreach (var nonObjectPayload in new[] { Segment(new[] { 1, 2 }), Segment("x"), Segment(42), "bnVsbA" })
+            {
+                File.WriteAllText(assertionPath, $"{assertionHeader}.{nonObjectPayload}.fixture-signature");
+                var badPayload = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Assertion(assertionPath), now);
+                Assert.NotNull(badPayload);
+                Assert.Equal("high", badPayload!.Severity);
+                Assert.Equal("credential_assertion_unreadable", badPayload.Code);
+            }
 
             using var rsa = RSA.Create(2048);
             string MakePem(string name, DateTimeOffset notBefore, DateTimeOffset notAfter)
@@ -184,6 +195,28 @@ public sealed class DiagnosticsAndSecurityOverviewTests
 
             var valid = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Credentials(MakePem("valid", now.AddDays(-1), now.AddDays(90))), now);
             Assert.Null(valid);
+            string MakeEncryptedPem(string name, DateTimeOffset notBefore, DateTimeOffset notAfter)
+            {
+                var request = new CertificateRequest($"CN={name}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                using var certificate = request.CreateSelfSigned(notBefore, notAfter);
+                var path = Path.Combine(directory, name + ".pem");
+                var encryptedKey = rsa.ExportEncryptedPkcs8PrivateKeyPem("fixture-pass",
+                    new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10000));
+                File.WriteAllText(path, certificate.ExportCertificatePem() + Environment.NewLine + encryptedKey);
+                return path;
+            }
+            var encryptedPath = MakeEncryptedPem("encrypted-valid", now.AddDays(-1), now.AddDays(90));
+            ConnectionCredentialSettings EncryptedCredentials(string path, string? password = "fixture-pass") => new()
+            {
+                Kind = ConnectionCredentialKind.ClientCertificate,
+                CertificatePath = path,
+                CertificatePassword = password,
+            };
+            Assert.Null(AdminEndpoints.BuildCredentialFileFinding("Connection fixture", EncryptedCredentials(encryptedPath), now));
+            var wrongPassword = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", EncryptedCredentials(encryptedPath, "wrong-pass"), now);
+            Assert.NotNull(wrongPassword);
+            Assert.Equal("high", wrongPassword!.Severity);
+            Assert.Equal("credential_file_unavailable", wrongPassword.Code);
         }
         finally
         {
@@ -227,9 +260,11 @@ public sealed class DiagnosticsAndSecurityOverviewTests
     [Fact]
     public async Task Security_headers_add_cross_origin_isolation_and_hsts_only_for_https()
     {
-        var middleware = new SecurityHeadersMiddleware(_ => Task.CompletedTask);
+        var middleware = new SecurityHeadersMiddleware(_ => Task.CompletedTask, Options.Create(new GatewaySettings()));
         var http = new DefaultHttpContext();
         http.Request.Scheme = "http";
+        http.Connection.RemoteIpAddress = IPAddress.Loopback;
+        http.Request.Headers["X-Forwarded-Proto"] = "https";
         await middleware.InvokeAsync(http);
         Assert.Equal("same-origin", http.Response.Headers["Cross-Origin-Opener-Policy"].ToString());
         Assert.Equal("same-origin", http.Response.Headers["Cross-Origin-Resource-Policy"].ToString());
@@ -240,6 +275,28 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         https.Request.Scheme = "https";
         await middleware.InvokeAsync(https);
         Assert.Equal("max-age=31536000; includeSubDomains", https.Response.Headers["Strict-Transport-Security"].ToString());
+
+        var proxied = new SecurityHeadersMiddleware(_ => Task.CompletedTask, Options.Create(new GatewaySettings
+        {
+            Http = new HttpSettings { TrustedProxies = ["10.0.0.0/8"] },
+        }));
+        var trustedForwarded = new DefaultHttpContext();
+        trustedForwarded.Connection.RemoteIpAddress = IPAddress.Parse("10.1.2.3");
+        trustedForwarded.Request.Headers["X-Forwarded-Proto"] = "http, https";
+        await proxied.InvokeAsync(trustedForwarded);
+        Assert.Equal("max-age=31536000; includeSubDomains", trustedForwarded.Response.Headers["Strict-Transport-Security"].ToString());
+
+        var untrustedForwarded = new DefaultHttpContext();
+        untrustedForwarded.Connection.RemoteIpAddress = IPAddress.Parse("192.168.1.5");
+        untrustedForwarded.Request.Headers["X-Forwarded-Proto"] = "https";
+        await proxied.InvokeAsync(untrustedForwarded);
+        Assert.False(untrustedForwarded.Response.Headers.ContainsKey("Strict-Transport-Security"));
+
+        var downgraded = new DefaultHttpContext();
+        downgraded.Connection.RemoteIpAddress = IPAddress.Parse("10.1.2.3");
+        downgraded.Request.Headers["X-Forwarded-Proto"] = "https, http";
+        await proxied.InvokeAsync(downgraded);
+        Assert.False(downgraded.Response.Headers.ContainsKey("Strict-Transport-Security"));
     }
 
     [Fact]

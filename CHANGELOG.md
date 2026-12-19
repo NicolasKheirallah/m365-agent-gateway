@@ -167,6 +167,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - The one-minute maintenance worker now also prunes authorization-request metadata rows whose expiry is more than 24 hours past (`PruneStaleAuthorizationRequestsAsync`), bounding abandoned-sign-in metadata even when no new authorization request starts; existing opportunistic start-time prune remains. Extended expiry-maintenance fixture to advance 25 hours after verifier scrub and assert the stale row is deleted (81 backend tests pass; live worker pruning of 24h-old rows not re-run).
 
+- Focused review fixes: credential health and connection-test preflight now load password-encrypted PEM/CRT certificates with `CreateFromEncryptedPemFile` (matching runtime MSAL loaders) instead of falsely reporting `credential_file_unavailable`; non-object JWT assertion payloads (`[]`, string, number, null) return `credential_assertion_unreadable` instead of causing HTTP 500; HSTS is now also emitted behind a TLS-terminating proxy when the direct peer is in `Gateway:Http:TrustedProxies` and the rightmost `X-Forwarded-Proto` is `https` (untrusted clients/downgraded values cannot trigger it); approval list ordering now includes deterministic `Id` tie-breakers for pending/history/decided/default offset pagination. Extended credential-health/header tests for encrypted PEM valid/wrong-password, non-object assertion payloads, and trusted/untrusted/downgraded forwarded proto; all 81 backend tests and full UI verification pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

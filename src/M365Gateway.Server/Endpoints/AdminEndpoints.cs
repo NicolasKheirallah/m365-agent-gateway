@@ -688,11 +688,11 @@ public static class AdminEndpoints
         if (!string.IsNullOrWhiteSpace(agentId)) query = query.Where(a => a.AgentId == agentId);
         query = filter switch
         {
-            "pending" => query.Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt > now).OrderBy(a => a.CreatedAt),
-            "history" => query.Where(a => a.Status != ApprovalStatus.Pending && a.Status != ApprovalStatus.Approved).OrderByDescending(a => a.CreatedAt),
-            "decided" => query.Where(a => a.Status == ApprovalStatus.Approved && a.ExpiresAt > now).OrderBy(a => a.CreatedAt),
+            "pending" => query.Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt > now).OrderBy(a => a.CreatedAt).ThenBy(a => a.Id),
+            "history" => query.Where(a => a.Status != ApprovalStatus.Pending && a.Status != ApprovalStatus.Approved).OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id),
+            "decided" => query.Where(a => a.Status == ApprovalStatus.Approved && a.ExpiresAt > now).OrderBy(a => a.CreatedAt).ThenBy(a => a.Id),
             "processed" => query.Where(a => a.Status != ApprovalStatus.Pending).OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id),
-            _ => query.OrderByDescending(a => a.CreatedAt),
+            _ => query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id),
         };
         var take = Math.Clamp(limit ?? 100, 1, 200);
         var skip = Math.Max(offset ?? 0, 0);
@@ -838,13 +838,18 @@ public static class AdminEndpoints
                 }
                 try
                 {
-                    // PFX expiry inspection would require importing private keys into the host key
-                    // store (EphemeralKeySet is unavailable on macOS); report existence only there.
-                    if (certificatePath.EndsWith(".pfx", StringComparison.OrdinalIgnoreCase) || certificatePath.EndsWith(".p12", StringComparison.OrdinalIgnoreCase))
+                    // Mirror runtime PEM selection; PFX/P12 or unknown extensions are handled by
+                    // platform certificate loaders at token acquisition, so only existence is
+                    // checked here (PFX inspection would import keys into the host key store).
+                    var isPem = certificatePath.EndsWith(".pem", StringComparison.OrdinalIgnoreCase) ||
+                                certificatePath.EndsWith(".crt", StringComparison.OrdinalIgnoreCase);
+                    if (!isPem)
                     {
                         return null;
                     }
-                    using var certificate = X509Certificate2.CreateFromPemFile(certificatePath);
+                    using var certificate = string.IsNullOrEmpty(credentials.CertificatePassword)
+                        ? X509Certificate2.CreateFromPemFile(certificatePath)
+                        : X509Certificate2.CreateFromEncryptedPemFile(certificatePath, credentials.CertificatePassword);
                     var expires = certificate.NotAfter.ToUniversalTime();
                     var expiresText = expires.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     if (expires <= now.UtcDateTime)
@@ -883,7 +888,8 @@ public static class AdminEndpoints
                     var payload = parts[1].Replace('-', '+').Replace('_', '/');
                     payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
                     using var assertion = JsonDocument.Parse(Convert.FromBase64String(payload));
-                    if (!assertion.RootElement.TryGetProperty("exp", out var expElement) ||
+                    if (assertion.RootElement.ValueKind != JsonValueKind.Object ||
+                        !assertion.RootElement.TryGetProperty("exp", out var expElement) ||
                         expElement.ValueKind != JsonValueKind.Number || !expElement.TryGetInt64(out var expSeconds))
                     {
                         return new FindingView("high", "credential_assertion_unreadable", $"Client assertion unreadable for '{safeName}'", "The configured client assertion JWT has no numeric exp claim.", "Have the credential sidecar write a short-lived signed assertion with exp, then call the connection test.");
@@ -900,7 +906,7 @@ public static class AdminEndpoints
                     }
                     return null;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or JsonException or ArgumentException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or JsonException or ArgumentException or InvalidOperationException)
                 {
                     return new FindingView("high", "credential_assertion_unreadable", $"Client assertion unreadable for '{safeName}'", "The configured client assertion could not be read as a base64url JSON payload. Token acquisition will fail closed.", "Have the credential sidecar write a fresh signed assertion JWT, then call the connection test.");
                 }

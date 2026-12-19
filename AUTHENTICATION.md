@@ -369,6 +369,11 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   `http.trustedProxies`) to the ingress peer range so X-Forwarded-For is trusted only from those
   peers and the rightmost untrusted client is bucketed; without it all clients share the ingress
   bucket. Untrusted clients cannot spoof their bucket. Upstream proxy limits should also be applied.
+  The same trusted-proxy list governs HSTS behind TLS termination: `Strict-Transport-Security`
+  is emitted for direct HTTPS requests and for plain-HTTP requests only when the direct peer
+  matches `TrustedProxies` and the rightmost (proxy-appended) `X-Forwarded-Proto` value is
+  exactly `https`. Otherwise rely on ingress-level HSTS. Cross-origin opener/resource policies
+  are emitted on all responses.
   Consuming a one-time authorization state clears its protected PKCE verifier in the same
   conditional update (including denied/failed callbacks after state consumption; denied-callback
   consumption live-confirmed in the eleventh validation run). The one-minute

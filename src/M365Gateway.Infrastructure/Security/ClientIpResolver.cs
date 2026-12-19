@@ -17,7 +17,7 @@ public sealed class ClientIpResolver(IOptions<GatewaySettings> settings)
         var remote = Normalize(context.Connection.RemoteIpAddress);
         if (remote == "unknown") return remote;
         var trusted = settings.Value.Http.TrustedProxies;
-        if (!trusted.Any(proxy => Matches(remote, proxy))) return remote;
+        if (!IsTrustedProxy(context.Connection.RemoteIpAddress, trusted)) return remote;
         var header = context.Request.Headers["X-Forwarded-For"].ToString();
         if (string.IsNullOrWhiteSpace(header)) return remote;
         var rawEntries = header.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -35,6 +35,17 @@ public sealed class ClientIpResolver(IOptions<GatewaySettings> settings)
             if (!trusted.Any(proxy => Matches(entries[i], proxy))) return entries[i];
         }
         return entries[0];
+    }
+
+    /// <summary>
+    /// True only when the direct peer matches an explicitly configured trusted proxy or CIDR.
+    /// Shared by client-IP attribution and trusted forwarded-scheme resolution.
+    /// </summary>
+    public static bool IsTrustedProxy(IPAddress? remoteAddress, string[] trustedProxies)
+    {
+        var remote = Normalize(remoteAddress);
+        if (remote == "unknown") return false;
+        return trustedProxies.Any(proxy => Matches(remote, proxy));
     }
 
     private static string Normalize(IPAddress? address)
