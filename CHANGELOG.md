@@ -109,6 +109,8 @@ schemas, and behavior may change. This is **not** a production release.
   app/certificate/assertion removed. ManagedIdentity remains live-unverified (no Azure endpoint
   on this workstation); all other credential kinds are now live-exercised.
 
+- Added Security integration tests covering diagnostics honesty (this deployment reports `liveValidationPerformed=false` while recording reference maintainer validation; matrix uses `reference-*` statuses) and the Production security overview flagging an enabled bootstrap administrator as `high`/`bootstrap_admin_production` (76 backend / 38 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
