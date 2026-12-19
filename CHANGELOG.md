@@ -181,6 +181,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Startup credential-health logging smoke-verified locally: bootstrapped isolated gateway, registered active Application connection with nonexistent certificate path, restarted gateway and observed one `CredentialHealthStartup` warning carrying high/`credential_file_unavailable` plus safe connection id/description; missing path was absent from logs. Temporary data/config removed, listener closed. Logging regression tests remain unit/API-level.
 
+- Extended audit export boundary test: after asserting 5,002 matching rows truncate to 5,000 with `truncated=true`, deletes two fixture events and asserts exactly 5,000 matching rows returns `exported=5000`, `totalMatching=5000`, `items=5000` and `truncated=false`. 82 backend tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

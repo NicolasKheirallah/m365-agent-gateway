@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -345,5 +346,22 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal(5002, root.GetProperty("totalMatching").GetInt32());
         var oldestExported = root.GetProperty("items").EnumerateArray().Last();
         Assert.Equal("fixture.export", oldestExported.GetProperty("eventType").GetString());
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            await db.AuditEvents.Where(e => e.EventType == "fixture.export" &&
+                                            (e.CorrelationId == "export-fixture-0" || e.CorrelationId == "export-fixture-1"))
+                .ExecuteDeleteAsync();
+        }
+        using var exactResponse = await admin.GetAsync("/api/admin/audit/export");
+        Assert.Equal(HttpStatusCode.OK, exactResponse.StatusCode);
+        using var exactDocument = JsonDocument.Parse(await exactResponse.Content.ReadAsStringAsync());
+        var exact = exactDocument.RootElement;
+        Assert.Equal(5000, exact.GetProperty("maxRows").GetInt32());
+        Assert.Equal(5000, exact.GetProperty("exported").GetInt32());
+        Assert.False(exact.GetProperty("truncated").GetBoolean());
+        Assert.Equal(5000, exact.GetProperty("totalMatching").GetInt32());
+        Assert.Equal(5000, exact.GetProperty("items").GetArrayLength());
     }
 }
