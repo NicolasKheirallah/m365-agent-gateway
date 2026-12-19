@@ -491,6 +491,22 @@ returned JSON with resource `https://workiq.svc.cloud.microsoft/mcp`, authorizat
 `fdcc1f02-fc51-4226-8753-f668596af7f7/WorkIQAgent.Ask`. The base metadata path without `/mcp`
 returned HTTP `400`. The tenant has a Work IQ service principal with `WorkIQAgent.Ask`,
 `WorkIQ.Read` and `WorkIQ.Act` scopes, but the Azure CLI client could not acquire a Work IQ token
-(`AADSTS65002`). No authenticated Work IQ call, tools/list, billing action or Copilot Credit use
-occurred. This probe does not change the gateway's Work IQ status: no Work IQ tools are
-implemented.
+(`AADSTS65002`). That unauthenticated probe sent no authenticated request. The follow-up below
+acquired a delegated token and listed tools without calling any Work IQ tool.
+
+**Follow-up authenticated discovery:** after the unauthenticated probe, a temporary public client
+app was granted delegated `WorkIQAgent.Ask` for the tenant Work IQ service principal. The
+Avarante Chrome profile completed loopback PKCE for `api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask`.
+The issued token had `scp=WorkIQAgent.Ask` and audience equal to the Work IQ app ID GUID. No
+client secret was used. With that token, `initialize` for protocol `2026-07-28` returned JSON-RPC
+error `-32022` listing supported versions `2024-11-05`, `2025-03-26`, `2025-06-18` and
+`2025-11-25`. Retrying `initialize` with `2025-11-25` returned HTTP `200` SSE, server name
+`WorkIQ`, protocol `2025-11-25`, and capabilities `extensions`, `logging` and `tools`.
+`tools/list` returned 12 tools, no pagination cursor: `ask`, `call_function`, `create_entity`,
+`delete_entity`, `do_action`, `fetch`, `fetch_blob`, `get_schema`, `list_agents`, `retrieve`,
+`search_paths` and `update_entity`. `ask` carried `destructiveHint=true`; `list_agents`,
+`retrieve` and `fetch` carried `readOnlyHint=true`. No `tools/call`, content-generation request,
+or Work IQ write was sent; billing usage was not observed. The client app, grant and service
+principal were deleted (`204`; app lookup returned `404`), the callback tab closed at the prior
+Copilot tab, and temp token/data files removed. The gateway still has no Work IQ tools; this
+discovery only supplies verified input for a future provider design.

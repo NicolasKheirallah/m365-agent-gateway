@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Live authenticated Work IQ discovery with temporary delegated `WorkIQAgent.Ask` client: `initialize` rejected `2026-07-28` and succeeded with `2025-11-25` server `WorkIQ`; `tools/list` returned 12 tools (`ask`, `call_function`, `create_entity`, `delete_entity`, `do_action`, `fetch`, `fetch_blob`, `get_schema`, `list_agents`, `retrieve`, `search_paths`, `update_entity`). No `tools/call`, mutation or billing action sent. Ephemeral app/grant/SP and tokens deleted. Update live report and research notes; gateway Work IQ tools remain unimplemented.
+
 - Live unauthenticated probe of Work IQ remote MCP: `/mcp` returned 401 and advertised metadata at `/.well-known/oauth-protected-resource/mcp`; metadata lists `organizations/v2.0` authorization server and `WorkIQAgent.Ask` scope. Corrected research notes that listed only base metadata path. Tenant service principal exposes Work IQ scopes, but no authenticated call or billing action was performed; gateway still has no Work IQ tools.
 
 - Live validation: fourteenth private-tenant run checked live v2 token boundaries. A correctly configured gateway returned `200` on `/api/admin/overview`; separate fresh gateways with one mismatch each for audience, allowed client, expected scope or allowed tenant returned `401`. Gateway logs contained no JWT marker. Temporary apps, grant, role assignment, service principals and data were removed; no tenant side effect remained. Update live report, scorecard, gates, features and inventory.

@@ -81,6 +81,8 @@ The MCP overview groups tools into entity, Copilot, and schema categories. The t
 - The initial MCP policy-control surface is tenant-wide on/off in the Microsoft 365 admin center; per-user, per-app, per-agent, and scenario templates are not part of the initial surface. Mutation is disallowed by default. [S6]
 - Work IQ REST does not support action or content-generation skills such as creating files, sending mail, or scheduling meetings; it returns text only and has no long-running tasks. [S11]
 
+
+**Live supplemental probe (2026-12-19):** authenticated `POST https://workiq.svc.cloud.microsoft/mcp` with a delegated `WorkIQAgent.Ask` token succeeded for protocol `2025-11-25` as server `WorkIQ`; protocol `2026-07-28` was rejected with `-32022` and supported versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`. `tools/list` returned the 12 tools `ask`, `call_function`, `create_entity`, `delete_entity`, `do_action`, `fetch`, `fetch_blob`, `get_schema`, `list_agents`, `retrieve`, `search_paths`, `update_entity`. Protected-resource metadata is at `/.well-known/oauth-protected-resource/mcp`. No `tools/call` or billing action was sent; see [LIVE_VALIDATION.md](../LIVE_VALIDATION.md).
 ## 2. Older Microsoft 365 Copilot APIs (still relevant)
 
 | API | Verified endpoint / capability | Permission and status | Key limit |

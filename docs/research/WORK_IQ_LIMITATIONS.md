@@ -197,3 +197,26 @@ These are not guessed defects in the live service; they are contradictions or co
 - **W22** Connect GitHub Copilot CLI to the Work IQ MCP server: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/quickstart/github-copilot-cli
 - **W23** Microsoft 365 Copilot APIs client libraries (Preview): https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/sdks/api-libraries
 - **W24** NuGet `Microsoft.Agents.M365Copilot` 1.13.0: https://www.nuget.org/packages/Microsoft.Agents.M365Copilot
+
+## Live supplemental discovery (2026-12-19)
+
+An unauthenticated `POST https://workiq.svc.cloud.microsoft/mcp` returned HTTP `401` with
+`WWW-Authenticate` metadata at `https://workiq.svc.cloud.microsoft/.well-known/oauth-protected-resource/mcp`.
+The base metadata path without `/mcp` returned HTTP `400`. The live metadata document listed
+resource `https://workiq.svc.cloud.microsoft/mcp`, authorization server
+`https://login.microsoftonline.com/organizations/v2.0`, scope `WorkIQAgent.Ask`, and bearer
+header transport. The research tenant's Work IQ service principal exists with `WorkIQAgent.Ask`,
+`WorkIQ.Read` and `WorkIQ.Act` enabled.
+
+A temporary public client with delegated `WorkIQAgent.Ask` obtained a token through the Avarante
+Chrome profile using scope `api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask`. The token carried
+`scp=WorkIQAgent.Ask` and `aud` equal to the Work IQ app ID GUID. `initialize` with
+`2026-07-28` returned JSON-RPC `-32022`; supported versions were `2024-11-05`, `2025-03-26`,
+`2025-06-18` and `2025-11-25`. Initialization with `2025-11-25` succeeded as server `WorkIQ`
+with `extensions`, `logging` and `tools` capabilities. `tools/list` returned 12 tools without a
+pagination cursor: `ask`, `call_function`, `create_entity`, `delete_entity`, `do_action`,
+`fetch`, `fetch_blob`, `get_schema`, `list_agents`, `retrieve`, `search_paths`, `update_entity`.
+Observed annotations marked `ask` with `destructiveHint=true`, and `list_agents`, `retrieve` and
+`fetch` with `readOnlyHint=true`. No `tools/call`, mutation or generated content request was
+sent; usage/billing was not observed. The temporary app, grant and service principal were
+deleted and tokens removed. Work IQ remains absent from the gateway tool catalog.
