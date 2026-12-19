@@ -69,6 +69,10 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal(JsonValueKind.Object, finding.ValueKind);
         Assert.Equal("high", finding.GetProperty("severity").GetString());
         Assert.Contains("Production", finding.GetProperty("title").GetString());
+        var keyRingFinding = document.RootElement.GetProperty("findings").EnumerateArray()
+            .SingleOrDefault(item => item.GetProperty("code").GetString() == "data_protection_unprotected_key_ring");
+        Assert.Equal("high", keyRingFinding.GetProperty("severity").GetString());
+        Assert.Contains("certificate", keyRingFinding.GetProperty("remediation").GetString(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Production `/api/admin/security` now emits high finding `data_protection_unprotected_key_ring` when Data Protection certificate path is unset, describing approval-argument/token-cache risk and remediation. Extended overview integration test to assert finding. 124 backend tests (82 Security); update threat/inventory/changelog. No count change.
+
 - Added optional certificate encryption for persisted Data Protection key ring: `Gateway:DataProtection:CertificatePath` loads PKCS#12 private-key certificate and calls `ProtectKeysWithCertificate`; `RequireEncryptedKeyRing=true` fails startup without usable certificate. Security tests generate self-signed PFX, verify key XML contains `encryptedKey` and payload protect/unprotect works; startup failure tests missing cert. Backend 124 tests (82 Security); mark THR-11/TT-02 partial, coverage 13/11/7; update auth/deployment/inventory/docs/changelog. Default remains unencrypted unless configured.
 
 - Extended agent-key rotation test: after rotating an expired key, the replacement authenticates while the old credential remains 401. No count change (122 tests / Security 80); update TT-06/changelog.

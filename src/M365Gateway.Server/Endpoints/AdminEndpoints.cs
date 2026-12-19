@@ -964,6 +964,13 @@ public static class AdminEndpoints
         {
             findings.Add(new FindingView("info", "bootstrap_admin_local", "Local bootstrap administrator key is enabled", "The local operator key is enabled for this non-production deployment. It is not a Microsoft Entra identity.", "Use only in local development or explicitly approved bootstrap scenarios. Switch to Entra administrator role tokens for shared deployments."));
         }
+        if (environment.IsProduction() && string.IsNullOrWhiteSpace(settings.Value.DataProtection.CertificatePath))
+        {
+            findings.Add(new FindingView("high", "data_protection_unprotected_key_ring",
+                "Data Protection key ring is not certificate-encrypted",
+                "The persisted Data Protection key ring is not configured with certificate encryption. Anyone who can read the data directory and key files may decrypt protected approval arguments and encrypted token caches.",
+                "Configure Gateway:DataProtection:CertificatePath and CertificatePassword with a PKCS#12 private-key certificate, set RequireEncryptedKeyRing=true, and protect the data volume and backups independently."));
+        }
 
         foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))
         {
