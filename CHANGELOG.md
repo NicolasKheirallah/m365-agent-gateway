@@ -211,6 +211,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Security headers now add `X-Robots-Tag: noindex, nofollow` on all responses and defense-in-depth `Cache-Control: no-store` for `/oauth` in addition to `/api` and `/mcp`; header regression covers X-Robots and /oauth no-store (89 backend tests pass).
 
+- Post-header-hardening full UI verification passed: 25 Vitest over 7 files, 13 Playwright E2E including mobile inert/focus, accessibility, approval, policy simulator and export download flows; 0 Axe violations on 6 surfaces; 13 screenshots refreshed. Backend 89 tests remain passing.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
