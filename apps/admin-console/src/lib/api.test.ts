@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_EXPIRED_EVENT, apiDownload, apiFetch, apiPost, ApiError, errorMessage, getAdminKey, setAdminKey } from './api';
+import { AUTH_EXPIRED_EVENT, apiDownload, apiFetch, apiPost, ApiError, errorMessage, getAdminKey, parseContentDispositionFilename, setAdminKey } from './api';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -116,6 +116,7 @@ describe('admin API client', () => {
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true });
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    vi.useFakeTimers();
     try {
       await expect(apiDownload('/api/admin/audit/export?limit=50&outcome=denied', 'fallback.json')).resolves.toBe(
         'm365-audit-export-20261219T020000Z.json',
@@ -126,17 +127,32 @@ describe('admin API client', () => {
       const anchor = click.mock.instances[0] as unknown as HTMLAnchorElement;
       expect(anchor.download).toBe('m365-audit-export-20261219T020000Z.json');
       expect(anchor.getAttribute('href')).toBe('blob:audit-export-fixture');
+      expect(anchor.isConnected).toBe(false);
       expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      vi.runAllTimers();
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:audit-export-fixture');
 
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 401 })));
       await expect(apiDownload('/api/admin/audit/export', 'fallback.json')).rejects.toMatchObject({ status: 401 });
     } finally {
+      vi.useRealTimers();
       click.mockRestore();
       if (originalCreate) Object.defineProperty(URL, 'createObjectURL', { value: originalCreate, configurable: true, writable: true });
       else delete (URL as unknown as Record<string, unknown>).createObjectURL;
       if (originalRevoke) Object.defineProperty(URL, 'revokeObjectURL', { value: originalRevoke, configurable: true, writable: true });
       else delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
     }
+  });
+
+  it('parses RFC 5987 filenames, prefers filename*, and rejects path or malformed values', () => {
+    expect(parseContentDispositionFilename('attachment; filename="plain%20name.json"', 'fallback.json')).toBe('plain%20name.json');
+    expect(parseContentDispositionFilename("attachment; filename*=UTF-8''m365%20audit%20%E2%9C%93.json", 'fallback.json')).toBe('m365 audit ✓.json');
+    expect(parseContentDispositionFilename("attachment; filename=\"ignored.json\"; filename*=UTF-8''preferred.json", 'fallback.json')).toBe('preferred.json');
+    expect(parseContentDispositionFilename('attachment; filename="semi;colon.json"', 'fallback.json')).toBe('semi;colon.json');
+    expect(parseContentDispositionFilename('attachment; filename="../../etc/passwd"', 'fallback.json')).toBe('passwd');
+    expect(parseContentDispositionFilename('attachment; filename="bad%ZZ.json"', 'fallback.json')).toBe('bad%ZZ.json');
+    expect(parseContentDispositionFilename("attachment; filename*=UTF-8''bad%ZZ.json", 'fallback.json')).toBe('fallback.json');
+    expect(parseContentDispositionFilename('attachment; filename=".."', 'fallback.json')).toBe('fallback.json');
   });
 });

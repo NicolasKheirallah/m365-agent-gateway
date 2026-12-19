@@ -773,6 +773,9 @@ public static class AdminEndpoints
         string? agentId, string? tool, string? decision, string? outcome, DateTimeOffset? since,
         GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
+        // Count and rows share one read transaction snapshot so concurrent appends cannot produce
+        // inconsistent exported/totalMatching/truncated metadata.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         IQueryable<AuditEventEntity> query = db.AuditEvents.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(agentId)) query = query.Where(e => e.AgentId == agentId);
         if (!string.IsNullOrWhiteSpace(tool)) query = query.Where(e => e.ToolName == tool);
@@ -782,6 +785,7 @@ public static class AdminEndpoints
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id)
             .Take(AuditExportMaxRows).ToListAsync(ct);
+        await transaction.CommitAsync(ct);
         var now = timeProvider.GetUtcNow();
         var payload = new
         {
@@ -794,7 +798,7 @@ public static class AdminEndpoints
             items = items.Select(ToAuditView).ToArray(),
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, AuditExportJsonOptions);
-        return Results.File(bytes, "application/json", $"m365-audit-export-{now:yyyyMMddTHHmmssZ}.json");
+        return Results.File(bytes, "application/json", $"m365-audit-export-{now.ToString("yyyyMMddTHHmmssZ", System.Globalization.CultureInfo.InvariantCulture)}.json");
     }
 
     private static async Task<IResult> VerifyAudit(IAuditService audit, CancellationToken ct)

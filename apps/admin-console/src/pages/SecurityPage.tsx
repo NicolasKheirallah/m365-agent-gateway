@@ -42,6 +42,7 @@ export function SecurityPage() {
   const sessions = useAsync<DelegatedSessionView[]>(
     (signal) => apiGet(sessionFilter ? `/api/admin/delegated-sessions?${sessionFilter}` : '/api/admin/delegated-sessions', signal),
     [sessionFilter],
+    { clearOnDepsChange: true },
   );
   const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
   const [revokeTarget, setRevokeTarget] = useState<DelegatedSessionView | null>(null);

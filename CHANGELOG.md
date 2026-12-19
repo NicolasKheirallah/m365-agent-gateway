@@ -12,14 +12,14 @@ schemas, and behavior may change. This is **not** a production release.
   `decision`/`outcome`/`since` filters as audit query) with `formatVersion`, `exportedAt`,
   `totalMatching`, `exported`, `truncated` and `items`. Downloads are not WORM; credentials and
   tool arguments remain excluded. Integration test covers attachment headers, metadata counts,
-  seeded event, and filter-to-zero (77 backend / 39 Security total). Activity console adds an Export JSON button using the current filters, authenticated blob download with server filename and status message. API client Vitest covers bearer header, Content-Disposition filename, anchor download and object-URL cleanup plus signed-out 401 rejection (20 Vitest total).
+  seeded event, and filter-to-zero (77 backend / 39 Security total). Activity console adds an Export JSON button using the current filters, authenticated blob download with server filename and status message. API client Vitest covers RFC 5987/5986 filename parsing precedence, bearer header, deferred object-URL cleanup/anchor removal and authenticated 401 rejection (22 Vitest total).
 
 ### Added
 
 - Delegated Mode A sessions can be filtered server-side by `status` (`active`, `expired`,
   `revoked`, or `all`) and `agentId`, with bounded `limit` (1–200) / `offset`; the Security console
   adds a status filter and labels the active count as “in view”. Default unfiltered API behavior
-  remains a JSON array capped at 200 most recent sessions. The Security console also offers an agent filter backed by `agentId`. SecurityPage Vitest asserts selecting an agent requests `?agentId=…` and renders the filtered empty state. The console requests `limit=50` and offers “Load more sessions” in 50-row steps up to the 200 server cap. SecurityPage Vitest verifies the initial `limit=50`, button visibility at 50 rows, and the next request uses `limit=100` (20 Vitest total). Mode A integration test now asserts `status` active/expired/revoked/unknown, `agentId`, `limit`, and `offset` filtering against real SQLite.
+  remains a JSON array capped at 200 most recent sessions. The Security console also offers an agent filter backed by `agentId`. SecurityPage Vitest asserts selecting an agent requests `?agentId=…` and renders the filtered empty state. The console requests `limit=50` and offers “Load more sessions” in 50-row steps up to the 200 server cap. SecurityPage Vitest verifies the initial `limit=50`, button visibility at 50 rows, and the next request uses `limit=100` (22 Vitest total). Mode A integration test now asserts `status` active/expired/revoked/unknown, `agentId`, `limit`, and `offset` filtering against real SQLite.
 
 - Independent review fixes: managed-identity Graph tokens are accepted only when `tid` and
   `appid`/`azp` match the connection's configured tenant/client (otherwise
@@ -30,7 +30,7 @@ schemas, and behavior may change. This is **not** a production release.
   fires whenever bootstrap is enabled in Production; policy time-window input uses
   `InvariantCulture`; real Graph profile output uses the validated identity tenant instead of an
   empty string. Added 3 regression tests (73 backend / 35 Security; Policy 14).
-- MSAL client-application factory evicts a failed `Lazy` construction (missing/malformed credential or unreadable certificate/assertion) instead of caching the exception until restart; corrected configuration can retry without disturbing a concurrent successful instance. Added a Security regression test (74 backend / 36 Security total).
+- MSAL client-application factory evicts a failed `Lazy` construction (missing/malformed credential or unreadable certificate) instead of caching the exception until restart; key/value removal targets only the failed `Lazy` instance. Corrected configuration can retry; the regression test covers sequential failure then retry (not concurrent races or client-assertion file reads, which occur later during token acquisition). (74 backend / 36 Security total at that point.)
 - Explicit `Gateway:Entra:AllowedTenants` onboarding allowlist so a role-bearing Entra administrator
   can register the first Graph connection in Production without enabling the static bootstrap key;
   non-admin tokens still require an active bound agent/connection. Diagnostics/settings expose
@@ -118,6 +118,8 @@ schemas, and behavior may change. This is **not** a production release.
   on this workstation); all other credential kinds are now live-exercised.
 
 - Added Security integration tests covering diagnostics honesty (this deployment reports `liveValidationPerformed=false` while recording reference maintainer validation; matrix uses `reference-*` statuses) and the Production security overview flagging an enabled bootstrap administrator as `high`/`bootstrap_admin_production` (76 backend / 38 Security total).
+
+- Focused recent-change review fixes: filtered delegated sessions no longer display previous rows while a new filter request is loading or after it fails (shared `useAsync` supports clear-on-dependency-change; deferred-rejection Vitest added); audit download removes its anchor in `finally`, defers blob URL revocation for browser consumption, and uses an RFC 6266/5987-safe filename parser (tested with `filename*`, quoted semicolons, literal percent, path/control stripping and malformed values); audit export count/rows share one SQLite read transaction snapshot for consistent `totalMatching`/`exported`/`truncated` metadata; export filename timestamp uses InvariantCulture; export activity status clears when filters change/refresh; stale evidence counts/categories/unverified credential lists reconciled (22 Vitest, 77 backend; only ManagedIdentity remains live-unverified credential kind).
 
 ### Fixed / hardened
 

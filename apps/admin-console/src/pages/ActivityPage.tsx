@@ -70,7 +70,7 @@ export function ActivityPage() {
     return params.toString();
   }, [filters, offset]);
 
-  const audit = useAsync<AuditPageResponse>((signal) => apiGet<AuditPageResponse>(`/api/admin/audit?${query}`, signal), [query]);
+  const audit = useAsync<AuditPageResponse>((signal) => apiGet<AuditPageResponse>(`/api/admin/audit?${query}`, signal), [query], { clearOnDepsChange: true });
 
   const verify = useCallback(async () => {
     const requestId = ++verifyRequest.current;
@@ -99,6 +99,7 @@ export function ActivityPage() {
     agents.reload();
     tools.reload();
     void verify();
+    setExportStatus(undefined);
   }, [audit, agents, tools, verify]);
   useRefreshEvent(refresh);
 
@@ -118,6 +119,7 @@ export function ActivityPage() {
   const updateFilter = (key: keyof Filters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
     setOffset(0);
+    setExportStatus(undefined);
   };
 
   const activeFilterCount = Object.entries(filters).filter(([key, value]) => value !== 'all' && key !== 'sinceMinutes').length + (filters.sinceMinutes !== 'all' ? 1 : 0);
@@ -249,6 +251,7 @@ export function ActivityPage() {
               onClick={() => {
                 setFilters(EMPTY_FILTERS);
                 setOffset(0);
+                setExportStatus(undefined);
               }}
               disabled={activeFilterCount === 0}
             >

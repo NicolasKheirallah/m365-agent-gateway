@@ -34,7 +34,7 @@ public sealed class MsalClientApplicationFactory(
         }
         catch
         {
-            // A failed build (missing/malformed credential, unreadable certificate/assertion file)
+            // A failed build (missing/malformed credential, unreadable certificate)
             // must not poison the singleton cache until restart. Remove only this failed instance
             // so a corrected configuration or file can be retried without disturbing a concurrent winner.
             _apps.TryRemove(new KeyValuePair<string, Lazy<IConfidentialClientApplication>>(connection.Id, lazy));

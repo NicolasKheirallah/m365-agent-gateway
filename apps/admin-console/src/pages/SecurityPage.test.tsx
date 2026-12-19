@@ -193,4 +193,65 @@ describe('SecurityPage delegated sessions', () => {
     await user.click(loadMore);
     await waitFor(() => expect(requestedLimits).toEqual([50, 100]));
   });
+
+  it('hides previous sessions while a new filter loads and does not restore them if that filter request fails', async () => {
+    const user = userEvent.setup();
+    let rejectFiltered: ((reason?: unknown) => void) | undefined;
+    const fixture = {
+      id: 'dls_stale_check',
+      agentId: 'agt_stale',
+      agentName: 'Stale-check agent',
+      connectionId: 'conn_stale',
+      connectionName: 'Stale-check connection',
+      tenantId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      userObjectId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      userPrincipalName: 'stale.user@contoso.example',
+      displayName: 'Stale Check User',
+      clientAppId: 'bbbbbbbb-bbbb-4bbb-b8bb-bbbbbbbbbbbb',
+      scopes: ['User.Read'],
+      createdAt: '2026-12-18T21:00:00Z',
+      expiresAt: '2026-12-19T05:00:00Z',
+      revokedAt: null,
+      revokedBy: null,
+      revokeReason: null,
+      status: 'active',
+    };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/admin/security')) {
+        return jsonResponse({
+          generatedAt: '2026-12-18T21:00:00Z', auditChainValid: true, auditedEventsVerified: 4,
+          auditChainSummary: 'Verified 4 audit events.', findingCounts: {}, findings: [], permissionExposure: [], credentialHealth: [],
+        });
+      }
+      if (url.includes('/api/admin/delegated-sessions?')) {
+        if (url.includes('agentId=agt_stale')) {
+          return new Promise<Response>((_, reject) => { rejectFiltered = reject; });
+        }
+        return jsonResponse([fixture]);
+      }
+      if (url.endsWith('/api/admin/agents')) {
+        return jsonResponse([{ id: 'agt_stale', name: 'Stale-check agent', status: 'active', authenticationMode: 'delegated' }]);
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+    }));
+
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <SecurityPage />
+      </FluentProvider>,
+    );
+
+    expect(await screen.findByText('stale.user@contoso.example')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Filter delegated sessions by agent'));
+    await user.click(await screen.findByRole('option', { name: 'Stale-check agent' }));
+    await waitFor(() => expect(rejectFiltered).toBeDefined());
+    expect(screen.queryByText('stale.user@contoso.example')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Revoke delegated session for/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Loading delegated sessions…')).toBeInTheDocument();
+    rejectFiltered!(new Error('Simulated filter outage'));
+    expect(await screen.findByText(/could not be reached/i)).toBeInTheDocument();
+    expect(screen.queryByText('stale.user@contoso.example')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Revoke delegated session for/ })).not.toBeInTheDocument();
+  });
 });

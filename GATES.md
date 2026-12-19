@@ -18,7 +18,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
-  EXPECT: `Passed!  - Failed:     0, Passed:    70`
+  EXPECT: `Passed!  - Failed:     0, Passed:    77`
   EVIDENCE (2026-12-19): Release build 0 warnings/0 errors (`TreatWarningsAsErrors=true`), full suite 77 passed / 0 failed / 0 skipped. Includes migrations/WAL/idempotence for two migrations, readiness fault handling, Entra-admin onboarding, valid-write replay, cancelled-write terminal bookkeeping, 8 Mode A fixture tests, trusted-proxy IP tests, and 2 MSAL application tests (`.default` scope and singleton client cache). Offline fixtures plus separate recorded private-tenant live runs below.
 
 - [x] G1.2: MCP Streamable HTTP protocol tests pass end to end with a real SDK client: initialize, list filtered tools, call read tool, deny, validate, rate limit, approval round trip.
@@ -39,7 +39,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.5: Admin console typechecks, unit tests, builds, and passes Playwright E2E in light, dark, mobile, and keyboard-accessible flows with screenshots captured.
   CHECK: `node scripts/verify-ui.mjs`
   EXPECT: admin console verification passed
-  EVIDENCE (2026-12-19): passed — 3 stdio bridge unit checks (`node:test`), TypeScript strict clean, 20 Vitest passed (incl. SecurityPage delegated-session revoke dialog + sign-in link generator), Vite production build emitted to ignored `Server/wwwroot/admin`, Server Release build, 13 Playwright tests passed against the migrated/WAL startup (11 admin specs incl. Axe WCAG A/AA 0 violations on 6 surfaces, Security Mode A empty-state/session panel, connections form delegated option, Diagnostics updated matrix, MCP approval round trip + 1 stdio bridge spec via official TypeScript `StdioClientTransport`), 13 valid PNG screenshots. Axe surface check repeated 4×, 4 passed. Automated accessibility testing is not a manual WCAG audit.
+  EVIDENCE (2026-12-19): passed — 3 stdio bridge unit checks (`node:test`), TypeScript strict clean, 22 Vitest passed (incl. SecurityPage delegated-session revoke dialog + sign-in link generator), Vite production build emitted to ignored `Server/wwwroot/admin`, Server Release build, 13 Playwright tests passed against the migrated/WAL startup (11 admin specs incl. Axe WCAG A/AA 0 violations on 6 surfaces, Security Mode A empty-state/session panel, connections form delegated option, Diagnostics updated matrix, MCP approval round trip + 1 stdio bridge spec via official TypeScript `StdioClientTransport`), 13 valid PNG screenshots. Axe surface check repeated 4×, 4 passed. Automated accessibility testing is not a manual WCAG audit.
 
 - [x] G1.6: Deployment assets validate syntactically (Dockerfiles, Compose, Helm, GitHub Actions) without claiming a container/Kubernetes cluster was run.
   CHECK: `node scripts/verify-deploy.mjs`

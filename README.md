@@ -53,11 +53,11 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 
 | Check | Result | Scope |
 |---|---|---|
-| Backend xUnit tests | **77 passed** | Unit + in-process gateway integration; categories MCP 10, Security 36, Policy 14, OPA 4; includes migrations/WAL, readiness, Mode A OAuth tests, application `.default` scope, singleton MSAL cache, managed-identity claim binding, bounded auth-failure audit and culture-invariant policy window tests |
+| Backend xUnit tests | **77 passed** | Unit + in-process gateway integration; categories MCP 10, Security 39, Policy 14, OPA 4; includes migrations/WAL, readiness, Mode A OAuth tests, application `.default` scope, singleton MSAL cache, managed-identity claim binding, bounded auth-failure audit and culture-invariant policy window tests |
 | MCP protocol | **10 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry/sweep, tools-list tenant consistency |
 | Entra/token/approval security | **39 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, Mode A PKCE/state/scope/session/revoke/expiry/refresh/concurrency/scope-snapshot/deny-rule/client-IP tests, application `.default` scope/singleton MSAL cache tests, managed-identity tenant/client claim binding, bounded auth-failure audit persistence, and MSAL failed-build cache eviction/retry |
 | Policy / OPA | **14 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point, culture-invariant `HH:mm` window input regression |
-| Admin console unit tests | **20 passed** (Vitest) | Formatting, API client/session behavior, policy templates, login component, delegated-session revoke workflow |
+| Admin console unit tests | **22 passed** (Vitest) | Formatting, API client/session behavior and audit download auth/filename/cleanup, policy templates, login component, delegated-session revoke workflow, agent filter, load-more pagination and stale-row protection on failed filter loads |
 | Admin console E2E | **13 passed** (Playwright + Chrome) | Full UI workflows, approvals, policies, accessibility, mobile, screenshot capture, and stdio bridge round trip through the official TypeScript SDK |
 | Stdio bridge unit checks | **3 passed** (`node:test`) | No stdout diagnostics, no credential printing, HTTPS requirement for remote URLs |
 | Real CLI compatibility smoke (`node scripts/verify-clients.mjs`) | **3 CLIs exercised; 1 not run** | Isolated Development mock gateway/temp configs: Claude Code v2.1.310 connected (`mcp list`/`get`), OpenCode v2.0.6 connected (`mcp list`), Codex 0.154.0 config accepted/listed; Hermes Agent live CLI not run; no model turn/API call |
@@ -72,8 +72,9 @@ Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QU
 ## Not implemented / not claimed
 
 - Live-tenant verification beyond the recorded 2026-12-19 core Mode A/B/C validation: MFA/CA and
-  consent-denial paths, cross-tenant rejection, Gateway.Administrator Entra tokens, certificate/
-  assertion/managed-identity credential kinds, the Teams channel write, other tenants, and
+  consent-denial paths, cross-tenant rejection, Gateway.Administrator Entra tokens, managed-identity
+  credential kind (ClientSecret, ClientCertificate and ClientAssertionFile are live-validated),
+  the Teams channel write, other tenants, and
   your own deployment configuration remain unverified.
 - **Work IQ** tools (research only; see [WORK_IQ_LIMITATIONS.md](docs/research/WORK_IQ_LIMITATIONS.md)).
 - Live validation beyond the recorded Mode A/OBO/application core runs: Teams channel write,
