@@ -23,6 +23,7 @@ closed.
 | Gateway agent API key (`m365agt_…`) | Yes — only connections in `MockDelegated` or `Application` mode | No (agent role only) | Revoked/disabled agents rejected; OBO connections reject agent keys |
 | Bootstrap admin key (`m365adm_…`) | No (admin role only; `/mcp` requires `AgentOnly`) | Yes when enabled and key valid | Local operator credential, **not** an Entra identity |
 | Entra user access token (RS256) | Yes — only when a unique active agent has `entraClientId == azp` on an active OBO Graph connection in the token tenant | Yes if `roles` contains `Gateway.Administrator` (and client/tenant allowed) | Client ID must be in `Gateway:Entra:AllowedClientIds`; admin role tokens are mapped to admin, never to an agent |
+| Entra auditor access token (RS256) | No | No | `roles` containing exact `Gateway.Auditor` (and no administrator role) maps to read-only audit access: `GET /api/admin/audit`, `/audit/export`, `/audit/verify` and `/approvals` metadata only |
 | `m365dlg_…` interactive delegated session token | Yes — only when `DelegatedOAuth.Enabled` and session is active, unexpired, unrevoked, bound to an active `Delegated` Graph connection/agent/policy | No (agent role only) | Issued once by `/oauth/delegated/callback`; only SHA-256 stored; revoked/expired/disabled agent fail `401`; never falls back to app-only or synthetic |
 
 Authentication failures return generic `401 Unauthorized` JSON (`WWW-Authenticate: Bearer`) or
@@ -148,8 +149,13 @@ of assuming a format. Discovery metadata uses `GatewayAudience` to derive the ad
 
 If token validation is not configured (audience, tenant, or client list missing) or metadata
 retrieval fails, the request is rejected; there is no development bypass. An Entra token carrying
-`Gateway.Administrator` maps to the admin principal; any other valid user token is considered for
-OBO agent mapping.
+`Gateway.Administrator` maps to the admin principal. A token with exact `Gateway.Auditor` (without
+administrator role) maps to a read-only audit principal allowed only to query/export/verify audit
+metadata and list approval metadata (which excludes decrypted arguments). Approval detail with
+decrypted arguments, all mutations, security/diagnostics/settings/agent/policy views and the rest of
+`/api/admin/*` still require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`) applies
+to both roles. Both tokens still require allowed client and tenant validation; any other valid user
+token is considered for OBO agent mapping.
 
 ### OBO agent mapping and exchange (Mode B)
 

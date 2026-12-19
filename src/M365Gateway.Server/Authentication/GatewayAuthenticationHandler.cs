@@ -20,6 +20,7 @@ public static class GatewayAuthenticationDefaults
     public const string SchemeName = "GatewayBearer";
     public const string AgentPolicy = "AgentOnly";
     public const string AdminPolicy = "AdminOnly";
+    public const string AuditReadPolicy = "AuditReadOnly";
 }
 
 /// <summary>
@@ -269,7 +270,8 @@ public sealed class GatewayAuthenticationHandler(
 
         var validated = validation.Token;
         var isAdmin = validated.Roles.Contains(settings.Value.Admin.AdministratorRole);
-        if (isAdmin)
+        var isAuditor = !isAdmin && validated.Roles.Contains(GatewayRoles.Auditor);
+        if (isAdmin || isAuditor)
         {
             if (entra.AdminTenantIds.Any(id => !string.IsNullOrWhiteSpace(id)) &&
                 !entra.AdminTenantIds.Any(id => string.Equals(id.Trim(), validated.TenantId, StringComparison.OrdinalIgnoreCase)))
@@ -278,7 +280,7 @@ public sealed class GatewayAuthenticationHandler(
             }
             var admin = new GatewayPrincipal
             {
-                CredentialKind = CredentialKind.EntraAdminToken,
+                CredentialKind = isAdmin ? CredentialKind.EntraAdminToken : CredentialKind.EntraAuditorToken,
                 AdminId = validated.ObjectId,
                 TenantId = validated.TenantId,
                 UserObjectId = validated.ObjectId,
@@ -293,7 +295,7 @@ public sealed class GatewayAuthenticationHandler(
             return Success(admin,
             [
                 new Claim(ClaimTypes.NameIdentifier, validated.ObjectId),
-                new Claim(ClaimTypes.Role, settings.Value.Admin.AdministratorRole),
+                new Claim(ClaimTypes.Role, isAdmin ? settings.Value.Admin.AdministratorRole : GatewayRoles.Auditor),
                 new Claim("admin_id", validated.ObjectId),
             ]);
         }

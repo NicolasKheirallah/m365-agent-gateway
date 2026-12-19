@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added optional read-only Entra auditor role (`Gateway.Auditor` constant): handler maps exact auditor role (without admin role) to `CredentialKind.EntraAuditorToken` with same tenant pinning; new `AuditReadOnly` authorization policy allows admins or auditors only on GET audit/export/verify and approvals metadata list. Decrypted approval detail, approve/reject, security/settings/diagnostics/agents/policies remain admin-only. Security integration uses real validated Entra token fixture, creates pending approval, verifies auditor 200 metadata without arguments and 403 on detail/mutations/other admin views, admin detail still 200, pending unchanged, near-match role 401. Backend 134 tests (92 Security); TT-29/THR-29 Partial, coverage 14/12/5; update auth/deployment/API/README/inventory/scorecard/evidence/changelog.
+
 - Exposed opt-in hardening defaults in appsettings.json: AgentKeys.MaxAgeDays=0, AgentKeys.AllowedSourceCidrs=[], Concurrency.MaxInFlightPerAgent=0, DataProtection.RequireEncryptedKeyRing=false. No behavior change; clarifies discoverable safe-preserving defaults. 133 backend tests (91 Security) and static verifiers pass; changelog updated.
 
 - Added operations runbook "Production hardening checklist (opt-in controls)" covering Production security findings, PKCS#12 key-ring encryption/clearance of existing items, data-directory ownership/warnings, global agent-key max age/source CIDRs/rotation audit, process-local per-agent concurrency bound, and re-verification limits. No test-count change (133 tests / Security 91); all docs verifiers pass.

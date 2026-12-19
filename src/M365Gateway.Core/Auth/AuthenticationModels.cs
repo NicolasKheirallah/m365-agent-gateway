@@ -17,12 +17,14 @@ public enum CredentialKind
     AdminBootstrapKey,
     EntraUserToken,
     EntraAdminToken,
+    EntraAuditorToken,
     DelegatedSession,
 }
 
 public static class GatewayRoles
 {
     public const string Administrator = "Gateway.Administrator";
+    public const string Auditor = "Gateway.Auditor";
     public const string Agent = "Gateway.Agent";
 }
 
@@ -65,6 +67,7 @@ public sealed class GatewayPrincipal
     public string? IncomingUserAssertion { get; init; }
 
     public bool IsAdministrator => Roles.Contains(GatewayRoles.Administrator);
+    public bool IsAuditor => Roles.Contains(GatewayRoles.Auditor);
 
     public bool IsAgent => !string.IsNullOrWhiteSpace(AgentId) && !IsAdministrator;
 

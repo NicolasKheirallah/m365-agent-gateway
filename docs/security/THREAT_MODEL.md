@@ -108,7 +108,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | THR-26 | S | TB1 | DNS rebinding against a loopback gateway | 2 | 3 | Medium (6) | M | AGW-MCP-002; strict `AllowedHosts` loopback default, Production startup refuses empty/wildcard host list, Compose/Helm exact host configuration, untrusted forwarded-host ignored, unlisted host returns 400; `/mcp` Origin must match request or canonical PublicBaseUrl origin, foreign/opaque rejected 403 | TT-26 |
 | THR-27 | S/T | TB10 | Authorization-code injection or state replay | 2 | 4 | Medium (M) | M | PKCE S256, one-time state, `form_post` | TT-27 |
 | THR-28 | E | TB3 | Disabled user keeps access through cached tokens | 3 | 3 | Medium (9) | P | AGW-AUTH-004; Mode A revoke | TT-28 |
-| THR-29 | I | TB2 | Every admin can read every approval’s decrypted arguments | 3 | 3 | Medium (9) | O | AGW-SEC-001 (Approver/Auditor scoping) | TT-29 |
+| THR-29 | I | TB2 | Every admin can read every approval’s decrypted arguments | 3 | 3 | Medium (9) | P | AGW-SEC-001; optional `Gateway.Auditor` role gets audit/export/verify and metadata-only approval list, denied decrypted detail/mutations/other admin views; administrators still can read all arguments and no tenant/approval-scoped grant model exists | TT-29 |
 | THR-30 | T | TB1 | Agent retries an Indeterminate write and duplicates a side effect | 3 | 3 | Medium (9) | P | New approval required; AGW-APR-009 | TT-30 |
 | THR-31 | D | TB2 | Entra signing-key rollover causes outage, or unknown-key tokens drive metadata refresh flood | 3 | 3 | Medium (9) | P | Refresh once on unknown key; manager replacement; five-minute regular refresh; 30-second per-tenant forced-refresh cooldown; cancellation propagation | TT-31 |
 

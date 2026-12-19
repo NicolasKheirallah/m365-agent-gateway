@@ -1,7 +1,7 @@
 # Threat-to-test traceability matrix
 
 **Date:** 2026-12-19. Threats from [THREAT_MODEL.md](THREAT_MODEL.md). Existing tests are named by
-their xUnit method in `tests/M365Gateway.Tests/` (all 133 passed on 2026-12-19) or by E2E spec in
+their xUnit method in `tests/M365Gateway.Tests/` (all 134 passed on 2026-12-19) or by E2E spec in
 `apps/admin-console/e2e/`. "Missing" tests are acceptance criteria for the listed feature.
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
@@ -34,7 +34,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 133 passed on 2026-12-19) 
 | TT-26 | THR-26 | Integration: unlisted Host → 400; allowed loopback Host accepted; untrusted X-Forwarded-Host ignored; `/mcp` foreign/null Origin → 403 while configured/request origin/no Origin reach auth | `Unlisted_host_header_is_rejected_and_loopback_host_is_accepted` (also IPv6 `[::1]:5080` accepted); `Foreign_browser_origin_on_mcp_is_rejected_while_configured_or_request_origin_and_no_origin_reach_auth` (also multi-value, non-root and userinfo origins → 403; uppercase/default-port configured origin accepted); `Production_refuses_wildcard_or_empty_allowed_hosts_at_startup`; Docker/Helm host configuration statically checked | Exists | — |
 | TT-27 | THR-27 | Integration | `Authorize_uses_pkce_form_post_and_callback_shows_gateway_session_once_without_upstream_tokens`; `Invalid_tenant_incomplete_consent_denial_and_expired_state_never_issue_sessions` | Exists | — |
 | TT-28 | THR-28 | Integration (fake Graph returns 401 `insufficient_claims`) + live (disable test user) | `Revoked_expired_or_disabled_agent_sessions_are_rejected_without_downstream_calls` (gateway-side revoke) | Partial | AGW-AUTH-004 |
-| TT-29 | THR-29 | Integration: auditor sees approval metadata but not decrypted arguments unless granted | none | Missing | AGW-SEC-001 |
+| TT-29 | THR-29 | Integration: auditor sees approval metadata but not decrypted arguments unless granted | `Auditor_reads_audit_and_approval_metadata_but_cannot_decrypt_approvals_or_mutate_or_read_other_admin_views` (Entra `Gateway.Auditor` token lists pending approval metadata without arguments, reads/exports/verifies audit; decrypted detail, approve/reject, session/security/settings/diagnostics/agents/policies return 403; administrator detail still 200 and pending unchanged; near-match role rejected 401); no per-approval/tenant grant model and administrators still read all arguments | Partial | AGW-SEC-001 |
 | TT-30 | THR-30 | MCP protocol | `Cancelled_in_flight_approved_write_is_marked_indeterminate_even_after_client_disconnect`; `Approved_write_with_invalid_provider_output_is_indeterminate_and_is_not_retried_automatically` | Exists | Add reconciliation test with AGW-APR-009 |
 | TT-31 | THR-31 | Loopback HTTP OIDC/JWKS + unit | `Real_configuration_manager_fetches_rotated_jwks_on_unknown_key_and_not_for_known_key_bad_signature`; `Concurrent_unknown_keys_allow_one_rollover_fetch_and_only_real_new_key_succeeds`; `Unknown_signing_key_triggers_one_metadata_refresh_but_known_key_bad_signature_does_not`; `Caller_cancellation_propagates_while_rollover_metadata_refresh_is_in_flight` | Partial: real Entra rollover not live-tested; residual one forced fetch per tenant per 30 s | — |
 
@@ -43,8 +43,8 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 133 passed on 2026-12-19) 
 | Status | Count |
 |---|---:|
 | Exists | 14 |
-| Partial | 11 |
-| Missing | 6 |
+| Partial | 12 |
+| Missing | 5 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or
 Phase 3 in [PHASES.md](../planning/PHASES.md).

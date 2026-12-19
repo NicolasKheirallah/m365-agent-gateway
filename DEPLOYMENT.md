@@ -223,7 +223,10 @@ Not executed in this repository; complete in your tenant and record evidence:
    `AllowedClientIds`. Grant delegated permission to the gateway scope and configure pre-consent
    where needed.
 3. Define an app role `Gateway.Administrator` on the gateway API app and assign it to a dedicated
-   administrator app/identity if using Entra admin tokens.
+   administrator app/identity if using Entra admin tokens. Optionally define `Gateway.Auditor`
+   and assign it only to dedicated audit identities; auditors can read/export/verify audit metadata
+   and list approval metadata but cannot open decrypted approval arguments or mutate state. Roles
+   are exact (no wildcard/prefix); `AdminTenantIds` pinning applies to both roles.
 4. For each Graph OBO connection: configure gateway client credential out of band; add delegated
    Microsoft Graph permissions required by the tools the agent will use and grant tenant/user
    consent; create the agent with `entraClientId` = calling client app's client ID (unique).

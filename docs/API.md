@@ -128,7 +128,10 @@ and a safe exact `RedirectUri` is configured. See [AUTHENTICATION.md](../AUTHENT
 
 ## Admin API
 
-All routes are under `/api/admin` and require `Gateway.Administrator`. The console stores its
+All routes are under `/api/admin`. Most require `Gateway.Administrator`; the audit metadata routes
+`GET /audit`, `GET /audit/export`, `GET /audit/verify` and metadata-only `GET /approvals` also accept
+an Entra token with exact `Gateway.Auditor` role. Auditor tokens receive `403` on approval detail
+(decrypted arguments), all mutations and every other admin read route. The console stores its
 credential in `sessionStorage` only (cleared when the tab closes).
 
 | Method & path | Purpose |

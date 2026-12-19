@@ -52,6 +52,10 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Agent)));
     options.AddPolicy(GatewayAuthenticationDefaults.AdminPolicy, policy =>
         policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Administrator)));
+    options.AddPolicy(GatewayAuthenticationDefaults.AuditReadPolicy, policy =>
+        policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Administrator) ||
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Auditor)));
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
