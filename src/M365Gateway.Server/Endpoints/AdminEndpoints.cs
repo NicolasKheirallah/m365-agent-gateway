@@ -716,10 +716,13 @@ public static class AdminEndpoints
         string id, bool approve, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
         var adminId = AdminId(http);
+        var actorType = (http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal)?.CredentialKind == CredentialKind.EntraApproverToken
+            ? "Approver"
+            : "Administrator";
         var correlation = http.Request.Headers["X-Correlation-Id"].FirstOrDefault();
         var result = approve
-            ? await approvals.ApproveAsync(id, adminId, request.Comment, correlation ?? string.Empty, ct)
-            : await approvals.RejectAsync(id, adminId, request.Comment, correlation ?? string.Empty, ct);
+            ? await approvals.ApproveAsync(id, adminId, request.Comment, correlation ?? string.Empty, ct, actorType)
+            : await approvals.RejectAsync(id, adminId, request.Comment, correlation ?? string.Empty, ct, actorType);
         if (!result.Success || result.Approval is null)
         {
             var status = result.ReasonCode == "not_found"

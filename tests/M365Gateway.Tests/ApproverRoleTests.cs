@@ -90,6 +90,15 @@ public sealed class ApproverRoleTests : IDisposable
             Assert.True(json.RootElement.GetProperty("success").GetBoolean());
             Assert.Equal("approved", json.RootElement.GetProperty("approval").GetProperty("status").GetString());
         }
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var audit = await db.AuditEvents.AsNoTracking().SingleAsync(entry =>
+                entry.ApprovalId == approvalId && entry.EventType == "approval.approved");
+            Assert.Equal("Approver", audit.ActorType);
+            Assert.Equal("user-object-id-1", audit.ActorId);
+            Assert.Equal("human_approved", audit.ReasonCode);
+        }
 
         foreach (var path in new[]
         {
@@ -121,6 +130,12 @@ public sealed class ApproverRoleTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, reject.StatusCode);
         using var json = JsonDocument.Parse(await reject.Content.ReadAsStringAsync());
         Assert.Equal("rejected", json.RootElement.GetProperty("approval").GetProperty("status").GetString());
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var audit = await db.AuditEvents.AsNoTracking().SingleAsync(entry =>
+            entry.ApprovalId == approvalId && entry.EventType == "approval.rejected");
+        Assert.Equal("Approver", audit.ActorType);
+        Assert.Equal("human_rejected", audit.ReasonCode);
     }
 
     [Fact]
@@ -137,6 +152,10 @@ public sealed class ApproverRoleTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
         Assert.Equal(ApprovalStatus.Pending, (await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == approvalId)).Status);
+        var denialAudit = await db.AuditEvents.AsNoTracking().SingleAsync(entry =>
+            entry.ApprovalId == approvalId && entry.EventType == "approval.self_approval_denied");
+        Assert.Equal("Approver", denialAudit.ActorType);
+        Assert.Equal("user-object-id-1", denialAudit.ActorId);
     }
 
     [Fact]

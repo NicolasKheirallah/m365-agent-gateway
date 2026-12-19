@@ -269,7 +269,7 @@ public sealed class ApprovalService(
         }, cancellationToken);
     }
 
-    public async Task<ApprovalOperationResult> ApproveAsync(string approvalId, string adminId, string? comment, string correlationId, CancellationToken cancellationToken)
+    public async Task<ApprovalOperationResult> ApproveAsync(string approvalId, string adminId, string? comment, string correlationId, CancellationToken cancellationToken, string actorType = "Administrator")
     {
         return await audit.ExecuteSerializedAsync(async ct =>
         {
@@ -280,7 +280,7 @@ public sealed class ApprovalService(
             if (target.Status == ApprovalStatus.Pending && target.ExpiresAt > now && IsSelfApproval(target, adminId))
             {
                 await AppendApprovalAudit(target, "approval.self_approval_denied", "denied", correlationId,
-                    "self_approval_forbidden", ct, adminId);
+                    "self_approval_forbidden", ct, adminId, actorType);
                 return new ApprovalOperationResult(false, target, "self_approval_forbidden",
                     "The requesting user cannot approve their own operation. A different administrator must decide.");
             }
@@ -305,13 +305,13 @@ public sealed class ApprovalService(
                 return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
             }
 
-            await AppendApprovalAudit(entity!, "approval.approved", "approved", correlationId, "human_approved", ct, adminId);
+            await AppendApprovalAudit(entity!, "approval.approved", "approved", correlationId, "human_approved", ct, adminId, actorType);
             await transaction.CommitAsync(ct);
             return new ApprovalOperationResult(true, entity, "approved", "Approval recorded. The agent must retry the exact operation; the gateway will revalidate and execute once.");
         }, cancellationToken);
     }
 
-    public async Task<ApprovalOperationResult> RejectAsync(string approvalId, string adminId, string? comment, string correlationId, CancellationToken cancellationToken)
+    public async Task<ApprovalOperationResult> RejectAsync(string approvalId, string adminId, string? comment, string correlationId, CancellationToken cancellationToken, string actorType = "Administrator")
     {
         return await audit.ExecuteSerializedAsync(async ct =>
         {
@@ -338,7 +338,7 @@ public sealed class ApprovalService(
                 return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
             }
 
-            await AppendApprovalAudit(entity!, "approval.rejected", "rejected", correlationId, "human_rejected", ct, adminId);
+            await AppendApprovalAudit(entity!, "approval.rejected", "rejected", correlationId, "human_rejected", ct, adminId, actorType);
             await transaction.CommitAsync(ct);
             return new ApprovalOperationResult(true, entity, "rejected", "Approval request rejected.");
         }, cancellationToken);
@@ -413,12 +413,13 @@ public sealed class ApprovalService(
         string? correlationId,
         string reasonCode,
         CancellationToken cancellationToken,
-        string? adminId = null)
+        string? adminId = null,
+        string actorType = "Administrator")
     {
         await audit.AppendAsync(new AuditDraft
         {
             EventType = eventType,
-            ActorType = adminId is null ? "System" : "Administrator",
+            ActorType = adminId is null ? "System" : actorType,
             ActorId = adminId ?? "approval-engine",
             CorrelationId = correlationId,
             AgentId = approval.AgentId,

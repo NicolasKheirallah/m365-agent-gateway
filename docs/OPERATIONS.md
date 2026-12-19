@@ -139,6 +139,8 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    per-tenant/per-approval grant model or dedicated auditor/approver console view yet. The
    approver token's `oid` is compared with the initiating approval user, so an approver cannot
    approve an action they initiated (403 `self_approval_forbidden`; request remains pending).
+   Approval decisions and self-denial audits identify dedicated approver tokens with
+   `actorType=Approver` and `actorId=<object id>`; admin token decisions remain `Administrator`.
 8. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,

@@ -138,8 +138,11 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /audit`, `/audit/export`, `/audit/verify` | Yes | No (`403`) | Yes |
 | All other `/api/admin/*` reads and all mutations (policies, agents, connections, keys, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) |
 
-Administrator has all capabilities, so deployments may still grant both policy and approval access to
-one administrator identity. A token carrying several scoped roles uses administrator > approver >
+Decisions made by a dedicated approver token are audited with `actorType=Approver` and the token
+object ID as `actorId`; admin token decisions use `actorType=Administrator` (bootstrap admin uses its
+gateway actor ID). Self-approval denial follows the same actor attribution. Administrator has all
+capabilities, so deployments may still grant both policy and approval access to one administrator
+identity. A token carrying several scoped roles uses administrator > approver >
 auditor priority and receives only its highest role claim. The console stores its credential in
 `sessionStorage` only (cleared when the tab closes).
 
