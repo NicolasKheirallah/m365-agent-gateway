@@ -473,6 +473,7 @@ public static class AdminEndpoints
         GatewayDbContext db,
         IConfiguration configuration,
         IApplicationTokenProvider applicationTokens,
+        TimeProvider timeProvider,
         CancellationToken ct)
     {
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
@@ -498,6 +499,11 @@ public static class AdminEndpoints
         if (!credential.IsConfigured())
         {
             return Results.Ok(new ConnectionTestResponse(connection.Id, "unconfigured", false, "No server-side client credential is configured for this connection.", "credential_not_configured"));
+        }
+        var fileFinding = BuildCredentialFileFinding(connection.Name, credential, timeProvider.GetUtcNow());
+        if (fileFinding is not null && !fileFinding.Code.EndsWith("_expiring", StringComparison.Ordinal))
+        {
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "failed", false, fileFinding.Description, fileFinding.Code));
         }
 
         var test = await applicationTokens.AcquireAsync(connection.Id, ["Sites.Read.All"], ct);

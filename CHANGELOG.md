@@ -141,6 +141,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Credential health now inspects `ClientAssertionFile`: missing/unreadable or oversized/non-JWT/missing-`exp` files → high `credential_assertion_unreadable`/`credential_file_unavailable`; expired assertion → high `credential_assertion_expired`; expiring within 2 minutes → medium `credential_assertion_expiring`. Documented that an external sidecar must refresh assertion files before expiry because the gateway only re-reads them and never mints assertions. Extended credential-health unit coverage (assertion still 78 backend tests total).
 
+- Connection test (`POST /api/admin/connections/{id}/test`) now fails fast with the specific safe credential-file/certificate/assertion health code and message before attempting token acquisition for blocking findings (missing/unreadable/expired); expiring-soon warnings do not block a still-valid credential. This avoids unnecessary token endpoint calls and gives operators the actionable fix. Verified by backend build/tests and full UI suite (counts unchanged: 78 backend / 22 Vitest).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
