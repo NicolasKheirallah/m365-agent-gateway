@@ -295,7 +295,7 @@ public sealed class GatewayAuthenticationHandler(
                 Scopes = validated.Scopes,
                 Roles = isAdmin
                     ? new HashSet<string>(validated.Roles, StringComparer.Ordinal) { GatewayRoles.Administrator }
-                    : validated.Roles,
+                    : new HashSet<string>(StringComparer.Ordinal) { isApprover ? GatewayRoles.Approver : GatewayRoles.Auditor },
                 TokenId = validated.TokenId,
                 CredentialId = validated.TokenId,
             };

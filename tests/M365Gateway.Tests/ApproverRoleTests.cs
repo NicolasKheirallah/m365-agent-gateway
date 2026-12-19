@@ -138,4 +138,27 @@ public sealed class ApproverRoleTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
         Assert.Equal(ApprovalStatus.Pending, (await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == approvalId)).Status);
     }
+
+    [Fact]
+    public async Task Mixed_approver_and_auditor_token_uses_highest_role_and_is_denied_audit_only_views()
+    {
+        var approvalId = await CreatePendingAsync();
+        using var mixedClient = _factory.CreateClient();
+        mixedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _authority.CreateToken(ToolCatalog.MockTenantId, TestGatewayFactory.TestAudience,
+                TestGatewayFactory.TestClientId, roles: [GatewayRoles.Auditor, GatewayRoles.Approver]));
+
+        using (var detail = await mixedClient.GetAsync($"/api/admin/approvals/{approvalId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        }
+        using (var audit = await mixedClient.GetAsync("/api/admin/audit"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, audit.StatusCode);
+        }
+        using (var security = await mixedClient.GetAsync("/api/admin/security"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, security.StatusCode);
+        }
+    }
 }

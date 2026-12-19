@@ -150,8 +150,10 @@ of assuming a format. Discovery metadata uses `GatewayAudience` to derive the ad
 
 If token validation is not configured (audience, tenant, or client list missing) or metadata
 retrieval fails, the request is rejected; there is no development bypass. An Entra token carrying
-Role priority is administrator, then approver, then auditor. `Gateway.Administrator` maps to the
-full admin principal. A token with exact `Gateway.Approver` (without administrator role) maps to an
+Role priority is administrator, then approver, then auditor. The resulting principal carries only
+the effective canonical scoped role claim/role set (administrators retain validated roles plus the
+canonical administrator role); lower-priority scoped roles on the same token do not grant extra
+views. `Gateway.Administrator` maps to the full admin principal. A token with exact `Gateway.Approver` (without administrator role) maps to an
 approval-only principal: it can list approvals, read decrypted approval detail and approve/reject
 actions, but cannot create/update policies, rotate keys, read audit/security/settings or use any
 other admin route. A token with exact `Gateway.Auditor` (without administrator/approver role) maps
