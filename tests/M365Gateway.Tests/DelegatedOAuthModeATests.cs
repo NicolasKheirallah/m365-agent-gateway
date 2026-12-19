@@ -266,10 +266,10 @@ public sealed class DelegatedOAuthModeATests
         return await http.SendAsync(request);
     }
 
-    private static async Task<List<JsonElement>> GetSessionsAsync(TestGatewayFactory factory)
+    private static async Task<List<JsonElement>> GetSessionsAsync(TestGatewayFactory factory, string query = "")
     {
         using var admin = factory.CreateAdminClient();
-        using var response = await admin.GetAsync("/api/admin/delegated-sessions");
+        using var response = await admin.GetAsync("/api/admin/delegated-sessions" + query);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.EnumerateArray().Select(e => e.Clone()).ToList();
@@ -559,6 +559,19 @@ public sealed class DelegatedOAuthModeATests
         Assert.Equal("revoked", statuses[sessionId]);
         Assert.Contains("expired", statuses.Values);
         Assert.Contains("revoked", statuses.Values);
+        var revokedOnly = await GetSessionsAsync(f.Factory, "?status=revoked&limit=1");
+        Assert.Single(revokedOnly);
+        Assert.Equal("revoked", revokedOnly[0].GetProperty("status").GetString());
+        var expiredOnly = await GetSessionsAsync(f.Factory, "?status=expired");
+        Assert.NotEmpty(expiredOnly);
+        Assert.All(expiredOnly, s => Assert.Equal("expired", s.GetProperty("status").GetString()));
+        var activeOnly = await GetSessionsAsync(f.Factory, "?status=active");
+        Assert.All(activeOnly, s => Assert.Equal("active", s.GetProperty("status").GetString()));
+        Assert.Empty(await GetSessionsAsync(f.Factory, "?status=not-a-status"));
+        var byAgent = await GetSessionsAsync(f.Factory, $"?agentId={reg.AgentId}");
+        Assert.NotEmpty(byAgent);
+        Assert.All(byAgent, s => Assert.Equal(reg.AgentId, s.GetProperty("agentId").GetString()));
+        Assert.Empty(await GetSessionsAsync(f.Factory, "?status=all&offset=200"));
 
         // Disabling the agent immediately invalidates an otherwise live session.
         var liveToken = await IssueSessionAsync(f.Factory, f, reg.AgentId);
