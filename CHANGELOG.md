@@ -89,6 +89,13 @@ schemas, and behavior may change. This is **not** a production release.
   accepted/listed the streamable HTTP bearer-env configuration (`mcp list --json`; no CLI health
   check available). Hermes Agent live CLI was not isolated/run; documented syntax unchanged.
 
+- Fourth private-tenant Mode C validation (`docs/LIVE_VALIDATION.md`): **ClientCertificate**
+  connection (ephemeral self-signed X.509 app with only `Sites.Read.All` app role) completed
+  app-only `m365_list_sites` (5) and `m365_get_site` through the official TypeScript MCP SDK;
+  `m365_list_drives` was correctly denied (`insufficient_application_permissions`) without
+  `Files.Read.All` app role; audit chain valid, no persisted JWT/tokens, ephemeral app/certificate
+  removed. `ClientAssertionFile` and `ManagedIdentity` remain live-unverified.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

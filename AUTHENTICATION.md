@@ -6,12 +6,15 @@ substitute for Microsoft Entra documentation; see the dated research in
 (**Application**), and opt-in Mode A (**interactive delegated OAuth**, authorization code + PKCE)
 are implemented and fixture-tested offline. Core flows of all three modes were additionally
 live-validated on 2026-12-19 in one private test tenant ([sanitized report](docs/LIVE_VALIDATION.md)):
-Mode A consent/code exchange/encrypted refresh/five reads/self-email/revocation; Mode B real Entra
-user-token validation, OBO exchange, five reads and approval-gated self-email; Mode C app-only
-`list_sites`/`get_site`/`list_drives`. Conditional Access/MFA and consent-denial paths, four
-unexercised tools, certificate/assertion/managed-identity credentials, Gateway.Administrator
-Entra tokens, and other tenants remain **live-unverified**. **Not implemented:** Work IQ tools;
-that path fails closed.
+Mode A consent/code exchange/encrypted refresh/reads/self-email/revocation and restricted
+Files.Read+Mail.ReadBasic metadata reads; Mode B real Entra user-token validation, OBO exchange,
+five reads and approval-gated self-email; Mode C app-only `list_sites`/`get_site`/`list_drives`
+with a client secret and `list_sites`/`get_site` with a **client certificate** (and a correctly
+denied `list_drives` without `Files.Read.All`). Ten of eleven tools are live-exercised.
+Conditional Access/MFA and consent-denial paths, the Teams channel write,
+client-assertion-file/managed-identity credential kinds, Gateway.Administrator Entra tokens, and
+other tenants remain **live-unverified**. **Not implemented:** Work IQ tools; that path fails
+closed.
 
 ## Surface-to-credential matrix
 
@@ -205,9 +208,11 @@ valid-user-token admin `403` and tampered-token `401`, and app-only client-crede
 app-only defect (individual permission scopes instead of `https://graph.microsoft.com/.default`).
 A third restricted Mode A run validated `m365_search_files`, `m365_get_file_metadata`,
 `m365_list_mail_metadata`, and `m365_get_message_metadata` with exactly `Files.Read` +
-`Mail.ReadBasic`; ten of eleven tools are now live-exercised. See
+`Mail.ReadBasic`. A fourth run validated the **ClientCertificate** credential kind for app-only
+`m365_list_sites`/`m365_get_site` with only `Sites.Read.All`; `m365_list_drives` was correctly
+denied for missing `Files.Read.All`. Ten of eleven tools are now live-exercised. See
 [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). Not yet live-validated:
-`m365_post_teams_message`/Teams writes, certificate/assertion/managed-identity credentials,
+`m365_post_teams_message`/Teams writes, `ClientAssertionFile`/`ManagedIdentity` credentials,
 Gateway.Administrator Entra tokens, MFA/Conditional Access/expiry/revocation denial paths,
 other tenants, and multi-node/runtime deployment.
 

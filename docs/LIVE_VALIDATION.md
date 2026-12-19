@@ -1,10 +1,11 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Three sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Four sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
-validation + On-Behalf-Of) and Mode C (application permissions), then a second Mode A run for the
-remaining file/message metadata reads, each with dedicated ephemeral apps.
+validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
+second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
+**client certificate** credential, each with dedicated ephemeral apps.
 They do not prove production readiness or live-validate Work IQ, other tenants, every tool, or
 every denial path. No credential value, authorization code, state, PKCE verifier, session token,
 access token, encrypted cache, mailbox content, or personal tenant identifier is reproduced here.
@@ -157,6 +158,46 @@ mode: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, `m365_
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, and `m365_send_email`. Only **`m365_post_teams_message`** has not been
 executed against a real Teams channel (fixture-tested only). CA/MFA/consent-denial and expiry paths,
-certificate/assertion/managed-identity credential kinds, Gateway.Administrator Entra-role token
+credential kinds (ClientCertificate was subsequently covered by the fourth run below; ClientAssertionFile and ManagedIdentity remain), Gateway.Administrator Entra-role token
 onboarding, other tenants, Work IQ, containers/cluster/CI runtime, and local-LLM host execution
 remain live-unverified. Overall status remains **not production-ready**.
+
+## Fourth run — Mode C application permissions with a client certificate (2026-12-19, 00:55–01:00 UTC)
+
+### Setup
+
+- **Ephemeral app:** one dedicated app with a locally generated self-signed X.509 RSA-2048
+  certificate (public certificate uploaded to the app registration as an asymmetric verify key;
+  private key and combined PEM held only under mode-`0700`/`0600` `/tmp` paths). Required Graph
+  application permission was only `Sites.Read.All`; administrator consent through the real Entra
+  `/adminconsent` page returned `admin_consent=True` and the app's service principal had exactly
+  one Graph app-role assignment (`Sites.Read.All`). The app was deleted afterward (`204`; zero
+  remaining app/service principal). The first consent attempt returned `AADSTS500113` because the
+  test app had no reply address; a loopback reply address was added and consent then succeeded —
+  a test-setup correction, not a gateway defect.
+- **Gateway:** isolated local Release process from `fa51f14` on loopback port 5098, fresh `/tmp`
+  SQLite data directory, built-in policy engine, one Application connection with
+  `Kind=ClientCertificate` + `CertificatePath` (no client secret configured), and one
+  application-mode agent exposing only `m365_list_sites`, `m365_get_site`, and `m365_list_drives`
+  under a read-only `application` policy.
+
+### Sanitized observations
+
+| Step | Request / action | Observed result |
+|---|---|---|
+| 1. Certificate credential load | Gateway starts with the connection credential from environment path to the combined PEM | Ready; connection is Application mode with no client secret; gateway log level Warning produced no credential values |
+| 2. MCP discovery | Official TypeScript SDK `tools/list` using the application agent key | Exactly the three assigned tools returned |
+| 3. Live certificate-authenticated Graph reads | `m365_list_sites` (top 5) and `m365_get_site` for the first result | Both `completed`, `ok=true`, `isError=false`; list count 5 with `query`/`count`/`sites`; get returned `id`/`name`/`displayName`/`webUrl`/`description`. No site names/URLs reproduced |
+| 4. Least-privilege app-role enforcement | `m365_list_drives` for the same site | Returned `permission_denied` / `insufficient_application_permissions` (`isError=true`) because the ephemeral app had no `Files.Read.All` app role; the gateway did not broaden scopes or bypass the tool's application-permission contract. This is a **negative authorization observation**, not a certificate failure |
+| 5. Audit and persistence checks | `/api/admin/audit/verify`; read-only DB scan | Chain valid with 7 events (4 seed/config + 3 tool invocations including the denied call); zero `eyJ` JWT-prefix markers in audit metadata and data files; no delegated sessions or persisted application tokens |
+| 6. Cleanup | Delete ephemeral app via Graph; stop gateway; remove certificate/private key/app env/agent key/isolated DB; restore Chrome page | App delete `204`; zero remaining apps/service principals for the app ID; loopback listener closed (consent callback job already exited); all `/tmp` directories removed. No write was attempted in this run |
+
+### Coverage after four runs
+
+Live-validated credential kinds now include **ClientSecret** (Mode A/B/C) and **ClientCertificate**
+(Mode C application-only Graph access). `ClientAssertionFile` and `ManagedIdentity` remain
+live-unverified (unit tests cover managed-identity claim binding; live certificate acquisition did
+not fall back to secret or any other credential). Tool coverage remains ten of eleven; only
+`m365_post_teams_message` is unexercised. CA/MFA/denial paths, other tenants, Gateway.Administrator
+Entra-role onboarding, Work IQ, local-LLM hosts, and containers/cluster runtime remain
+live-unverified. Overall status remains **not production-ready**.
