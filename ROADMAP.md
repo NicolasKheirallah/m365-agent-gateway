@@ -84,7 +84,8 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       refresh tests, OpenID metadata failure behaviour, optional downstream proof-of-possession.
       Progress (2026-12-19): HTTPS-only authority origin validation and unknown-signing-key
       metadata refresh tests are implemented, including real ConfigurationManager rollover and
-      unknown-kid refresh cooldown; OpenID metadata failure tests and optional DPoP remain open.
+      unknown-kid refresh cooldown and expiry using injected time; OpenID metadata failure tests
+      and optional DPoP remain open.
 
 ## Phase 4: Persistence and scale-out
 

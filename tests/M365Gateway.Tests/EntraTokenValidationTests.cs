@@ -118,6 +118,7 @@ public sealed class EntraTokenValidationTests : IDisposable
         using var keyB = RSA.Create(2048);
         using var attacker = RSA.Create(2048);
         using var signing = new TestSigningAuthority();
+        var clock = new AdjustableTimeProvider();
         const string kidA = "rollover-key-a";
         const string kidB = "rollover-key-b";
         await using var server = new TestJwksServer(TenantA, Jwks((kidA, keyA)));
@@ -132,7 +133,7 @@ public sealed class EntraTokenValidationTests : IDisposable
             },
         };
         var validator = new EntraTokenValidator(
-            new EntraConfigurationSource(Options.Create(settings)),
+            new EntraConfigurationSource(Options.Create(settings), clock),
             Options.Create(settings),
             TimeProvider.System,
             NullLogger<EntraTokenValidator>.Instance);
@@ -158,6 +159,14 @@ public sealed class EntraTokenValidationTests : IDisposable
         var sprayed = await validator.ValidateAsync(unknownKidSpray, Tenants, Clients, false, CancellationToken.None);
         Assert.Equal("invalid_token", sprayed.ErrorCode);
         Assert.Equal(afterRollover, server.JwksFetches);
+
+        clock.Advance(TimeSpan.FromSeconds(31));
+        var afterCooldownToken = signing.CreateToken(
+            TenantA, Audience, Client, signingKey: attacker, keyId: "unknown-kid-after-cooldown", authority: server.BaseUrl);
+        var afterCooldown = await validator.ValidateAsync(
+            afterCooldownToken, Tenants, Clients, false, CancellationToken.None);
+        Assert.Equal("invalid_token", afterCooldown.ErrorCode);
+        Assert.Equal(afterRollover + 1, server.JwksFetches);
     }
 
     private static string Jwks(params (string Kid, RSA Key)[] keys) => JsonSerializer.Serialize(new
@@ -176,6 +185,13 @@ public sealed class EntraTokenValidationTests : IDisposable
             };
         }),
     });
+
+    private sealed class AdjustableTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan duration) => _now = _now.Add(duration);
+    }
 
     private sealed class TestJwksServer : IAsyncDisposable
     {
