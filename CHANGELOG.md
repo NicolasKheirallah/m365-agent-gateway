@@ -135,6 +135,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Audit export integration test now explicitly asserts anonymous requests receive `401` and a valid agent API key receives `403` before admin download checks; confirms export stays inside the admin-only group.
 
+- Real-CLI compatibility smoke now also registers the bundled stdio bridge as a second Claude Code server (`--transport stdio ... -e M365_GATEWAY_URL -e M365_GATEWAY_AGENT_KEY -- node apps/mcp-stdio-bridge/bridge.mjs`); Claude Code v2.1.310 `mcp list` reported both direct HTTP and bridge-backed servers Connected. This exercises the stdio-only/local-LLM host path in a real host CLI without a model turn or API call.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

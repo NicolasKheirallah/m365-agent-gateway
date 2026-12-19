@@ -144,7 +144,17 @@ try {
       }
       const get = run('claude', ['mcp', 'get', 'm365-gateway'], { env });
       if (get.status !== 0 || !/(✔|Connected)/i.test(get.output)) throw new Error('mcp get did not report connected');
-      return 'HTTP MCP add accepted; mcp list/get health check reported Connected';
+      const bridge = run('claude', [
+        'mcp', 'add', '--transport', 'stdio', 'm365-gateway-bridge',
+        '-e', `M365_GATEWAY_URL=${mcpUrl}`, '-e', `M365_GATEWAY_AGENT_KEY=${agentKey}`,
+        '--', 'node', path.join(root, 'apps/mcp-stdio-bridge/bridge.mjs'),
+      ], { env, timeout: 30000 });
+      if (bridge.status !== 0) throw new Error(`stdio bridge add failed: ${bridge.output.slice(0, 300)}`);
+      const bridgedList = run('claude', ['mcp', 'list'], { env, timeout: 60000 });
+      if (bridgedList.status !== 0 || !/m365-gateway-bridge:[^\n]*(✔|Connected|healthy)/i.test(bridgedList.output)) {
+        throw new Error(`stdio bridge mcp list did not report connected: ${bridgedList.output.slice(0, 400)}`);
+      }
+      return 'HTTP MCP and stdio-bridge MCP add accepted; mcp list/get health checks reported Connected';
     });
   } else {
     results.push('Claude Code: SKIPPED — CLI not installed');
