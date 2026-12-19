@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Policy;
+using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Infrastructure.Policy;
@@ -20,9 +22,9 @@ public static class PolicyValidator
         var errors = new List<string>();
         var warnings = new List<string>();
 
-        if (doc.SchemaVersion != 1)
+        if (doc.SchemaVersion is not (1 or 2))
         {
-            errors.Add("schemaVersion must be 1.");
+            errors.Add("schemaVersion must be 1 or 2.");
         }
 
         var allowedTools = doc.AllowedTools ?? [];
@@ -147,6 +149,8 @@ public static class PolicyValidator
                     errors.Add($"Rule '{rule.Id}' has an invalid time window. Use HH:mm UTC with start earlier than end (no overnight windows).");
                 }
             }
+            ValidateRuleConstraints(rule, errors, warnings);
+
             if (rule.Effect == RuleEffect.Deny && (rule.Tools ?? []).Count == 0 && (rule.Operations ?? []).Count == 0 &&
                 (rule.AuthModes ?? []).Count == 0 && (rule.RiskLevels ?? []).Count == 0 &&
                 (rule.DataSensitivities ?? []).Count == 0 && (rule.Tenants ?? []).Count == 0 &&
@@ -155,6 +159,12 @@ public static class PolicyValidator
             {
                 warnings.Add($"Deny rule '{rule.Id}' is unconditional and denies every tool allowed by this policy.");
             }
+        }
+
+        var usesV2Features = rules.Any(r => r.Effect == RuleEffect.RequireApproval || (r.Constraints?.Count ?? 0) > 0);
+        if (doc.SchemaVersion == 1 && usesV2Features)
+        {
+            errors.Add("Rules that use constraints or requireApproval require schemaVersion 2.");
         }
 
         var effectiveTools = ToolCatalog.All
@@ -217,6 +227,131 @@ public static class PolicyValidator
 
         return new PolicyValidationResult(errors, warnings);
     }
+
+    /// <summary>
+    /// AGW-TOOL-003: a constraint may name only an argument that a tool in the rule's scope declares,
+    /// and its form must match that argument's declared type. Constraints exist only on allow rules.
+    /// </summary>
+    private static void ValidateRuleConstraints(PolicyRule rule, List<string> errors, List<string> warnings)
+    {
+        var constraints = rule.Constraints;
+        if (constraints is null || constraints.Count == 0) return;
+
+        if (rule.Effect != RuleEffect.Allow)
+        {
+            errors.Add($"Rule '{rule.Id}' constraints are supported only on allow rules.");
+        }
+
+        var scope = ToolCatalog.All
+            .Where(t => (rule.Tools ?? []).Count == 0 || AnyMatch(rule.Tools!, t.Name))
+            .ToList();
+
+        foreach (var (argument, constraint) in constraints)
+        {
+            if (constraint is null)
+            {
+                errors.Add($"Rule '{rule.Id}' constraint on '{argument}' must not be null.");
+                continue;
+            }
+
+            var declaring = scope.Where(t => t.Constraints.Any(d => d.Argument == argument)).ToList();
+            if (declaring.Count == 0)
+            {
+                errors.Add($"Rule '{rule.Id}' constrains '{argument}', which no tool in its scope declares as constrainable.");
+                continue;
+            }
+
+            var types = declaring.Select(t => t.Constraints.First(d => d.Argument == argument).Type).Distinct().ToList();
+            if (types.Count > 1)
+            {
+                errors.Add($"Rule '{rule.Id}' constraint on '{argument}' matches tools that declare it with different types.");
+                continue;
+            }
+
+            if (declaring.Count < scope.Count)
+            {
+                warnings.Add($"Rule '{rule.Id}' constraint on '{argument}' applies only to tools that declare it; other tools in its scope are not matched.");
+            }
+
+            ValidateConstraintForm(rule.Id, argument, types[0], constraint, errors);
+        }
+    }
+
+    private static void ValidateConstraintForm(string ruleId, string argument, ToolConstraintType type, ArgumentConstraint constraint, List<string> errors)
+    {
+        var prefix = $"Rule '{ruleId}' constraint on '{argument}'";
+        switch (type)
+        {
+            case ToolConstraintType.Recipients:
+                if (constraint.Allow is not null || constraint.MaxDays is not null)
+                {
+                    errors.Add($"{prefix} must use the recipients form: domains with an optional max.");
+                }
+                if (constraint.Domains is null || constraint.Domains.Count is < 1 or > 50)
+                {
+                    errors.Add($"{prefix} needs between 1 and 50 domains.");
+                }
+                else
+                {
+                    if (constraint.Domains.Any(d => !PlainDomain.IsMatch(d ?? string.Empty)))
+                    {
+                        errors.Add($"{prefix} domains must be plain domain names (ASCII letters, digits, hyphens and dots).");
+                    }
+                    if (constraint.Domains.Select(d => (d ?? string.Empty).ToLowerInvariant()).Distinct(StringComparer.Ordinal).Count() != constraint.Domains.Count)
+                    {
+                        errors.Add($"{prefix} domains must not repeat.");
+                    }
+                }
+                if (constraint.Max is not null && (constraint.Max < 1 || constraint.Max > 5))
+                {
+                    errors.Add($"{prefix} max must be between 1 and 5.");
+                }
+                break;
+
+            case ToolConstraintType.Identifier:
+                if (constraint.Domains is not null || constraint.Max is not null || constraint.MaxDays is not null)
+                {
+                    errors.Add($"{prefix} must use the identifier form: an allow list.");
+                }
+                if (constraint.Allow is null || constraint.Allow.Count is < 1 or > 50)
+                {
+                    errors.Add($"{prefix} needs an allow list of between 1 and 50 values.");
+                }
+                else
+                {
+                    if (constraint.Allow.Any(v => !IdentifierToken.IsMatch(v ?? string.Empty)))
+                    {
+                        errors.Add($"{prefix} allow values must be 1-512 printable ASCII characters with no spaces.");
+                    }
+                    if (constraint.Allow.Distinct(StringComparer.Ordinal).Count() != constraint.Allow.Count)
+                    {
+                        errors.Add($"{prefix} allow values must not repeat.");
+                    }
+                }
+                break;
+
+            case ToolConstraintType.DateSpan:
+                if (constraint.Domains is not null || constraint.Max is not null || constraint.Allow is not null)
+                {
+                    errors.Add($"{prefix} must use the date span form: maxDays.");
+                }
+                if (constraint.MaxDays is null || constraint.MaxDays < 1 || constraint.MaxDays > 366)
+                {
+                    errors.Add($"{prefix} maxDays must be between 1 and 366 days.");
+                }
+                break;
+
+            default:
+                errors.Add($"{prefix} uses an unsupported argument type.");
+                break;
+        }
+    }
+
+    private static readonly Regex PlainDomain =
+        new(@"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z", RegexOptions.CultureInvariant);
+
+    private static readonly Regex IdentifierToken =
+        new(@"^[\x21-\x7E]{1,512}\z", RegexOptions.CultureInvariant);
 
     private static bool RuleFullyCovers(PolicyRule deny, PolicyRule allow)
     {

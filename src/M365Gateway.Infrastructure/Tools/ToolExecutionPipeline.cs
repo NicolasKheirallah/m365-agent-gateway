@@ -464,6 +464,7 @@ public sealed class ToolExecutionPipeline(
             UserObjectId = userObjectId!,
             ResourceValue = resourceValue,
             NowUtc = now,
+            ConstrainedArguments = ToolConstraintArguments.Extract(tool, arguments),
         };
 
         PolicyDecision decision;
@@ -522,7 +523,8 @@ public sealed class ToolExecutionPipeline(
             return await FinishAsync(ToolResultStatuses.ProviderError, new ToolError("provider_not_configured", "No provider implementation is registered for this connection."), null, null, "gateway", false, null, "provider_error");
         }
 
-        var requiresApproval = tool.Operation == ToolOperation.Write || tool.RequiresApproval;
+        // Structural approval (writes, RequiresApproval tools) plus any requireApproval rule that matched.
+        var requiresApproval = PolicyApprovalRules.RequiresHumanApproval(tool, decision.Outcome);
         ApprovalEntity? approvedToConsume = null;
         string canonicalJson = string.Empty;
         ApprovalBinding? binding = null;

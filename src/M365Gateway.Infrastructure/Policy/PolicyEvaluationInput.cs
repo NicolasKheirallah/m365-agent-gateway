@@ -44,6 +44,13 @@ public static class PolicyEvaluationInput
             risk = c.Tool.Risk,
             dataSensitivity = c.Tool.DataSensitivity,
             rateLimitCategory = c.Tool.RateLimitCategory,
+            // Declared constrainable arguments (AGW-TOOL-003). Undeclared arguments are never listed.
+            constraints = c.Tool.Constraints.Select(d => new
+            {
+                argument = d.Argument,
+                type = d.Type,
+                endArgument = d.EndArgument,
+            }).ToArray(),
         },
         context = new
         {
@@ -53,6 +60,8 @@ public static class PolicyEvaluationInput
             resourceValue = c.ResourceValue,
             nowUtc = c.NowUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
             nowTimeUtc = FormatTimeUtc(c.NowUtc),
+            // Values of declared constrainable arguments only; message bodies never leave the gateway.
+            constrainedArguments = c.ConstrainedArguments ?? new Dictionary<string, JsonElement>(),
         },
     };
 

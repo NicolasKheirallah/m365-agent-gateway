@@ -163,6 +163,7 @@ public sealed class PolicySimulationService(
             UserObjectId = userId,
             ResourceValue = resourceValue,
             NowUtc = (request.NowUtc ?? timeProvider.GetUtcNow()).ToUniversalTime(),
+            ConstrainedArguments = ToolConstraintArguments.Extract(tool, args),
         };
 
         PolicyDecision decision;
@@ -180,7 +181,7 @@ public sealed class PolicySimulationService(
             return Deny(decision.ReasonCode, decision.Reason) with { MatchedRuleId = decision.MatchedRuleId };
         }
 
-        var approvalNeeded = tool.Operation == ToolOperation.Write || tool.RequiresApproval;
+        var approvalNeeded = PolicyApprovalRules.RequiresHumanApproval(tool, decision.Outcome);
         return new PolicySimulationResult
         {
             Allowed = true,

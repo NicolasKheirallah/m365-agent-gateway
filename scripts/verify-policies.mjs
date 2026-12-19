@@ -36,7 +36,7 @@ if (check.status !== 0) {
 console.log('\n[2/4] Rego unit tests');
 const rego = run(opa, ['test', 'policies/rego', '-v'], { quiet: true });
 console.log(rego.stdout.trim().split('\n').slice(-4).join('\n'));
-assert(/PASS:\s*16\/16/.test(rego.stdout), 'Expected 16/16 Rego tests to pass');
+assert(/PASS:\s*24\/24/.test(rego.stdout), 'Expected 24/24 Rego tests to pass');
 assert(!/FAIL/.test(rego.stdout), 'Rego test output contained FAIL');
 
 console.log('\n[3/4] C# built-in policy and OPA parity/fail-closed tests');
@@ -48,7 +48,7 @@ const dotnet = run(
 const dotnetSummary = dotnet.stdout.split('\n').find((line) => /Passed!|Failed!/.test(line)) ?? '';
 console.log(dotnetSummary.trim());
 assert(/Passed!.*Failed:\s+0/.test(dotnetSummary), 'C# policy tests did not pass');
-assert(/Passed:\s+19\b/.test(dotnetSummary), `Expected 19 Policy/OPA tests, got: ${dotnetSummary}`);
+assert(/Passed:\s+90\b/.test(dotnetSummary), `Expected 90 Policy/OPA tests, got: ${dotnetSummary}`);
 
 console.log('\n[4/4] Shared case parity summary');
 const sharedCases = (await import('node:fs')).readFileSync(path.join(root, 'tests/M365Gateway.Tests/TestSupport/PolicyTestData.cs'), 'utf8');

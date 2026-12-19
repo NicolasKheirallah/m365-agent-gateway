@@ -1,6 +1,8 @@
+using System.Text.Json;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Policy;
 using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Tests.TestSupport;
@@ -55,6 +57,80 @@ public static class PolicyTestData
         NowUtc = Now,
     };
 
+    /// <summary>
+    /// Context for one catalog tool with its own rules and arguments. Constrained values are
+    /// extracted exactly as the pipeline does, so both engines see the same input.
+    /// </summary>
+    public static PolicyEvaluationContext ToolContext(
+        string toolName,
+        object? arguments,
+        IReadOnlyList<PolicyRule> rules,
+        IReadOnlyList<string>? allowedTools = null)
+    {
+        var tool = ToolCatalog.Get(toolName);
+        var policy = BasePolicy() with
+        {
+            SchemaVersion = 2,
+            AllowedTools = allowedTools ?? new[] { toolName },
+            Rules = rules,
+        };
+        return BaseContext() with
+        {
+            Tool = tool,
+            AgentAllowedTools = new[] { toolName },
+            Policy = policy,
+            ConstrainedArguments = arguments is null
+                ? null
+                : ToolConstraintArguments.Extract(tool, JsonSerializer.SerializeToElement(arguments)),
+        };
+    }
+
+    public static PolicyRule SendInternalOnly(params string[] domains) => new()
+    {
+        Id = "send-internal",
+        Effect = RuleEffect.Allow,
+        Tools = ["m365_send_email"],
+        Operations = [ToolOperation.Write],
+        Constraints = new Dictionary<string, ArgumentConstraint>
+        {
+            ["to"] = new ArgumentConstraint { Domains = domains },
+        },
+    };
+
+    public static object Mail(params string[] to) => new { to, subject = "Policy fixture", body_text = "Synthetic policy fixture." };
+
+    public static PolicyRule CalendarWeek() => new()
+    {
+        Id = "calendar-week",
+        Effect = RuleEffect.Allow,
+        Tools = ["m365_list_calendar_events"],
+        Operations = [ToolOperation.Read],
+        Constraints = new Dictionary<string, ArgumentConstraint>
+        {
+            ["start"] = new ArgumentConstraint { MaxDays = 7 },
+        },
+    };
+
+    public static PolicyRule TeamsAllowList() => new()
+    {
+        Id = "teams-allow-list",
+        Effect = RuleEffect.Allow,
+        Tools = ["m365_post_teams_message"],
+        Operations = [ToolOperation.Write],
+        Constraints = new Dictionary<string, ArgumentConstraint>
+        {
+            ["team_id"] = new ArgumentConstraint { Allow = ["44444444-4444-4444-4444-444444444444"] },
+            ["channel_id"] = new ArgumentConstraint { Allow = ["19:general@thread.tacv2"] },
+        },
+    };
+
+    public static PolicyRule ProfileReview() => new()
+    {
+        Id = "profile-review",
+        Effect = RuleEffect.RequireApproval,
+        Tools = ["m365_user_profile"],
+    };
+
     public static IReadOnlyList<PolicyTestCase> Cases()
     {
         var b = BaseContext();
@@ -106,6 +182,34 @@ public static class PolicyTestData
         Add("invalid pattern in deny list is ignored", b with { Policy = b.Policy with { DeniedTools = ["a*b", "m365_user_profile!"] } }, PolicyOutcome.Allow, "allowed", "allow-reads");
         Add("rule duplicate-less first allow selected", b with { Policy = b.Policy with { Rules = [AllowReads("first-allow"), AllowReads("second-allow")] } }, PolicyOutcome.Allow, "allowed", "first-allow");
         Add("explicit deny after allow still wins", b with { Policy = b.Policy with { Rules = [AllowReads(), new PolicyRule { Id = "late-deny", Effect = RuleEffect.Deny, Tools = ["m365_user_profile"] }] } }, PolicyOutcome.Deny, "denied_by_rule", "late-deny");
+
+        // Schema v2: argument constraints (AGW-TOOL-003). Both engines must agree on every case.
+        var internalOnly = SendInternalOnly("contoso.example");
+        Add("recipient domain satisfied", ToolContext("m365_send_email", Mail("ALEX@Contoso.example"), [internalOnly]), PolicyOutcome.Allow, "allowed", "send-internal");
+        Add("recipient external domain not satisfied", ToolContext("m365_send_email", Mail("alex@contoso.example", "x@external.test"), [internalOnly]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("recipient subdomain is not an exact match", ToolContext("m365_send_email", Mail("alex@mail.contoso.example"), [internalOnly]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("recipient display-name form is malformed", ToolContext("m365_send_email", Mail("Alex <alex@contoso.example>"), [internalOnly]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("recipient with surrounding whitespace is malformed", ToolContext("m365_send_email", Mail(" alex@contoso.example"), [internalOnly]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("recipient with a trailing newline is malformed", ToolContext("m365_send_email", Mail("alex@contoso.example\n"), [internalOnly]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("recipient with homoglyph domain is malformed", ToolContext("m365_send_email", Mail("alex@cont\u043Eso.example"), [internalOnly]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("malformed recipient is not rescued by an unconstrained allow", ToolContext("m365_send_email", Mail("Alex <alex@contoso.example>"), [internalOnly, new PolicyRule { Id = "send-any", Effect = RuleEffect.Allow, Tools = ["m365_send_email"], Operations = [ToolOperation.Write] }]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("recipient list above max is not satisfied", ToolContext("m365_send_email", Mail("alex@contoso.example", "sam@contoso.example"), [new PolicyRule { Id = "send-one", Effect = RuleEffect.Allow, Tools = ["m365_send_email"], Operations = [ToolOperation.Write], Constraints = new Dictionary<string, ArgumentConstraint> { ["to"] = new ArgumentConstraint { Domains = ["contoso.example"], Max = 1 } } }]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("calendar span within maxDays", ToolContext("m365_list_calendar_events", new { start = "2026-12-18T00:00:00Z", end = "2026-12-25T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Allow, "allowed", "calendar-week");
+        Add("calendar span one tick over maxDays", ToolContext("m365_list_calendar_events", new { start = "2026-12-18T00:00:00Z", end = "2026-12-25T00:00:00.0000001Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("calendar reversed span", ToolContext("m365_list_calendar_events", new { start = "2026-12-25T00:00:00Z", end = "2026-12-18T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("calendar impossible date is malformed", ToolContext("m365_list_calendar_events", new { start = "2026-02-30T00:00:00Z", end = "2026-12-25T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("calendar date without offset is malformed", ToolContext("m365_list_calendar_events", new { start = "2026-12-18T00:00:00", end = "2026-12-25T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("identifier allow-list match", ToolContext("m365_post_teams_message", new { team_id = "44444444-4444-4444-4444-444444444444", channel_id = "19:general@thread.tacv2", message_text = "x" }, [TeamsAllowList()]), PolicyOutcome.Allow, "allowed", "teams-allow-list");
+        Add("identifier allow-list mismatch", ToolContext("m365_post_teams_message", new { team_id = "55555555-5555-5555-5555-555555555555", channel_id = "19:general@thread.tacv2", message_text = "x" }, [TeamsAllowList()]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("identifier allow-list is exact and case-sensitive", ToolContext("m365_post_teams_message", new { team_id = "44444444-4444-4444-4444-444444444444", channel_id = "19:GENERAL@thread.tacv2", message_text = "x" }, [TeamsAllowList()]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("identifier constraint without argument is malformed", ToolContext("m365_post_teams_message", new { channel_id = "19:general@thread.tacv2", message_text = "x" }, [TeamsAllowList()]), PolicyOutcome.Deny, "constraint_not_evaluable");
+        Add("constraint on undeclared tool argument does not apply", ToolContext("m365_user_profile", new { }, [new PolicyRule { Id = "site-only", Effect = RuleEffect.Allow, Tools = ["*"], Operations = [ToolOperation.Read], Constraints = new Dictionary<string, ArgumentConstraint> { ["site_id"] = new ArgumentConstraint { Allow = ["site-contoso-finance"] } } }]), PolicyOutcome.Deny, "no_matching_allow_rule");
+
+        // Schema v2: requireApproval (AGW-POL-003). It adds approval to a call an allow rule already permits.
+        Add("require approval adds approval to an allowed read", ToolContext("m365_user_profile", new { }, [AllowReads(), ProfileReview()]), PolicyOutcome.RequireApproval, "approval_required_by_rule", "profile-review");
+        Add("deny rule still beats require approval", ToolContext("m365_user_profile", new { }, [new PolicyRule { Id = "deny-profile", Effect = RuleEffect.Deny, Tools = ["m365_user_profile"] }, AllowReads(), ProfileReview()]), PolicyOutcome.Deny, "denied_by_rule", "deny-profile");
+        Add("require approval alone grants no access", ToolContext("m365_user_profile", new { }, [ProfileReview()]), PolicyOutcome.Deny, "no_matching_allow_rule");
+        Add("require approval for another tool is ignored", ToolContext("m365_user_profile", new { }, [AllowReads(), new PolicyRule { Id = "review-search", Effect = RuleEffect.RequireApproval, Tools = ["m365_search_files"] }]), PolicyOutcome.Allow, "allowed", "allow-reads");
         return cases;
     }
 }

@@ -62,6 +62,19 @@ public sealed class OpaPolicyEvaluator(
                 return PolicyDecision.Allow(EngineName, ruleId);
             }
 
+            if (outcome == "require_approval")
+            {
+                // Approval can only be added. Without a rule id the response is not trusted (fail closed).
+                var approvalRuleId = result.TryGetProperty("matched_rule_id", out var approvalRuleElement) && approvalRuleElement.ValueKind == JsonValueKind.String
+                    ? approvalRuleElement.GetString()
+                    : null;
+                if (string.IsNullOrEmpty(approvalRuleId))
+                {
+                    return OpaDeny("opa_invalid_response", "The policy decision point returned an invalid response.");
+                }
+                return PolicyDecision.RequireApproval(EngineName, approvalRuleId);
+            }
+
             if (outcome == "deny")
             {
                 var code = result.TryGetProperty("reason_code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String

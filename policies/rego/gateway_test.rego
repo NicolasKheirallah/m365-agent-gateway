@@ -171,3 +171,103 @@ test_resource_prefix_matches if {
 	result := gateway.decision with input as inp
 	result.outcome == "allow"
 }
+
+# requireApproval (AGW-POL-003): adds approval to a call an allow rule already permits.
+review_rule := object.union(allow_rule, {"id": "review-reads", "effect": "requireApproval"})
+
+deny_reads_rule := object.union(allow_rule, {"id": "deny-reads", "effect": "deny"})
+
+with_rules(rules) := object.union(base_input, {"policy": object.union(base_input.policy, {"rules": rules})})
+
+test_require_approval_adds_approval_to_allowed_read if {
+	result := gateway.decision with input as with_rules([allow_rule, review_rule])
+	result.outcome == "require_approval"
+	result.reason_code == "approval_required_by_rule"
+	result.matched_rule_id == "review-reads"
+}
+
+test_require_approval_cannot_grant_access_alone if {
+	result := gateway.decision with input as with_rules([review_rule])
+	result.outcome == "deny"
+	result.reason_code == "no_matching_allow_rule"
+}
+
+test_deny_outranks_require_approval if {
+	result := gateway.decision with input as with_rules([deny_reads_rule, allow_rule, review_rule])
+	result.outcome == "deny"
+	result.reason_code == "denied_by_rule"
+	result.matched_rule_id == "deny-reads"
+}
+
+# Argument constraints (AGW-TOOL-003) on a send_email call.
+send_rule(constraints) := object.union(allow_rule, {
+	"id": "send-internal",
+	"tools": ["m365_send_email"],
+	"operations": ["write"],
+	"riskLevels": ["medium"],
+	"constraints": constraints,
+})
+
+send_input(rule, to) := {
+	"agent": {"id": "agt_1", "allowedTools": ["m365_send_email"], "allowedTenants": ["tenant-a"]},
+	"policy": {
+		"name": "test-policy",
+		"version": 3,
+		"allowedTools": ["m365_send_email"],
+		"deniedTools": [],
+		"allowedTenants": ["tenant-a"],
+		"allowedAuthModes": ["mockDelegated"],
+		"rules": [rule],
+		"rateLimits": {"write": 10},
+		"approvalTtlMinutes": 15,
+	},
+	"tool": {
+		"name": "m365_send_email",
+		"operation": "write",
+		"risk": "medium",
+		"dataSensitivity": "internal",
+		"rateLimitCategory": "write",
+		"constraints": [{"argument": "to", "type": "recipients"}],
+	},
+	"context": {
+		"authenticationMode": "mockDelegated",
+		"tenantId": "tenant-a",
+		"userObjectId": "user-1",
+		"resourceValue": null,
+		"nowUtc": "2026-12-18T22:00:00.0000000Z",
+		"nowTimeUtc": "22:00",
+		"constrainedArguments": {"to": to},
+	},
+}
+
+internal_only := {"to": {"domains": ["contoso.example"]}}
+
+test_recipient_constraint_allows_declared_domain if {
+	result := gateway.decision with input as send_input(send_rule(internal_only), ["Alex@Contoso.example"])
+	result.outcome == "allow"
+	result.matched_rule_id == "send-internal"
+}
+
+test_recipient_constraint_denies_external_domain if {
+	result := gateway.decision with input as send_input(send_rule(internal_only), ["attacker@evil.example"])
+	result.outcome == "deny"
+	result.reason_code == "constraint_not_satisfied"
+}
+
+test_recipient_constraint_denies_display_name_form if {
+	result := gateway.decision with input as send_input(send_rule(internal_only), ["Alex <alex@contoso.example>"])
+	result.outcome == "deny"
+	result.reason_code == "constraint_not_evaluable"
+}
+
+test_constraint_on_undeclared_argument_does_not_match if {
+	result := gateway.decision with input as send_input(send_rule({"cc": {"domains": ["contoso.example"]}}), ["alex@contoso.example"])
+	result.outcome == "deny"
+	result.reason_code == "no_matching_allow_rule"
+}
+
+test_missing_constrained_argument_is_denied if {
+	result := gateway.decision with input as send_input(send_rule(internal_only), null)
+	result.outcome == "deny"
+	result.reason_code == "constraint_not_evaluable"
+}

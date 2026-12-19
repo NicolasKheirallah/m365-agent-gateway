@@ -67,6 +67,8 @@ public sealed class BuiltInPolicyEvaluator : IPolicyEngine
             return Deny("rate_limit_not_configured", "The policy does not define a valid rate limit for this operation.");
         }
 
+        // Effect ordering (POLICY_ENGINE.md): deny outranks requireApproval, which outranks allow.
+        // A requireApproval rule only adds approval to a call an allow rule already permits.
         var rules = c.Policy.Rules ?? [];
         var denied = rules.FirstOrDefault(r => r.Effect == RuleEffect.Deny && Matches(c, r));
         if (denied is not null)
@@ -74,10 +76,36 @@ public sealed class BuiltInPolicyEvaluator : IPolicyEngine
             return Deny("denied_by_rule", $"Denied by policy rule '{denied.Id}'.", denied.Id);
         }
 
-        var allowed = rules.FirstOrDefault(r => r.Effect == RuleEffect.Allow && Matches(c, r));
+        PolicyRule? allowed = null;
+        var sawViolatedConstraint = false;
+        foreach (var rule in rules)
+        {
+            if (rule.Effect != RuleEffect.Allow || !Matches(c, rule)) continue;
+            switch (ArgumentConstraintEvaluator.Evaluate(tool, rule, c.ConstrainedArguments))
+            {
+                case ConstraintState.NotEvaluable:
+                    // Fail closed: a malformed constrained argument cannot be rescued by another allow rule.
+                    return Deny("constraint_not_evaluable", "A constrained argument is missing or malformed, so the call was denied.");
+                case ConstraintState.Violated:
+                    sawViolatedConstraint = true;
+                    break;
+                case ConstraintState.Satisfied:
+                    allowed ??= rule;
+                    break;
+            }
+        }
+
         if (allowed is null)
         {
-            return Deny("no_matching_allow_rule", "No allow rule matched this request.");
+            return sawViolatedConstraint
+                ? Deny("constraint_not_satisfied", "A constrained argument is outside the allow rule's constraint.")
+                : Deny("no_matching_allow_rule", "No allow rule matched this request.");
+        }
+
+        var approval = rules.FirstOrDefault(r => r.Effect == RuleEffect.RequireApproval && Matches(c, r));
+        if (approval is not null)
+        {
+            return PolicyDecision.RequireApproval(EngineName, approval.Id);
         }
 
         return PolicyDecision.Allow(EngineName, allowed.Id);
