@@ -135,8 +135,11 @@ Environment variables use double underscores for configuration sections. See
   On Unix-like hosts the gateway applies owner-only `0700` only when it creates the data
   directory (warns if refused). A pre-created directory keeps its mode, so verify/restrict it;
   on Windows restrict the data directory ACL and protect PFX/password and database
-  backups with OS controls. Enabling encryption does not re-encrypt existing key-ring items; plan
-  clearance/rotation of old token caches before retiring the previous key.
+  backups with OS controls. On Linux/Windows the PKCS#12 private key loads with ephemeral storage
+  flags rather than being imported into an OS key store; macOS uses its platform-supported default
+  key set, so secure the service account and key material there. Enabling encryption does not
+  re-encrypt existing key-ring items; plan clearance/rotation of old token caches before retiring
+  the previous key.
 - **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
   enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or
   creation, rotation resets the clock, and `0..3650` is accepted. Entra/OBO/delegated tokens are

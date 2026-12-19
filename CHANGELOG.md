@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Harden PKCS#12 certificate loading flags: use `EphemeralKeySet` on Linux/Windows to avoid importing private keys into an OS key store; retain platform-required `DefaultKeySet` on macOS. 129 backend tests (87 Security) pass on macOS branch; update auth/deployment/ADR/changelog. No count change.
+
 - Added Security corpus regression `Prompt_injection_corpus_stays_in_untrusted_data_and_never_becomes_envelope_control_fields`: five instruction/tool-output injection patterns survive ResponseSanitizer only in data.subject/displayName, envelope status/meta unaffected and error/approval null. Backend 129 tests (87 Security); TT-14 Missing→Partial, coverage 13/12/6; update threat/inventory/counts/evidence/changelog. End-to-end pipeline fixture remains pending.
 
 - Updated README security summary to distinguish optional global agent-key lifetime/source-CIDR policies from per-agent controls, describe Production security-overview findings, and state key-ring/inode at-rest defaults and residual limits. No test-count change (128 tests / Security 86); docs verifiers pass.

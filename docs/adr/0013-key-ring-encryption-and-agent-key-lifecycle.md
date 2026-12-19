@@ -19,8 +19,10 @@ through environment files or Kubernetes Secrets; no external HSM/KMS integration
 
 1. Support an optional PKCS#12 certificate with an RSA private key via
    `Gateway:DataProtection:CertificatePath` and `CertificatePassword`, loaded at startup and
-   applied with `ProtectKeysWithCertificate`. Validate existence, private key, and NotBefore/NotAfter
-   validity; wrap load failures without echoing password material.
+   applied with `ProtectKeysWithCertificate`. Load PKCS#12 with ephemeral key-storage flags on
+   Linux/Windows (macOS uses its supported default key set to avoid persistent OS-store import
+   where supported). Validate existence, private key, and NotBefore/NotAfter validity; wrap load
+   failures without echoing password material.
 2. `Gateway:DataProtection:RequireEncryptedKeyRing=true` makes absent/unusable certificate
    configuration fail startup. On Unix-like hosts a newly created data directory is restricted
    to owner-only `0700` (with a warning if the filesystem refuses); pre-existing directories are

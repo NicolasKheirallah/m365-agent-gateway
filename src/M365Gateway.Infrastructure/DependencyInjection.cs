@@ -77,8 +77,13 @@ public static class DependencyInjection
             X509Certificate2 certificate;
             try
             {
+                // macOS does not support EphemeralKeySet for PKCS#12; avoid importing the private key
+                // into the operating-system key store on platforms where ephemeral loading is supported.
+                var keyStorageFlags = OperatingSystem.IsMacOS()
+                    ? X509KeyStorageFlags.DefaultKeySet
+                    : X509KeyStorageFlags.EphemeralKeySet;
                 certificate = X509CertificateLoader.LoadPkcs12FromFile(
-                    certificatePath, dataProtection.CertificatePassword, X509KeyStorageFlags.DefaultKeySet);
+                    certificatePath, dataProtection.CertificatePassword, keyStorageFlags);
             }
             catch (System.Security.Cryptography.CryptographicException ex)
             {
