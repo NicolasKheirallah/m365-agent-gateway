@@ -146,7 +146,9 @@ Environment variables use double underscores for configuration sections. See
   permitted to complete Mode A authorization. Empty allows any validated user in the connected
   tenant. Invalid GUIDs fail startup. A disallowed callback returns `400`, issues no session/token
   and audits `delegated.authorization_failed` / `delegated_user_not_allowed`. This is a global
-  allowlist, not per-agent user assignment; Mode B/OBO is unaffected. Production security
+  allowlist, not per-agent user assignment; Mode B/OBO is unaffected. Existing sessions are
+  re-checked on MCP authentication after configuration restart, so tightening the list immediately
+  makes removed users' unexpired sessions return `401`. Production security
   overview reports medium `delegated_user_allowlist_disabled` while Mode A is enabled and this
   list is empty.
 - **Outbound email recipient allowlist (optional, disabled by default):**

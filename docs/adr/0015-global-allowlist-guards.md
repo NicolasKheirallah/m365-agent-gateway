@@ -34,8 +34,10 @@ fail-closed controls while the policy model remains stable.
    tenant/user identity after code exchange, then checks the normalized allowlist before consent
    completeness and before session/token creation. Nonmatching users receive `400` HTML, no gateway
    token/session row, and persisted `delegated.authorization_failed` audit reason
-   `delegated_user_not_allowed`. This check is global, does not affect Mode B/OBO/admin tokens and
-   does not assign users to specific agents.
+   `delegated_user_not_allowed`. Existing Mode A sessions are re-checked against the allowlist on
+   MCP authentication after restart; a removed user's unexpired session receives generic `401` with
+   `delegated_session_user_not_allowed` auth-failure audit. The check is global, does not affect
+   Mode B/OBO/admin tokens and does not assign users to specific agents.
 3. Surface Production diagnostics: Mode A enabled with an empty user allowlist raises medium
    `delegated_user_allowlist_disabled`; configuration is visible in appsettings defaults and
    `.env.example`. Email allowlist is intentionally not flagged when empty because many deployments

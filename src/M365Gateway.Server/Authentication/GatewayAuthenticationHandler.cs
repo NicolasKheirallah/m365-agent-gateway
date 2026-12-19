@@ -111,6 +111,17 @@ public sealed class GatewayAuthenticationHandler(
         {
             return await RejectAsync("delegated_session_expired", "delegated-session", "delegated-session");
         }
+        var allowedDelegatedUsers = settings.Value.DelegatedOAuth.AllowedUserObjectIds
+            .Select(NormalizeGuidOrNull)
+            .Where(id => id is not null)
+            .Select(id => id!)
+            .ToArray();
+        var sessionUser = NormalizeGuidOrNull(session.UserObjectId);
+        if (allowedDelegatedUsers.Length > 0 &&
+            (sessionUser is null || !allowedDelegatedUsers.Contains(sessionUser, StringComparer.OrdinalIgnoreCase)))
+        {
+            return await RejectAsync("delegated_session_user_not_allowed", "delegated-session", "delegated-session");
+        }
 
         var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == session.AgentId, Context.RequestAborted);
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == session.ConnectionId, Context.RequestAborted);

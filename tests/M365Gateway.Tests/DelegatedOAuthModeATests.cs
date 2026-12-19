@@ -1020,6 +1020,42 @@ public sealed class DelegatedOAuthModeATests
         var token = await IssueSessionAsync(allowedFixture.Factory, allowedFixture, allowedReg.AgentId, "allowed-user-code");
         Assert.StartsWith("m365dlg_", token);
         Assert.Single(await GetSessionsAsync(allowedFixture.Factory));
+        var removedUserToken = DelegatedSessionTokens.GenerateToken();
+        using (var scope = allowedFixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var original = await db.DelegatedSessions.AsNoTracking().SingleAsync();
+            db.DelegatedSessions.Add(new DelegatedSessionEntity
+            {
+                Id = DelegatedSessionTokens.GenerateSessionId(),
+                TokenHash = DelegatedSessionTokens.HashToken(removedUserToken),
+                AgentId = original.AgentId,
+                ConnectionId = original.ConnectionId,
+                TenantId = original.TenantId,
+                UserObjectId = TenantB,
+                UserPrincipalName = "removed.user@contoso.example",
+                UserDisplayName = "Removed user fixture",
+                ClientAppId = original.ClientAppId,
+                MsalAccountId = original.MsalAccountId,
+                ScopesJson = original.ScopesJson,
+                ProtectedTokenCache = original.ProtectedTokenCache,
+                CreatedAt = original.CreatedAt,
+                ExpiresAt = original.ExpiresAt,
+                RevokedAt = null,
+            });
+            await db.SaveChangesAsync();
+        }
+        using (var removedResponse = await PostMcpRawAsync(allowedFixture.Factory, removedUserToken))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, removedResponse.StatusCode);
+        }
+        using (var scope = allowedFixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            Assert.True(await db.AuditEvents.AnyAsync(entry =>
+                entry.EventType == "auth.failure" &&
+                entry.ReasonCode == "delegated_session_user_not_allowed"));
+        }
 
         foreach (var invalid in new[] { "not-a-guid", "00000000-0000-0000-0000-000000000000x" })
         {

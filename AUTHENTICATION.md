@@ -182,8 +182,11 @@ session token or persisted session row and a `delegated.authorization_failed` au
 case-insensitive. This does not assign users to specific agents; all allowed users can start a
 delegated session for any eligible delegated agent in the connected tenant. In Production,
 `/api/admin/security` reports medium `delegated_user_allowlist_disabled` while Mode A is enabled
-with an empty allowlist, and omits it once a valid GUID allowlist is configured. Mode B OBO agent
-mapping and admin role tokens are unaffected.
+with an empty allowlist, and omits it once a valid GUID allowlist is configured. Existing Mode A sessions are re-checked against the allowlist on
+every MCP authentication after restart; a session belonging to a now-disallowed user returns
+generic `401` (`delegated_session_user_not_allowed` auth-failure audit) even before its own expiry,
+so operators can revoke access by tightening the list. Mode B OBO agent mapping and admin role
+tokens are unaffected.
 
 ### OBO agent mapping and exchange (Mode B)
 
