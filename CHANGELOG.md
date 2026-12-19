@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Made response sanitizer size bound incremental: after each object property and array item it flushes and checks `Utf8JsonWriter.BytesCommitted`, throwing `response_too_large` once output exceeds 512 KiB instead of buffering the entire serialized response first. Added wide-object regression (7000 properties). 117 backend tests (75 Security); no count change.
+
 - Expanded response sanitizer key defense-in-depth: sensitive keys now also strip privatekeypem/clientcertificate/certificatepassword/sharedsecret/encryptionkey/signingkey; content keys also strip bodycontent/rawbody/contentbody/mimecontent/encryptedcontent/singular attachment. Regression fixture asserts all are removed. 117 backend tests (75 Security); no count change.
 
 - Extended approval-capacity persistence regression: after filling one agent to 20 and rejecting its 21st, a distinct second seeded agent can still create a pending request, proving capacity is per-agent. No count change (117 tests / Security 75); docs verifiers pass.

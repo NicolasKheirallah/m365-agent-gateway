@@ -78,6 +78,11 @@ public static partial class ResponseSanitizer
                     }
                     writer.WritePropertyName(property.Name);
                     WriteSanitized(writer, property.Value, depth + 1);
+                    writer.Flush();
+                    if (writer.BytesCommitted > MaxSerializedBytes)
+                    {
+                        throw new ProviderException("response_too_large", "The provider response exceeded the gateway size limit.");
+                    }
                 }
                 writer.WriteEndObject();
                 break;
@@ -91,6 +96,11 @@ public static partial class ResponseSanitizer
                         throw new ProviderException("response_too_large", "The provider response exceeded the array limit.");
                     }
                     WriteSanitized(writer, item, depth + 1);
+                    writer.Flush();
+                    if (writer.BytesCommitted > MaxSerializedBytes)
+                    {
+                        throw new ProviderException("response_too_large", "The provider response exceeded the gateway size limit.");
+                    }
                 }
                 writer.WriteEndArray();
                 break;

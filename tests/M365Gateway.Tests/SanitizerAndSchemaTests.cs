@@ -90,6 +90,12 @@ public sealed class SanitizerAndSchemaTests
         var manyError = Assert.Throws<ProviderException>(() => ResponseSanitizer.Sanitize(tooMany));
         Assert.Equal("response_too_large", manyError.Code);
 
+        var manyProperties = new Dictionary<string, string>();
+        for (var i = 0; i < 7000; i++) manyProperties[$"field{i}"] = new string('z', 100);
+        var wideError = Assert.Throws<ProviderException>(() =>
+            ResponseSanitizer.Sanitize(JsonSerializer.SerializeToElement(manyProperties)));
+        Assert.Equal("response_too_large", wideError.Code);
+
         var huge = JsonSerializer.SerializeToElement(new { text = new string('x', 600_000) });
         var hugeSanitized = ResponseSanitizer.Sanitize(huge);
         Assert.True(hugeSanitized.GetProperty("text").GetString()!.Length <= 8193);
