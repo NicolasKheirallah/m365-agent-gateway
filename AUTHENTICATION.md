@@ -152,7 +152,13 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
   - `Kind=ClientSecret` + `ClientSecret`
   - `Kind=ClientCertificate` + `CertificatePath` (`.pem`/`.crt` or `.pfx/.p12`) and optional
     `CertificatePassword`
-  - `Kind=ClientAssertionFile` + `ClientAssertionFile` (workload identity federation assertion)
+  - `Kind=ClientAssertionFile` + `ClientAssertionFile` (workload identity federation assertion).
+    The file must contain a current compact-serialized signed assertion JWT for the tenant token
+    endpoint (`aud`, `iss`/`sub` = app ID, short `exp`); the gateway re-reads it for each uncached
+    token request and does **not** mint or rotate it itself. Run an external credential sidecar
+    that refreshes the file before `exp` (Entra assertions are short-lived, typically ≤10 minutes).
+    Security overview flags missing/unreadable assertions as high, expired as high, and within
+    2 minutes of `exp` as medium.
   - `Kind=ManagedIdentity` (+ optional `ManagedIdentityClientId`) — Azure Managed Identity via
     `Azure.Identity`, handled outside MSAL. Managed identities are ambient to the Azure host, so
     the acquired Graph JWT must carry the configured connection tenant (`tid`) and the managed

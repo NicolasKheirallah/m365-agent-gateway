@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Server.Endpoints;
@@ -122,12 +123,33 @@ public sealed class DiagnosticsAndSecurityOverviewTests
             Assert.Equal("credential_file_unavailable", missingAssertion!.Code);
 
             var assertionPath = Path.Combine(directory, "assertion.jwt");
-            File.WriteAllText(assertionPath, "fixture-only-not-a-real-assertion");
-            Assert.Null(AdminEndpoints.BuildCredentialFileFinding("Connection fixture", new ConnectionCredentialSettings
+            static string Segment(object value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value)))
+                .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            string WriteAssertion(string name, long exp)
+            {
+                var path = Path.Combine(directory, name + ".jwt");
+                File.WriteAllText(path, $"{Segment(new { alg = "RS256", typ = "JWT" })}.{Segment(new { exp })}.fixture-signature");
+                return path;
+            }
+            ConnectionCredentialSettings Assertion(string path) => new()
             {
                 Kind = ConnectionCredentialKind.ClientAssertionFile,
-                ClientAssertionFile = assertionPath,
-            }, now));
+                ClientAssertionFile = path,
+            };
+            Assert.Null(AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Assertion(WriteAssertion("assertion-current", now.AddMinutes(5).ToUnixTimeSeconds())), now));
+            var expiredAssertion = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Assertion(WriteAssertion("assertion-expired", now.AddSeconds(-1).ToUnixTimeSeconds())), now);
+            Assert.NotNull(expiredAssertion);
+            Assert.Equal("high", expiredAssertion!.Severity);
+            Assert.Equal("credential_assertion_expired", expiredAssertion.Code);
+            var expiringAssertion = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Assertion(WriteAssertion("assertion-expiring", now.AddSeconds(60).ToUnixTimeSeconds())), now);
+            Assert.NotNull(expiringAssertion);
+            Assert.Equal("medium", expiringAssertion!.Severity);
+            Assert.Equal("credential_assertion_expiring", expiringAssertion.Code);
+            File.WriteAllText(assertionPath, "fixture-only-not-a-real-assertion");
+            var unreadableAssertion = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Assertion(assertionPath), now);
+            Assert.NotNull(unreadableAssertion);
+            Assert.Equal("high", unreadableAssertion!.Severity);
+            Assert.Equal("credential_assertion_unreadable", unreadableAssertion.Code);
 
             using var rsa = RSA.Create(2048);
             string MakePem(string name, DateTimeOffset notBefore, DateTimeOffset notAfter)

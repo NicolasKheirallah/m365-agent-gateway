@@ -139,6 +139,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Security overview now inspects configured file-backed credentials for active Graph connections: missing/unreadable certificate or client-assertion files produce high `credential_file_unavailable` findings; PEM client certificates within 30 days of expiry produce medium `credential_certificate_expiring`, and expired certificates produce high `credential_certificate_expired` (PFX/P12 expiry is not inspected to avoid importing private keys into the host store; existence is still checked). Findings never include paths, passwords, or key material. Added unit coverage for missing files, assertion presence, expired/expiring/valid PEM certificates (78 backend / 40 Security total).
 
+- Credential health now inspects `ClientAssertionFile`: missing/unreadable or oversized/non-JWT/missing-`exp` files → high `credential_assertion_unreadable`/`credential_file_unavailable`; expired assertion → high `credential_assertion_expired`; expiring within 2 minutes → medium `credential_assertion_expiring`. Documented that an external sidecar must refresh assertion files before expiry because the gateway only re-reads them and never mints assertions. Extended credential-health unit coverage (assertion still 78 backend tests total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

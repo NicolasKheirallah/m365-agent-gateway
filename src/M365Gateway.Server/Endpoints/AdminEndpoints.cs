@@ -852,9 +852,46 @@ public static class AdminEndpoints
             case ConnectionCredentialKind.ClientAssertionFile:
                 var assertionPath = credentials.ClientAssertionFile;
                 if (string.IsNullOrWhiteSpace(assertionPath)) return null;
-                return File.Exists(assertionPath)
-                    ? null
-                    : new FindingView("high", "credential_file_unavailable", $"Credential file unavailable for '{safeName}'", "The configured client assertion file does not exist or cannot be accessed. Application token acquisition will fail closed.", "Restore the assertion file or update Gateway:ConnectionCredentials with a readable path, then call the connection test.");
+                if (!File.Exists(assertionPath))
+                {
+                    return new FindingView("high", "credential_file_unavailable", $"Credential file unavailable for '{safeName}'", "The configured client assertion file does not exist or cannot be accessed. Application token acquisition will fail closed.", "Restore the assertion file or update Gateway:ConnectionCredentials with a readable path, then call the connection test.");
+                }
+                try
+                {
+                    var info = new FileInfo(assertionPath);
+                    if (info.Length is <= 0 or > 16384)
+                    {
+                        return new FindingView("high", "credential_assertion_unreadable", $"Client assertion unreadable for '{safeName}'", "The configured client assertion file is empty or too large to be a signed assertion JWT.", "Have the credential sidecar write a fresh compact-serialized signed assertion JWT, then call the connection test.");
+                    }
+                    var parts = File.ReadAllText(assertionPath).Trim().Split('.');
+                    if (parts.Length != 3 || parts[1].Length == 0)
+                    {
+                        return new FindingView("high", "credential_assertion_unreadable", $"Client assertion unreadable for '{safeName}'", "The configured client assertion file is not a compact-serialized JWT with three segments.", "Have the credential sidecar write a fresh signed assertion JWT, then call the connection test.");
+                    }
+                    var payload = parts[1].Replace('-', '+').Replace('_', '/');
+                    payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+                    using var assertion = JsonDocument.Parse(Convert.FromBase64String(payload));
+                    if (!assertion.RootElement.TryGetProperty("exp", out var expElement) ||
+                        expElement.ValueKind != JsonValueKind.Number || !expElement.TryGetInt64(out var expSeconds))
+                    {
+                        return new FindingView("high", "credential_assertion_unreadable", $"Client assertion unreadable for '{safeName}'", "The configured client assertion JWT has no numeric exp claim.", "Have the credential sidecar write a short-lived signed assertion with exp, then call the connection test.");
+                    }
+                    var expires = DateTimeOffset.FromUnixTimeSeconds(expSeconds);
+                    var expiresText = expires.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+                    if (expires <= now)
+                    {
+                        return new FindingView("high", "credential_assertion_expired", $"Client assertion expired for '{safeName}'", $"The configured client assertion expired at {expiresText}. Token acquisition will fail closed until the file is refreshed.", "Refresh the assertion file from the credential sidecar immediately and call the connection test.");
+                    }
+                    if (expires <= now.AddSeconds(120))
+                    {
+                        return new FindingView("medium", "credential_assertion_expiring", $"Client assertion expires soon for '{safeName}'", $"The configured client assertion expires at {expiresText} (within 2 minutes).", "Verify the external credential sidecar refreshes the assertion file before expiry; the gateway re-reads it for each uncached token request and does not mint assertions itself.");
+                    }
+                    return null;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or JsonException or ArgumentException)
+                {
+                    return new FindingView("high", "credential_assertion_unreadable", $"Client assertion unreadable for '{safeName}'", "The configured client assertion could not be read as a base64url JSON payload. Token acquisition will fail closed.", "Have the credential sidecar write a fresh signed assertion JWT, then call the connection test.");
+                }
             default:
                 return null;
         }
