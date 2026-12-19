@@ -265,8 +265,8 @@ test.describe('Agent Gateway admin console', () => {
     await goTo(page, 'Diagnostics');
     await expect(page.locator('.matrix-table')).toBeVisible();
     await expect(page.locator('.matrix-table')).toContainText('Interactive delegated Mode A OAuth');
-    await expect(page.locator('.matrix-table')).toContainText(/Live verified/i);
-    await expect(page.locator('.matrix-table')).toContainText(/Partially live verified/i);
+    await expect(page.locator('.matrix-table')).toContainText(/Reference live validated/i);
+    await expect(page.locator('.matrix-table')).toContainText(/Reference partially live validated/i);
     await expect(page.locator('.matrix-table')).toContainText('Not implemented');
     await expect(page.locator('.matrix-table')).toContainText(/exercised by automated tests/i);
     await expect(page.getByText('Maintainer live validation does not replace your deployment check')).toBeVisible();

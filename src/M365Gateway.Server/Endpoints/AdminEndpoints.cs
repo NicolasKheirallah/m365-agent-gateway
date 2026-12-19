@@ -798,7 +798,7 @@ public static class AdminEndpoints
         {
             findings.Add(new FindingView("info", "synthetic_demo_active", "Synthetic demo data is active", "One or more mock connections are enabled. All mock tool results are labelled synthetic and make no Microsoft 365 calls.", "Expected for local development and evaluation. Do not treat synthetic results as live tenant validation."));
         }
-        if (bootstrapAdmin.Enabled && environment.IsProduction() && !settings.Value.Admin.AllowBootstrapKey)
+        if (bootstrapAdmin.Enabled && environment.IsProduction())
         {
             findings.Add(new FindingView("high", "bootstrap_admin_production", "Bootstrap administrator credential is active in Production", "A static bootstrap administrator credential is enabled in Production.", "Prefer Entra administrator role tokens and disable bootstrap administrator keys."));
         } else if (bootstrapAdmin.Enabled)
@@ -941,7 +941,9 @@ public static class AdminEndpoints
                     audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience),
                     allowedClients = configuredClients,
                     allowedTenantsConfigured = settings.Value.Entra.AllowedTenants.Count(t => Guid.TryParse(t, out _)),
-                    liveValidationPerformed = true,
+                    // Upstream maintainer evidence is reference-only; this deployment has not run live validation.
+                    liveValidationPerformed = false,
+                    referenceLiveValidationRecorded = true,
                 },
                 delegatedInteractiveSessions = new
                 {
@@ -950,7 +952,8 @@ public static class AdminEndpoints
                     redirectUriConfigured = Uri.TryCreate(settings.Value.DelegatedOAuth.RedirectUri, UriKind.Absolute, out _),
                     sessionTtlMinutes = settings.Value.DelegatedOAuth.SessionTtlMinutes,
                     activeSessions = activeDelegatedSessions,
-                    liveValidationPerformed = true,
+                    liveValidationPerformed = false,
+                    referenceLiveValidationRecorded = true,
                 },
             },
             connections = connections.Select(c => new
@@ -970,11 +973,11 @@ public static class AdminEndpoints
                 new { capability = "MCP Streamable HTTP, stateless", status = "exercised-by-automated-tests", evidence = "Gateway SDK integration tests use the official MCP C# client. See QUALITY_SCORECARD.md." },
                 new { capability = "Policy enforcement (built-in)", status = "exercised-by-automated-tests", evidence = "Deny-by-default, structural invariants, and approval gating are covered by backend tests." },
                 new { capability = "OPA/Rego decision point", status = policyHealth.Engine == "opa" && policyHealth.Healthy ? "reachable-fail-closed" : "configured-fail-closed-or-inactive", evidence = "OPA adapter denies on timeout/error/unrecognized output. See policy test scripts." },
-                new { capability = "Microsoft Entra token validation", status = "live-verified", evidence = "Signed-token tests cover signature, issuer, audience, lifetime, tenant, client, and scope. On 2026-12-19 a real client-app user token for the gateway API scope was validated live: OBO mapping succeeded, an admin API call with the user token returned 403, and a tampered token returned 401 (docs/LIVE_VALIDATION.md). MFA/CA denial, other tenants, and Administrator-role tokens remain live-unverified." },
-                new { capability = "On-Behalf-Of exchange", status = "live-verified", evidence = "On 2026-12-19 maintainers live-validated MSAL OBO exchange using a real inbound Entra user token: five delegated Graph reads (profile, sites, files, calendar, mail metadata) and one approval-gated self-email completed; no fallback. Consent-denial, expiry, and other tenants remain live-unverified." },
-                new { capability = "Application permissions", status = "live-verified", evidence = "On 2026-12-19 maintainers live-validated client-credential app-only Graph access after fixing the request to use Graph /.default: list_sites (5), get_site, and list_drives completed with granted app roles. Other application tools, certificate/assertion/managed-identity credentials, and other tenants remain live-unverified." },
-                new { capability = "Microsoft Graph live reads/writes", status = "partially-live-verified", evidence = "Maintainer live validation on 2026-12-19 exercised ten of eleven tools across Mode A, OBO, and application identities: profile, file search, get file metadata, list/get sites, list drives, calendar, list mail metadata, get message metadata, and approval-gated Mail.Send. Only the Teams channel write (m365_post_teams_message), plus other tenants/denial paths, remains live-unverified." },
-                new { capability = "Interactive delegated Mode A OAuth", status = "live-verified", evidence = "On 2026-12-19 maintainers live-validated authorization-code + PKCE/form_post consent, MSAL code exchange/encrypted cache refresh, least-scope delegated permissions, five Graph reads, approval-gated self-email, concurrent refresh, revoke/cache scrub, and a restricted second run for search/get file metadata/list/get message metadata using exactly Files.Read + Mail.ReadBasic (docs/LIVE_VALIDATION.md). Conditional Access/MFA denial, expiry sweep, multi-node, and other tenants were not exercised live." },
+                new { capability = "Microsoft Entra token validation", status = "reference-live-validated", evidence = "Reference maintainer run (not this deployment): 2026-12-19 a real client-app user token for the gateway API scope was validated live — OBO mapping, user-token admin 403, tampered-token 401 (docs/LIVE_VALIDATION.md). Signed-token tests cover signature/issuer/audience/lifetime/tenant/client/scope. MFA/CA denial, other tenants, Administrator-role tokens and every deployment remain live-unverified." },
+                new { capability = "On-Behalf-Of exchange", status = "reference-live-validated", evidence = "Reference maintainer run (not this deployment): 2026-12-19 MSAL OBO exchange with a real inbound Entra user token completed five delegated Graph reads and one approval-gated self-email; no fallback. Consent-denial, expiry, other tenants and every deployment remain live-unverified." },
+                new { capability = "Application permissions", status = "reference-live-validated", evidence = "Reference maintainer run (not this deployment): 2026-12-19 client-credential app-only Graph access with Graph /.default completed list_sites (5), get_site, and list_drives with granted app roles. Other application tools, certificate/assertion/managed-identity credentials, other tenants and every deployment remain live-unverified." },
+                new { capability = "Microsoft Graph live reads/writes", status = "reference-partially-live-validated", evidence = "Reference maintainer runs (not this deployment) on 2026-12-19 exercised ten of eleven tools across Mode A, OBO, and application identities: profile, file search, get file metadata, list/get sites, list drives, calendar, list mail metadata, get message metadata, and approval-gated Mail.Send. The Teams channel write (m365_post_teams_message), other tenants/denial paths and every deployment remain live-unverified." },
+                new { capability = "Interactive delegated Mode A OAuth", status = "reference-live-validated", evidence = "Reference maintainer runs (not this deployment): 2026-12-19 authorization-code + PKCE/form_post consent, MSAL code exchange/encrypted cache refresh, least-scope delegated permissions, reads, approval-gated self-email, concurrent refresh, revoke/cache scrub, and a restricted Files.Read+Mail.ReadBasic run (docs/LIVE_VALIDATION.md). Conditional Access/MFA denial, expiry sweep, multi-node, other tenants and every deployment were not exercised live." },
                 new { capability = "Work IQ delegated tools", status = "not-implemented", evidence = "Documented in research; no adapter is shipped in this slice." },
                 new { capability = "PostgreSQL / Redis / Kubernetes runtime", status = "not-implemented-or-static-only", evidence = "SQLite and single-node rate limiting are the only runtime-verified persistence/coordination paths. Deployment assets may be static examples." },
             },

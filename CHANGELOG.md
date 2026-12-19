@@ -8,6 +8,15 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Independent review fixes: managed-identity Graph tokens are accepted only when `tid` and
+  `appid`/`azp` match the connection's configured tenant/client (otherwise
+  `token_identity_mismatch`); unauthenticated `auth.failure` durable audit writes are throttled to
+  5/client and 60/global per UTC minute while every failure increments telemetry and the next
+  persisted row carries the suppressed count; diagnostics now distinguishes reference maintainer
+  validation from validation of the current deployment; the Production bootstrap-admin finding
+  fires whenever bootstrap is enabled in Production; policy time-window input uses
+  `InvariantCulture`; real Graph profile output uses the validated identity tenant instead of an
+  empty string. Added 3 regression tests (73 backend / 35 Security; Policy 14).
 - Explicit `Gateway:Entra:AllowedTenants` onboarding allowlist so a role-bearing Entra administrator
   can register the first Graph connection in Production without enabling the static bootstrap key;
   non-admin tokens still require an active bound agent/connection. Diagnostics/settings expose

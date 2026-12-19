@@ -36,6 +36,8 @@ public sealed class GatewayAuthenticationHandler(
     GatewayDbContext db,
     IOptions<GatewaySettings> settings,
     TimeProvider timeProvider,
+    AuthenticationFailureAuditLimiter authFailureAuditLimiter,
+    ClientIpResolver clientIpResolver,
     IAuditService audit)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
@@ -325,8 +327,32 @@ public sealed class GatewayAuthenticationHandler(
     private async Task<AuthenticateResult> RejectAsync(string reason, string category, string credentialKind)
     {
         GatewayTelemetry.AuthenticationFailures.Add(1, new KeyValuePair<string, object?>("category", category));
+        AuthenticationFailureAuditDecision decision;
         try
         {
+            decision = authFailureAuditLimiter.ShouldAudit(clientIpResolver.Resolve(Context));
+        }
+        catch
+        {
+            // Fail closed on durable auditing for unexpected limiter errors rather than amplifying writes.
+            decision = new AuthenticationFailureAuditDecision(false, 0);
+        }
+        if (!decision.Emit)
+        {
+            return AuthenticateResult.Fail(reason);
+        }
+        try
+        {
+            var metadata = new Dictionary<string, string>
+            {
+                ["credentialKind"] = credentialKind,
+                ["isSynthetic"] = "false",
+                ["dataSource"] = "gateway",
+            };
+            if (decision.SuppressedBeforeThisEvent > 0)
+            {
+                metadata["suppressedAuthenticationFailures"] = decision.SuppressedBeforeThisEvent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             await audit.AppendAsync(new AuditDraft
             {
                 EventType = "auth.failure",
@@ -335,12 +361,7 @@ public sealed class GatewayAuthenticationHandler(
                 Outcome = "rejected",
                 ReasonCode = reason,
                 ErrorCategory = category,
-                Metadata = new Dictionary<string, string>
-                {
-                    ["credentialKind"] = credentialKind,
-                    ["isSynthetic"] = "false",
-                    ["dataSource"] = "gateway",
-                },
+                Metadata = metadata,
             }, CancellationToken.None);
         }
         catch (Exception ex)

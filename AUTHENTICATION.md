@@ -151,11 +151,26 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
     `CertificatePassword`
   - `Kind=ClientAssertionFile` + `ClientAssertionFile` (workload identity federation assertion)
   - `Kind=ManagedIdentity` (+ optional `ManagedIdentityClientId`) — Azure Managed Identity via
-    `Azure.Identity`, handled outside MSAL
+    `Azure.Identity`, handled outside MSAL. Managed identities are ambient to the Azure host, so
+    the acquired Graph JWT must carry the configured connection tenant (`tid`) and the managed
+    identity application/client ID (`appid` or `azp`); set the connection's `ClientId` (and, for a
+    user-assigned identity, `ManagedIdentityClientId`) to that identity's client ID. A token for
+    another tenant/client is rejected with `token_identity_mismatch`; it is never accepted merely
+    because it is unexpired.
 - Agents on this connection authenticate with **gateway agent API keys**. A valid Entra user token
   for an Application connection does not map to an agent; if any administrator role token is not
   involved, it is rejected by the authentication handler. The pipeline also refuses an Entra user
   principal on an Application connection. There is no silent user→application upgrade.
+
+### Authentication-failure audit availability
+
+Every rejected bearer authentication returns the same generic failure and increments bounded
+authentication-failure telemetry. Durable `auth.failure` audit rows are throttled **per resolved
+client to 5 per UTC minute and globally to 60 per UTC minute** (process-local), so an
+unauthenticated caller cannot grow SQLite without bound or monopolize the audit writer. Failures
+above the budget are counted in memory; the next persisted `auth.failure` event carries
+`suppressedAuthenticationFailures` metadata. Persistent distributed throttling/external audit
+sinks remain deployment work.
 - After approval/policy and agent-key authentication, the service acquires an app-only Graph token
   for the tool's required application permissions and verifies the token's roles include the
   required app roles. Only four tools support Application mode:

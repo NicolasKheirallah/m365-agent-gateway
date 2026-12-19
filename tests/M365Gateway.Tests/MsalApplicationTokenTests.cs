@@ -6,6 +6,7 @@ using M365Gateway.Infrastructure;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Security;
+using System.Text;
 using Xunit;
 
 namespace M365Gateway.Tests;
@@ -60,5 +61,26 @@ public sealed class MsalApplicationTokenTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Managed_identity_token_must_match_connection_tenant_and_client()
+    {
+        var tenant = "11111111-1111-1111-1111-111111111111";
+        var client = "22222222-2222-2222-2222-222222222222";
+        var other = "33333333-3333-4333-8333-333333333333";
+        static string Segment(object value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(value)))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        static string Jwt(object claims) => $"{Segment(new { alg = "RS256", typ = "JWT" })}.{Segment(claims)}.fixture-signature";
+
+        var matching = Jwt(new { tid = tenant.ToUpperInvariant(), appid = client });
+        Assert.True(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(matching, tenant, client));
+        Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(Jwt(new { tid = other, appid = client }), tenant, client));
+        Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(Jwt(new { tid = tenant, appid = other }), tenant, client));
+        Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(Jwt(new { tid = tenant, roles = new[] { "Sites.Read.All" } }), tenant, client));
+        Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection("not-a-jwt", tenant, client));
+        Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(null, tenant, client));
+        Assert.False(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(matching, "not-a-guid", client));
+        Assert.True(MsalConnectionTokenService.ManagedIdentityTokenMatchesConnection(Jwt(new { tid = tenant, azp = client }), tenant, client));
     }
 }

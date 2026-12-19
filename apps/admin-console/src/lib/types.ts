@@ -349,7 +349,13 @@ export interface Diagnostics {
   authentication: {
     agentKeys: { enabled: boolean; mode: string };
     bootstrapAdmin: { enabled: boolean; source: string };
-    entraTokenValidation: { configured: boolean; audienceConfigured: boolean; allowedClients: number; liveValidationPerformed: boolean };
+    entraTokenValidation: {
+      configured: boolean;
+      audienceConfigured: boolean;
+      allowedClients: number;
+      liveValidationPerformed: boolean;
+      referenceLiveValidationRecorded: boolean;
+    };
     delegatedInteractiveSessions: {
       implemented: boolean;
       enabled: boolean;
@@ -357,6 +363,7 @@ export interface Diagnostics {
       sessionTtlMinutes: number;
       activeSessions: number;
       liveValidationPerformed: boolean;
+      referenceLiveValidationRecorded: boolean;
     };
   };
   connections: Array<{ id: string; name: string; provider: string; authenticationMode: string; status: string; liveVerified: boolean }>;

@@ -136,6 +136,11 @@ public sealed class MsalConnectionTokenService(
                         : ManagedIdentityId.FromUserAssignedClientId(credentialSettings.ManagedIdentityClientId));
                 var scopes = ApplicationTokenScopes;
                 var accessToken = await credential.GetTokenAsync(new TokenRequestContext(scopes.ToArray()), cancellationToken);
+                if (!ManagedIdentityTokenMatchesConnection(accessToken.Token, connection.TenantId, connection.ClientId))
+                {
+                    logger.LogWarning("Managed identity token claims did not match the configured tenant/client for connection {ConnectionId}.", connectionId);
+                    return Fail("token_identity_mismatch", "The managed identity token is not bound to this connection's tenant and client.");
+                }
                 var (tokenScopes, tokenRoles) = ReadJwtClaims(accessToken.Token);
                 return TokenSuccess(accessToken.Token, accessToken.ExpiresOn, tokenScopes, tokenRoles);
             }
@@ -371,4 +376,35 @@ public sealed class MsalConnectionTokenService(
     }
 
     private static TokenAcquisitionResult Fail(string code, string message) => new(false, null, code, message);
+
+    /// <summary>
+    /// Managed-identity credentials are ambient to the host: unlike MSAL confidential clients they
+    /// are not parameterized by the connection's tenant/client. Require the resulting Graph JWT to
+    /// carry both the configured connection tenant (<c>tid</c>) and client/identity application ID
+    /// (<c>appid</c>, or <c>azp</c>) so one host identity cannot silently serve another tenant.
+    /// </summary>
+    public static bool ManagedIdentityTokenMatchesConnection(string? accessToken, string? expectedTenantId, string? expectedClientId)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken)) return false;
+        var expectedTenant = NormalizeGuid(expectedTenantId);
+        var expectedClient = NormalizeGuid(expectedClientId);
+        if (expectedTenant is null || expectedClient is null) return false;
+        try
+        {
+            var token = new JsonWebTokenHandler().ReadJsonWebToken(accessToken);
+            var tenant = NormalizeGuid(token.Claims.FirstOrDefault(c => c.Type == "tid")?.Value);
+            var client = NormalizeGuid(token.Claims.FirstOrDefault(c => c.Type == "appid")?.Value
+                ?? token.Claims.FirstOrDefault(c => c.Type == "azp")?.Value);
+            return tenant is not null && client is not null &&
+                   string.Equals(tenant, expectedTenant, StringComparison.Ordinal) &&
+                   string.Equals(client, expectedClient, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static string? NormalizeGuid(string? value) =>
+        Guid.TryParse(value?.Trim(), out var parsed) ? parsed.ToString("D") : null;
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using M365Gateway.Core.Policy;
@@ -50,10 +51,14 @@ public static class PolicyEvaluationInput
             tenantId = c.TenantId,
             userObjectId = c.UserObjectId,
             resourceValue = c.ResourceValue,
-            nowUtc = c.NowUtc.UtcDateTime.ToString("O"),
-            nowTimeUtc = c.NowUtc.UtcDateTime.ToString("HH:mm"),
+            nowUtc = c.NowUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+            nowTimeUtc = FormatTimeUtc(c.NowUtc),
         },
     };
+
+    /// <summary>Culture-invariant HH:mm used by policy time-window comparisons in both engines.</summary>
+    public static string FormatTimeUtc(DateTimeOffset value) =>
+        value.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
 
     public static string Serialize(PolicyEvaluationContext context) =>
         JsonSerializer.Serialize(Build(context), Options);

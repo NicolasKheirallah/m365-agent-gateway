@@ -72,7 +72,7 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         {
             var data = identity.Operation switch
             {
-                "m365_user_profile" => await GetProfileAsync(graph, cancellationToken),
+                "m365_user_profile" => await GetProfileAsync(graph, identity.TenantId, cancellationToken),
                 "m365_search_files" => await SearchFilesAsync(graph, baseUrl, arguments, cancellationToken),
                 "m365_get_file_metadata" => await GetFileMetadataAsync(graph, arguments, cancellationToken),
                 "m365_list_sites" => await ListSitesAsync(graph, identity, arguments, cancellationToken),
@@ -122,13 +122,12 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         return new GraphServiceClient(GraphHttpClient, authProvider, baseUrl);
     }
 
-    private static async Task<JsonElement> GetProfileAsync(GraphServiceClient graph, CancellationToken ct)
+    private static async Task<JsonElement> GetProfileAsync(GraphServiceClient graph, string tenantId, CancellationToken ct)
     {
         var me = await graph.Me.GetAsync(cfg =>
         {
             cfg.QueryParameters.Select = ["id", "displayName", "userPrincipalName", "mail", "jobTitle", "officeLocation"];
         }, ct);
-        var tenantId = string.Empty;
         if (me is null) throw new ProviderException("not_found", "The signed-in user profile was not returned.");
         return ToElement(new
         {
