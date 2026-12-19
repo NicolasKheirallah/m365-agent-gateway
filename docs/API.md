@@ -103,6 +103,12 @@ OAuth client flow are not implemented.
 | `indeterminate` | Write may have completed (timeout, cancel, transient provider failure, or invalid response after provider success). Verify target resource before any retry. | `true` |
 | `cancelled` | Caller cancelled while provider was executing a write | `true` |
 
+Microsoft Graph throttling surfaces as `provider_error` with `error.code` `throttled`. When Graph
+sent `Retry-After`, `error.details.retryAfterSeconds` carries the value. The gateway retries Graph
+reads (GET) that return `429`, `503` or `504` at most twice, within a 10-second total wait, before
+returning this result. Writes are never retried automatically; a throttled or unavailable write is
+`indeterminate`.
+
 Every terminal invocation writes a `tool.invocation` audit event with a safe outcome and reason
 code. Audit records never include arguments, message bodies, tokens, or raw Graph responses.
 

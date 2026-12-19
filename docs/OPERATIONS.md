@@ -118,8 +118,8 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    positive value (accepted `0..1000`; default `0` disabled). Excess concurrent MCP requests fail
    fast with `rate_limited` / `agent_concurrency_limited` and `retryAfterSeconds=1`; the lease is
    released after completion, failure or cancellation. The limiter and policy rate limiter are
-   process-local, fixed-minute counters are not distributed, and Graph `Retry-After` backoff is not
-   automatic. Multi-replica deployments need a distributed limiter/front door.
+   process-local, fixed-minute counters are not distributed, and Graph retries apply only to reads
+   (item 12). Multi-replica deployments need a distributed limiter/front door.
 6. **Restrict outbound email recipients where required.** Configure lowercase exact domains in
    `Gateway__Email__AllowedRecipientDomains__0`, `__1`, etc. When nonempty, `m365_send_email`
    recipients outside the list are denied (`recipient_domain_not_allowed`, category `policy`)
@@ -166,6 +166,14 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    one overflow budget. Behind a load balancer, list its addresses in `Gateway__Http__TrustedProxies`;
    otherwise every user shares the balancer's budget. The limit is process-local and is not distributed
    across replicas.
+12. **Expect bounded Graph read retries and no write retries.** The Graph provider retries only
+   `GET` reads that return `429`, `503` or `504`: at most two retries, honouring `Retry-After`
+   (seconds or HTTP-date) or a jittered backoff, with a total wait capped at 10 seconds. If the next
+   wait would exceed the cap, or the retry limit is reached, the throttled result is returned with
+   `error.details.retryAfterSeconds` when Graph sent one. Writes (`m365_send_email`,
+   `m365_post_teams_message`) are sent exactly once; a `429`, `503` or `504` on a write returns
+   `indeterminate` as before and must be checked in the target mailbox or channel before any manual
+   retry. These retries are not live-verified; throttling behaviour depends on tenant and workload.
 9. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,

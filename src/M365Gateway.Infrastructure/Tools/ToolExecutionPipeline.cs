@@ -704,7 +704,7 @@ public sealed class ToolExecutionPipeline(
             await HandleExecutionFailureAsync(markIndeterminate: uncertain, ex.Code);
             var (status, errorCode, message) = MapProviderError(ex, tool.Operation == ToolOperation.Write);
             reasonCode = errorCode;
-            return await FinishAsync(status, new ToolError(errorCode, message, "provider"), null, null, "gateway", false, provider.ProviderId, uncertain ? "indeterminate" : "provider_error", bestEffortAudit: approvedToConsume is not null);
+            return await FinishAsync(status, new ToolError(errorCode, message, "provider", RetryAfterDetails(ex)), null, null, "gateway", false, provider.ProviderId, uncertain ? "indeterminate" : "provider_error", bestEffortAudit: approvedToConsume is not null);
         }
         catch (Exception ex)
         {
@@ -820,6 +820,11 @@ public sealed class ToolExecutionPipeline(
         if (!(document.AllowedAuthModes ?? []).Contains(connection.AuthenticationMode)) return "auth_mode_not_allowed_by_policy";
         return null;
     }
+
+    private static IReadOnlyDictionary<string, string>? RetryAfterDetails(ProviderException ex) =>
+        ex.RetryAfterSeconds is { } seconds
+            ? new Dictionary<string, string> { ["retryAfterSeconds"] = seconds.ToString(CultureInfo.InvariantCulture) }
+            : null;
 
     private static (string Status, string Code, string Message) MapProviderError(ProviderException ex, bool writeOperation)
     {

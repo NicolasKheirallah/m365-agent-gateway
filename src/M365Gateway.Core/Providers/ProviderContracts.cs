@@ -75,4 +75,7 @@ public sealed class ProviderException : Exception
     public string Code { get; }
     public string SafeMessage { get; }
     public bool Transient { get; }
+
+    /// <summary>Seconds the upstream asked the caller to wait (Retry-After), when it sent one.</summary>
+    public int? RetryAfterSeconds { get; init; }
 }

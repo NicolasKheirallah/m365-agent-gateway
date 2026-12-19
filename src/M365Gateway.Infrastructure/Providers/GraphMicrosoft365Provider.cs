@@ -19,9 +19,38 @@ namespace M365Gateway.Infrastructure.Providers;
 /// No raw Graph path is accepted from callers. The provider is compile-time integrated but has
 /// not been live-verified without tenant credentials; UI, API, and audit responses must say so.
 /// </summary>
-public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger<GraphMicrosoft365Provider> logger) : IMicrosoft365Provider
+public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
 {
     public const string Id = "graph";
+    private readonly TimeProvider timeProvider;
+    private readonly ILogger<GraphMicrosoft365Provider> logger;
+    private readonly HttpMessageHandler transport;
+    private readonly GraphRetryPolicy retryPolicy;
+    private readonly Func<TimeSpan, CancellationToken, Task> delay;
+
+    public GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger<GraphMicrosoft365Provider> logger)
+        : this(timeProvider, logger, new HttpClientHandler { AllowAutoRedirect = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token))
+    {
+    }
+
+    /// <summary>
+    /// Test seam: <paramref name="transport"/> is the innermost handler, so tests can script Graph
+    /// responses without network access. Production always uses the public constructor.
+    /// </summary>
+    internal GraphMicrosoft365Provider(
+        TimeProvider timeProvider,
+        ILogger<GraphMicrosoft365Provider> logger,
+        HttpMessageHandler transport,
+        GraphRetryPolicy retryPolicy,
+        Func<TimeSpan, CancellationToken, Task> delay)
+    {
+        this.timeProvider = timeProvider;
+        this.logger = logger;
+        this.transport = transport;
+        this.retryPolicy = retryPolicy;
+        this.delay = delay;
+    }
+
     public string ProviderId => Id;
     public string DataSource => "microsoft-graph";
     public bool IsSynthetic => false;
@@ -38,12 +67,6 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
     [
         "graph.microsoft.com",
     ];
-
-    // Redirects are disabled so a bearer token is never forwarded to a redirect target.
-    private static readonly HttpClient GraphHttpClient = new(new HttpClientHandler { AllowAutoRedirect = false }, disposeHandler: false)
-    {
-        Timeout = Timeout.InfiniteTimeSpan,
-    };
 
     private static readonly string[] CalendarSelect =
         ["id", "subject", "start", "end", "isAllDay", "isCancelled", "isOnlineMeeting", "location", "organizer"];
@@ -66,7 +89,11 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         }
 
         var (baseUrl, host) = ValidateBaseUrl(identity.DownstreamBaseUrl);
-        var graph = CreateClient(baseUrl, host, credential.AccessToken);
+        // The transport disables redirects, so a bearer token is never forwarded to a redirect target.
+        var trace = new GraphCallTrace();
+        var retryHandler = new GraphReadRetryHandler(retryPolicy, timeProvider, delay, trace) { InnerHandler = transport };
+        using var http = new HttpClient(retryHandler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+        var graph = CreateClient(http, baseUrl, host, credential.AccessToken);
 
         try
         {
@@ -94,7 +121,7 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         catch (ApiException ex)
         {
             logger.LogWarning("Microsoft Graph request failed with status {StatusCode} for operation {Operation}.", ex.ResponseStatusCode, identity.Operation);
-            throw MapGraphError(ex.ResponseStatusCode);
+            throw WithRetryAfter(MapGraphError(ex.ResponseStatusCode), trace.RetryAfterSeconds);
         }
         catch (HttpRequestException ex)
         {
@@ -115,11 +142,11 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
             timeProvider.GetUtcNow(),
             LiveVerified: false));
 
-    private static GraphServiceClient CreateClient(string baseUrl, string host, string accessToken)
+    private static GraphServiceClient CreateClient(HttpClient http, string baseUrl, string host, string accessToken)
     {
         var tokenProvider = new StaticAccessTokenProvider(accessToken, host);
         var authProvider = new BaseBearerTokenAuthenticationProvider(tokenProvider);
-        return new GraphServiceClient(GraphHttpClient, authProvider, baseUrl);
+        return new GraphServiceClient(http, authProvider, baseUrl);
     }
 
     private static async Task<JsonElement> GetProfileAsync(GraphServiceClient graph, string tenantId, CancellationToken ct)
@@ -377,6 +404,11 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         }
         return (baseUrl, uri.Host);
     }
+
+    private static ProviderException WithRetryAfter(ProviderException error, int? retryAfterSeconds) =>
+        retryAfterSeconds is null
+            ? error
+            : new ProviderException(error.Code, error.SafeMessage, error.Transient) { RetryAfterSeconds = retryAfterSeconds };
 
     private static ProviderException MapGraphError(int? statusCode) => statusCode switch
     {
