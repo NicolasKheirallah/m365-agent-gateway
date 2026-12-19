@@ -380,8 +380,9 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   exactly `https`. Otherwise rely on ingress-level HSTS. Cross-origin opener/resource policies
   are emitted on all responses, with `X-Robots-Tag: noindex, nofollow` and
   `X-Permitted-Cross-Domain-Policies: none`; API, MCP and
-  `/oauth` responses and the `/admin/` shell document also carry `Cache-Control: no-store` as
-  defense in depth for one-time session HTML/callbacks and signed-in admin shell HTML.
+  `/oauth` responses and the admin shell paths `/admin`, `/admin/`, `/admin/index.html` also
+  carry `Cache-Control: no-store` as defense in depth for one-time session HTML/callbacks and
+  signed-in admin shell HTML.
   Consuming a one-time authorization state clears its protected PKCE verifier in the same
   conditional update (including denied/failed callbacks after state consumption; denied-callback
   consumption live-confirmed in the eleventh validation run and successful-code exchange

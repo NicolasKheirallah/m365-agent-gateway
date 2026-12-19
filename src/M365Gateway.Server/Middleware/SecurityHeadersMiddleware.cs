@@ -33,6 +33,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<Gat
         if (context.Request.Path.StartsWithSegments("/api") ||
             context.Request.Path.StartsWithSegments("/mcp") ||
             context.Request.Path.StartsWithSegments("/oauth") ||
+            context.Request.Path.Equals("/admin", StringComparison.OrdinalIgnoreCase) ||
             context.Request.Path.Equals("/admin/", StringComparison.OrdinalIgnoreCase) ||
             context.Request.Path.Equals("/admin/index.html", StringComparison.OrdinalIgnoreCase))
         {

@@ -229,6 +229,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Admin console HTML shell (`/admin/`, `/admin/index.html`) now receives `Cache-Control: no-store` in addition to APIs/MCP/OAuth; header test covers `/admin/`. Static hashed assets remain cacheable; 89 backend tests pass.
 
+- Extended admin shell `Cache-Control: no-store` coverage to the no-trailing-slash `/admin` path and added a header regression assertion; 89 backend tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
