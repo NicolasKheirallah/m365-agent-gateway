@@ -1005,6 +1005,14 @@ public static class AdminEndpoints
                 "Gateway:Concurrency:MaxInFlightPerAgent is zero (disabled). One authenticated agent can occupy an unbounded number of concurrent tool executions in this process, contending for database, provider and approval resources.",
                 "Set Gateway:Concurrency:MaxInFlightPerAgent to a bounded value (for example 4), monitor ledgers, and use a distributed gateway/limiter for multi-replica deployments."));
         }
+        if (environment.IsProduction() && settings.Value.DelegatedOAuth.Enabled &&
+            !settings.Value.DelegatedOAuth.AllowedUserObjectIds.Any(id => !string.IsNullOrWhiteSpace(id)))
+        {
+            findings.Add(new FindingView("medium", "delegated_user_allowlist_disabled",
+                "Mode A delegated sign-in accepts any validated tenant user",
+                "Interactive delegated OAuth is enabled without Gateway:DelegatedOAuth:AllowedUserObjectIds. Any validated user in the connected tenant who completes consent can obtain a delegated session for any eligible delegated agent.",
+                "Configure AllowedUserObjectIds with approved Entra user object IDs where a limited user population is intended, or document an explicit risk acceptance; per-agent user assignment is not implemented."));
+        }
 
         foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))
         {

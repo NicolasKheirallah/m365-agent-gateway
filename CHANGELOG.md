@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Production `/api/admin/security` now emits medium `delegated_user_allowlist_disabled` when Mode A interactive delegated OAuth is enabled with empty AllowedUserObjectIds, remediation naming GUID allowlist/per-agent limitation; omitted once valid GUID configured. Added Production integration test. Backend 145 tests (103 Security); update TT-07/THR-04/counts/auth/deployment/ops/readme/inventory/evidence/changelog.
+
 - Reordered Mode A callback checks so nonempty AllowedUserObjectIds rejects a nonmatching validated user before consent-completeness, preventing inconsistent consent_incomplete classification; test fixture with empty GrantedScopes asserts user-not-allowed audit/no session and no consent audit. Backend 144 tests (102 Security) unchanged; docs/evidence/inventory/changelog updated.
 
 - Added optional global Mode A `Gateway:DelegatedOAuth:AllowedUserObjectIds` GUID allowlist validated at startup. Callback rejects valid nonmatching Entra oid after consent check before session/token creation with 400, no row and persisted delegated.authorization_failed delegated_user_not_allowed; matching GUID normalized case-insensitively issues session. Security integration covers denial audit/no session, uppercase allowed match and invalid startup. Backend 144 tests (102 Security); TT-07/THR-04 Partial, coverage15/14/2; update auth/deployment/env/operations/README/inventory/scorecard/evidence/changelog.

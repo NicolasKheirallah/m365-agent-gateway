@@ -88,6 +88,39 @@ public sealed class DiagnosticsAndSecurityOverviewTests
     }
 
     [Fact]
+    public async Task Production_security_overview_flags_enabled_mode_a_without_user_allowlist_and_clears_when_configured()
+    {
+        var baseConfig = new Dictionary<string, string?>
+        {
+            ["Gateway:Admin:AllowBootstrapKey"] = "true",
+            ["Gateway:DelegatedOAuth:Enabled"] = "true",
+            ["Gateway:DelegatedOAuth:RedirectUri"] = "https://gateway.example.test/oauth/delegated/callback",
+        };
+        await using (var open = new TestGatewayFactory(extraConfig: baseConfig, environmentName: "Production"))
+        {
+            using var admin = open.CreateAdminClient();
+            using var response = await admin.GetAsync("/api/admin/security");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var finding = json.RootElement.GetProperty("findings").EnumerateArray()
+                .Single(item => item.GetProperty("code").GetString() == "delegated_user_allowlist_disabled");
+            Assert.Equal("medium", finding.GetProperty("severity").GetString());
+            Assert.Contains("AllowedUserObjectIds", finding.GetProperty("remediation").GetString(), StringComparison.Ordinal);
+        }
+        var restrictedConfig = new Dictionary<string, string?>(baseConfig)
+        {
+            ["Gateway:DelegatedOAuth:AllowedUserObjectIds:0"] = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        };
+        await using var restricted = new TestGatewayFactory(extraConfig: restrictedConfig, environmentName: "Production");
+        using var restrictedAdmin = restricted.CreateAdminClient();
+        using var restrictedResponse = await restrictedAdmin.GetAsync("/api/admin/security");
+        Assert.Equal(HttpStatusCode.OK, restrictedResponse.StatusCode);
+        using var restrictedJson = JsonDocument.Parse(await restrictedResponse.Content.ReadAsStringAsync());
+        Assert.DoesNotContain(restrictedJson.RootElement.GetProperty("findings").EnumerateArray(),
+            item => item.GetProperty("code").GetString() == "delegated_user_allowlist_disabled");
+    }
+
+    [Fact]
     public async Task Audit_export_is_an_attachment_with_bounded_metadata_and_filters()
     {
         using var factory = new TestGatewayFactory();

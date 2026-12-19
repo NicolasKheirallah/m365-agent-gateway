@@ -180,7 +180,9 @@ nonmatching user receives `400` HTML with no gateway
 session token or persisted session row and a `delegated.authorization_failed` audit with reason
 `delegated_user_not_allowed`. Invalid GUID entries fail startup. Matching is GUID-normalized and
 case-insensitive. This does not assign users to specific agents; all allowed users can start a
-delegated session for any eligible delegated agent in the connected tenant. Mode B OBO agent
+delegated session for any eligible delegated agent in the connected tenant. In Production,
+`/api/admin/security` reports medium `delegated_user_allowlist_disabled` while Mode A is enabled
+with an empty allowlist, and omits it once a valid GUID allowlist is configured. Mode B OBO agent
 mapping and admin role tokens are unaffected.
 
 ### OBO agent mapping and exchange (Mode B)

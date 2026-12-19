@@ -146,7 +146,9 @@ Environment variables use double underscores for configuration sections. See
   permitted to complete Mode A authorization. Empty allows any validated user in the connected
   tenant. Invalid GUIDs fail startup. A disallowed callback returns `400`, issues no session/token
   and audits `delegated.authorization_failed` / `delegated_user_not_allowed`. This is a global
-  allowlist, not per-agent user assignment; Mode B/OBO is unaffected.
+  allowlist, not per-agent user assignment; Mode B/OBO is unaffected. Production security
+  overview reports medium `delegated_user_allowlist_disabled` while Mode A is enabled and this
+  list is empty.
 - **Outbound email recipient allowlist (optional, disabled by default):**
   `Gateway__Email__AllowedRecipientDomains__0`, `__1`, etc. list exact lowercase ASCII domain names
   (valid labels, no whitespace, scheme, `@`, leading/trailing dot or uppercase; invalid entries fail
