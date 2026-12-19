@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Exposed opt-in hardening defaults in appsettings.json: AgentKeys.MaxAgeDays=0, AgentKeys.AllowedSourceCidrs=[], Concurrency.MaxInFlightPerAgent=0, DataProtection.RequireEncryptedKeyRing=false. No behavior change; clarifies discoverable safe-preserving defaults. 133 backend tests (91 Security) and static verifiers pass; changelog updated.
+
 - Added operations runbook "Production hardening checklist (opt-in controls)" covering Production security findings, PKCS#12 key-ring encryption/clearance of existing items, data-directory ownership/warnings, global agent-key max age/source CIDRs/rotation audit, process-local per-agent concurrency bound, and re-verification limits. No test-count change (133 tests / Security 91); all docs verifiers pass.
 
 - Added non-mutating Unix data-directory permission inspection: existing configured directories with any group/other bits (or failed inspection) emit startup warning; owner-only 0700 does not. Helper `HasGroupOrOtherAccess` tested for 0700/0750-style/other-read. Backend 133 tests (91 Security); update counts/evidence/auth/deployment/ADR/inventory/changelog.

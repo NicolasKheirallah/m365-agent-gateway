@@ -150,6 +150,8 @@ Environment variables use double underscores for configuration sections. See
   `rate_limited` / `agent_concurrency_limited` and error detail `retryAfterSeconds=1` (no HTTP
   header); distinct agents have independent gates. Both limiters are process-local and do not
   coordinate across replicas; automatic downstream Graph Retry-After backoff is not implemented.
+  The default `appsettings.json` exposes these optional settings at their disabled/empty defaults so
+  operators can discover them; Helm supplies overrides through `env`/`extraEnv`/`existingSecret`.
   In Production `/api/admin/security` reports low `agent_concurrency_limit_disabled` while
   `MaxInFlightPerAgent=0`.
 
