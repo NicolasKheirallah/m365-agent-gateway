@@ -134,7 +134,17 @@ public sealed class AuditService(
         };
         entity.EventHash = ComputeHash(entity);
         db.AuditEvents.Add(entity);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            // A failed append (constraint, cancellation after add, storage error) must not leave
+            // a phantom Added entity that a later SaveChanges in the same scoped context retries.
+            db.Entry(entity).State = EntityState.Detached;
+            throw;
+        }
         return entity;
     }
 

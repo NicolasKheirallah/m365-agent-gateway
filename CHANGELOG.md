@@ -225,6 +225,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Re-verified full console after adding `X-Permitted-Cross-Domain-Policies: none`: 25 Vitest across 7 files, 13 Playwright E2E, 0 Axe violations on 6 surfaces, 13 screenshots refreshed; backend 89 tests pass.
 
+- `AuditService.AppendCoreAsync` now detaches the newly added AuditEvent entity when `SaveChangesAsync` throws, preventing a phantom `Added` entity from being retried by later persistence in the same scoped DbContext. Nested serialized-gate append path shares this behavior; 89 backend tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
