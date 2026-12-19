@@ -25,7 +25,7 @@ public static partial class ResponseSanitizer
 
     private static readonly HashSet<string> ContentKeys = new(StringComparer.Ordinal)
     {
-        "body", "bodypreview", "bodytext", "htmlbody", "textbody", "rawcontent",
+        "body", "bodypreview", "bodytext", "htmlbody", "textbody", "rawcontent", "uniquebody",
         "contentbytes", "content", "attachments", "downloadurl",
     };
 

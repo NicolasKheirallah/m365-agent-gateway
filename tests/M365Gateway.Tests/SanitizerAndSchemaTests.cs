@@ -29,6 +29,7 @@ public sealed class SanitizerAndSchemaTests
             body_text = "private body text snake",
             htmlBody = "private html body",
             rawContent = "private raw content",
+            uniqueBody = new { contentType = "text", content = "private unique body" },
             attachments = new[] { "private attachment" },
             contentBytes = "cHJpdmF0ZQ==",
             note = "prefix Bearer super-secret-token suffix",
@@ -50,6 +51,7 @@ public sealed class SanitizerAndSchemaTests
         Assert.False(sanitized.TryGetProperty("body_text", out _));
         Assert.False(sanitized.TryGetProperty("htmlBody", out _));
         Assert.False(sanitized.TryGetProperty("rawContent", out _));
+        Assert.False(sanitized.TryGetProperty("uniqueBody", out _));
         Assert.False(sanitized.TryGetProperty("attachments", out _));
         Assert.False(sanitized.TryGetProperty("contentBytes", out _));
         var nested = sanitized.GetProperty("nested");
