@@ -138,6 +138,12 @@ Environment variables use double underscores for configuration sections. See
 - **Entra:** `Gateway__Entra__GatewayAudience`, `Gateway__Entra__AllowedClientIds__0...`,
   `Gateway__Entra__AllowedTenants__0...` (onboarding only), `Gateway__Entra__ApiScope` (default
   `access_as_user`), `AuthorityHost` (HTTPS in production).
+- **MCP OAuth protected-resource metadata (optional, disabled by default):**
+  `Gateway__McpOAuthMetadata__Enabled=true` with canonical
+  `Gateway__PublicBaseUrl=https://gateway.example.com` (HTTPS required; loopback HTTP only in
+  Development). Publishes `/.well-known/oauth-protected-resource/mcp` and advertises its URL in
+  `/mcp` `401` challenges. It does not add DPoP, dynamic client registration, resource-indicator
+  binding or a live client OAuth flow.
 - **Graph credentials:** `Gateway__ConnectionCredentials__<connectionId>__Kind` plus matching
   value. Kinds: `ClientSecret`, `ClientCertificate`, `ClientAssertionFile`, `ManagedIdentity`
   (managed identity supported for Application connections only; OBO requires an MSAL client

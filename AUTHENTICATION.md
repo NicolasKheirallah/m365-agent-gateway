@@ -85,7 +85,9 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
       "AllowedClientIds": ["<calling-client-app-id>"],
       "AllowedTenants": ["<onboarding-tenant-guid>"],
       "ClockSkewSeconds": 60
-    }
+    },
+    "McpOAuthMetadata": { "Enabled": false, "ResourceName": "M365 Agent Gateway" },
+    "PublicBaseUrl": "https://gateway.example.com"
   }
 }
 ```
@@ -109,7 +111,9 @@ v1/custom API audience can differ. Decode a test access token and configure the 
 3. OpenID Connect signing metadata is fetched from
    `{AuthorityHost}/{tid}/v2.0/.well-known/openid-configuration` and cached per tenant. Signature,
    issuer `{AuthorityHost}/{tid}/v2.0`, audience (`GatewayAudience`), not-before/expiry with
-   configured clock skew are validated.
+   configured clock skew are validated. An unknown signing key triggers one
+   metadata refresh and one validation retry; forced refreshes are limited to one per tenant per
+   30-second cooldown. Known-key invalid signatures do not refresh.
 4. Client (`azp`/`appid`) must be in `AllowedClientIds`; scope claim `scp` must include
    `ApiScope`.
 5. Subject is `oid` (or `sub` fallback); UPN/name are optional display claims.
@@ -203,8 +207,9 @@ sinks remain deployment work.
 ## Explicitly not implemented
 
 - **Work IQ delegated auth/tools:** no adapter, scopes, or endpoints.
-- **MCP OAuth protected-resource metadata / resource indicators / DPoP:** bearer JWT validation is
-  local; no OAuth authorization-server discovery or client registration.
+- **MCP OAuth resource indicators / DPoP / dynamic client registration:** opt-in RFC 9728
+  protected-resource metadata is implemented and offline-tested, but no live OAuth MCP client
+  flow, dynamic client registration, resource-indicator binding or DPoP support exists yet.
 - **Downstream token passthrough:** the gateway never accepts a Graph token from the agent. It
   exchanges its own credentials server-side.
 - **Cross-tenant app-only allowlists:** Application connections use the configured tenant + server
