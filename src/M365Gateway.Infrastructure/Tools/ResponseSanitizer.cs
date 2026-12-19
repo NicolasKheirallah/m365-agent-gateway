@@ -25,7 +25,8 @@ public static partial class ResponseSanitizer
 
     private static readonly HashSet<string> ContentKeys = new(StringComparer.Ordinal)
     {
-        "body", "bodypreview", "contentbytes", "content", "attachments", "downloadurl",
+        "body", "bodypreview", "bodytext", "htmlbody", "textbody", "rawcontent",
+        "contentbytes", "content", "attachments", "downloadurl",
     };
 
     [GeneratedRegex(@"(?i)\bBearer\s+[A-Za-z0-9\-._~+/]+=*", RegexOptions.CultureInvariant)]

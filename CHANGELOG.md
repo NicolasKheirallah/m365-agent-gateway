@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Hardened response sanitizer content-key stripping with `bodytext` (covers bodyText/body_text), `htmlbody`, `textbody` and `rawcontent`. Extended sanitizer regression fixtures/assertions confirm each is removed while safe fields remain. No test-count change (117 passed / Security 75); update inventory and changelog.
+
 - Verified Production Release Kestrel startup fail-fast with `AllowedHosts=*` (nonzero exit, message names AllowedHosts) and exact public host enforcement with `AllowedHosts=gateway.example.test` (matching Host health 200, localhost 400). Temp process/data removed; record in GATES/scorecard/changelog.
 
 - Added Production metadata startup regression: enabled `McpOAuthMetadata` with HTTP loopback `PublicBaseUrl` throws InvalidOperationException even with valid strict AllowedHosts. Backend 117 tests (75 Security); update counts/evidence, inventory and changelog. Full docs verifier may remain blocked by parallel untracked docs/design broken links outside this change.
