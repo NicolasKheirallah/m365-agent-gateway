@@ -126,7 +126,12 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    before approval creation and before consuming a rate-limit slot. Subdomains must be listed
    separately; matching is exact/case-insensitive on the recipient domain. This global guard is
    not part of BuiltIn/OPA policy parity and covers only the email send tool.
-7. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
+7. **Restrict interactive delegated users if required.** For Mode A deployments set
+   `Gateway__DelegatedOAuth__AllowedUserObjectIds__0`, `__1`, etc. to normalized GUID user object
+   IDs. Empty allows any validated tenant user. Nonmatching callbacks return `400`, issue no token or
+   session row and audit `delegated_user_not_allowed`; invalid GUIDs fail startup. This is global,
+   not per-agent assignment, and does not affect Mode B/OBO.
+8. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
    identities. For approval decisions, assign fixed `Gateway.Approver` only to dedicated approver
    identities: they can list approvals, open decrypted detail and approve/reject, but receive `403`
    for policies, keys, audit, security, settings, diagnostics and other admin views. For audit
@@ -141,7 +146,7 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    approve an action they initiated (403 `self_approval_forbidden`; request remains pending).
    Approval decisions and self-denial audits identify dedicated approver tokens with
    `actorType=Approver` and `actorId=<object id>`; admin token decisions remain `Administrator`.
-8. **Re-run verification after changes.** Restart in the target environment, inspect the findings
+9. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,
    multi-node coordination or production approval.

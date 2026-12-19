@@ -141,6 +141,12 @@ Environment variables use double underscores for configuration sections. See
   key set, so secure the service account and key material there. Enabling encryption does not
   re-encrypt existing key-ring items; plan clearance/rotation of old token caches before retiring
   the previous key.
+- **Interactive delegated user allowlist (optional, disabled by default):**
+  `Gateway__DelegatedOAuth__AllowedUserObjectIds__0`, `__1`, etc. contain GUID Entra user object IDs
+  permitted to complete Mode A authorization. Empty allows any validated user in the connected
+  tenant. Invalid GUIDs fail startup. A disallowed callback returns `400`, issues no session/token
+  and audits `delegated.authorization_failed` / `delegated_user_not_allowed`. This is a global
+  allowlist, not per-agent user assignment; Mode B/OBO is unaffected.
 - **Outbound email recipient allowlist (optional, disabled by default):**
   `Gateway__Email__AllowedRecipientDomains__0`, `__1`, etc. list exact lowercase ASCII domain names
   (valid labels, no whitespace, scheme, `@`, leading/trailing dot or uppercase; invalid entries fail

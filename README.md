@@ -57,7 +57,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 
 | Check | Result | Scope |
 |---|---|---|
-| Backend xUnit tests | **143 passed** | Unit + in-process gateway integration; categories MCP 11, Security 101, Policy 15, OPA 4; includes opt-in RFC 9728 MCP protected-resource metadata, migrations/WAL, readiness, Mode A OAuth tests, application `.default` scope, singleton MSAL cache, managed-identity claim binding, bounded auth-failure audit and culture-invariant policy window tests |
+| Backend xUnit tests | **144 passed** | Unit + in-process gateway integration; categories MCP 11, Security 102, Policy 15, OPA 4; includes opt-in RFC 9728 MCP protected-resource metadata, migrations/WAL, readiness, Mode A OAuth tests, application `.default` scope, singleton MSAL cache, managed-identity claim binding, bounded auth-failure audit and culture-invariant policy window tests |
 | MCP protocol | **10 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry/sweep, tools-list tenant consistency |
 | Entra/token/approval security | **50 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, Mode A PKCE/state/scope/session/revoke/expiry/refresh/concurrency/scope-snapshot/deny-rule/client-IP tests, application `.default` scope/singleton MSAL cache tests, managed-identity tenant/client claim binding, bounded auth-failure audit persistence, and MSAL failed-build cache eviction/retry, unknown-kid metadata refresh/key-rollover boundary |
 | Policy / OPA | **15 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point, culture-invariant `HH:mm` window input regression |
@@ -178,6 +178,7 @@ do not imply live Microsoft verification.
 
 - **Agent keys** are high-entropy, gateway-issued, shown once, and stored as SHA-256 hashes. They
   cannot access `/api/admin`, OBO connections, or delegated interactive sessions. Operators may enable a global maximum key age (expiry audited as `agent_key_expired`, rotation resets the clock) and an IPv4/IPv6 source CIDR allowlist (`agent_source_not_allowed`). These are optional global policies, not per-agent lifetimes or per-agent CIDRs.
+- **Mode A delegated users:** optional global `Gateway:DelegatedOAuth:AllowedUserObjectIds` GUID allowlist can reject nonmatching interactive delegated callbacks before any session is issued; it is not per-agent user assignment.
 - **Entra user tokens** are validated locally (RS256 only, signature against tenant metadata,
   issuer, audience, lifetime, tenant registration, allowed client, scope, and optional admin role)
   and bound to an agent/connection before use. Raw assertions stay in memory for server-side OBO

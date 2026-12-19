@@ -170,6 +170,18 @@ misconfiguration. Auditors and approvers always use fixed exact `Gateway.Auditor
 roles. Both token types still require allowed client and tenant validation; any
 other valid user token is considered for OBO agent mapping.
 
+### Restricting interactive delegated users
+
+`Gateway:DelegatedOAuth:AllowedUserObjectIds__0`, `__1`, etc. is an optional **global** GUID
+allowlist for Mode A interactive delegated sessions. Empty allows any validated user in the
+connected tenant who completes consent. When nonempty, the callback compares the validated Entra
+`oid` after code exchange/consent checks; a nonmatching user receives `400` HTML with no gateway
+session token or persisted session row and a `delegated.authorization_failed` audit with reason
+`delegated_user_not_allowed`. Invalid GUID entries fail startup. Matching is GUID-normalized and
+case-insensitive. This does not assign users to specific agents; all allowed users can start a
+delegated session for any eligible delegated agent in the connected tenant. Mode B OBO agent
+mapping and admin role tokens are unaffected.
+
 ### OBO agent mapping and exchange (Mode B)
 
 - Create a Graph connection with `authenticationMode: "onBehalfOf"`, tenant ID, gateway client ID

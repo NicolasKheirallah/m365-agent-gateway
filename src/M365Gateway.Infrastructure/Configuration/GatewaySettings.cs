@@ -66,6 +66,8 @@ public sealed class DelegatedOAuthSettings
     public string RedirectUri { get; set; } = string.Empty;
     public int SessionTtlMinutes { get; set; } = 480;
     public int AuthorizationRequestTtlMinutes { get; set; } = 10;
+    /// <summary>Optional global allowlist of Entra user object IDs permitted to obtain Mode A delegated sessions. Empty allows any validated tenant user.</summary>
+    public string[] AllowedUserObjectIds { get; set; } = [];
 }
 
 public sealed class AdminSettings

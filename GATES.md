@@ -19,7 +19,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
   EXPECT: `Passed!  - Failed:     0, Passed:    83`
-  EVIDENCE (2026-12-19): Release build 0 warnings/0 errors (`TreatWarningsAsErrors=true`), full suite 143 passed / 0 failed / 0 skipped. Includes migrations/WAL/idempotence for two migrations, readiness fault handling, Entra-admin onboarding, valid-write replay, cancelled-write terminal bookkeeping, 8 Mode A fixture tests, trusted-proxy IP tests, and 2 MSAL application tests (`.default` scope and singleton client cache). Offline fixtures plus separate recorded private-tenant live runs below.
+  EVIDENCE (2026-12-19): Release build 0 warnings/0 errors (`TreatWarningsAsErrors=true`), full suite 144 passed / 0 failed / 0 skipped. Includes migrations/WAL/idempotence for two migrations, readiness fault handling, Entra-admin onboarding, valid-write replay, cancelled-write terminal bookkeeping, 8 Mode A fixture tests, trusted-proxy IP tests, and 2 MSAL application tests (`.default` scope and singleton client cache). Offline fixtures plus separate recorded private-tenant live runs below.
 
 - [x] G1.2: MCP Streamable HTTP protocol tests pass end to end with a real SDK client: initialize, list filtered tools, call read tool, deny, validate, rate limit, approval round trip.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=MCP --logger "console;verbosity=minimal"`
@@ -29,7 +29,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.3: Security gates pass: forged/invalid tokens, tenant isolation, no token passthrough/fallback, approval replay/argument substitution/expiry/policy change, audit chain integrity.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=Security --logger "console;verbosity=minimal"`
   EXPECT: Passed!
-  EVIDENCE (2026-12-19): 101 passed / 0 failed. Includes forged/expired/wrong-tenant JWT cases, Entra validation, OBO/application fixture flows, no fallback, approval substitution/replay/policy-version/expiry, valid write once, in-flight cancellation → Indeterminate, indeterminate write output, four Entra-admin onboarding tests, eight Mode A tests, trusted-proxy client IP resolution, and two MSAL application tests (`.default` scope, singleton cache). Separate private-tenant runs recorded live Entra token validation/OBO/application core flows below; CA/MFA/denial paths and other tenants remain live-unverified.
+  EVIDENCE (2026-12-19): 102 passed / 0 failed. Includes forged/expired/wrong-tenant JWT cases, Entra validation, OBO/application fixture flows, no fallback, approval substitution/replay/policy-version/expiry, valid write once, in-flight cancellation → Indeterminate, indeterminate write output, four Entra-admin onboarding tests, eight Mode A tests, trusted-proxy client IP resolution, and two MSAL application tests (`.default` scope, singleton cache). Separate private-tenant runs recorded live Entra token validation/OBO/application core flows below; CA/MFA/denial paths and other tenants remain live-unverified.
 
 - [x] G1.4: OPA/Rego and in-process policy engines pass shared policy cases plus Rego unit tests.
   CHECK: `node scripts/verify-policies.mjs`

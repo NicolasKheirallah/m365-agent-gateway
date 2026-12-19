@@ -46,7 +46,8 @@ public sealed class DelegatedOAuthModeATests
         bool enabled = true,
         string redirectUri = "http://127.0.0.1:5080/oauth/delegated/callback",
         string environmentName = "Development",
-        AuditFailureSwitch? auditSwitch = null)
+        AuditFailureSwitch? auditSwitch = null,
+        Dictionary<string, string?>? extraConfig = null)
     {
         var graph = new FixtureGraphProvider();
         RecordingDelegatedOAuthClient? oauth = null;
@@ -58,6 +59,7 @@ public sealed class DelegatedOAuthModeATests
             ["Gateway:DelegatedOAuth:SessionTtlMinutes"] = "15",
             ["Gateway:DelegatedOAuth:AuthorizationRequestTtlMinutes"] = "10",
         };
+        if (extraConfig is not null) foreach (var (key, value) in extraConfig) extra[key] = value;
         var factory = new TestGatewayFactory(services =>
         {
             if (auditSwitch is not null)
@@ -952,5 +954,52 @@ public sealed class DelegatedOAuthModeATests
         var session = await db.DelegatedSessions.AsNoTracking().SingleAsync();
         Assert.DoesNotContain("Mail.Send", session.ScopesJson);
         Assert.Contains("User.Read", session.ScopesJson);
+    }
+
+    [Fact]
+    public async Task Allowed_delegated_user_object_ids_policy_denies_before_session_and_allows_normalized_match()
+    {
+        var deniedFixture = CreateFixture(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:DelegatedOAuth:AllowedUserObjectIds:0"] = TenantB,
+        });
+        using var _ = deniedFixture.Factory;
+        var deniedReg = await CreateDelegatedRegistrationAsync(deniedFixture.Factory);
+        var deniedStart = await StartFlowAsync(deniedFixture.Factory, deniedReg.AgentId);
+        using var deniedCallback = await PostCallbackAsync(deniedFixture.Factory, deniedStart.State, "allowed-user-denied-code");
+        var deniedHtml = await deniedCallback.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, deniedCallback.StatusCode);
+        Assert.DoesNotContain("m365dlg_", deniedHtml);
+        Assert.Empty(await GetSessionsAsync(deniedFixture.Factory));
+        using (var scope = deniedFixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            Assert.Equal(0, await db.DelegatedSessions.CountAsync());
+            Assert.True(await db.AuditEvents.AnyAsync(entry =>
+                entry.EventType == "delegated.authorization_failed" &&
+                entry.ReasonCode == "delegated_user_not_allowed"));
+        }
+
+        var allowedFixture = CreateFixture(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:DelegatedOAuth:AllowedUserObjectIds:0"] =
+                RecordingDelegatedOAuthClient.DefaultUserId.ToUpperInvariant(),
+        });
+        using var __ = allowedFixture.Factory;
+        var allowedReg = await CreateDelegatedRegistrationAsync(allowedFixture.Factory);
+        var token = await IssueSessionAsync(allowedFixture.Factory, allowedFixture, allowedReg.AgentId, "allowed-user-code");
+        Assert.StartsWith("m365dlg_", token);
+        Assert.Single(await GetSessionsAsync(allowedFixture.Factory));
+
+        foreach (var invalid in new[] { "not-a-guid", "00000000-0000-0000-0000-000000000000x" })
+        {
+            var invalidFixture = CreateFixture(extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:DelegatedOAuth:AllowedUserObjectIds:0"] = invalid,
+            });
+            using var ___ = invalidFixture.Factory;
+            var error = Assert.Throws<InvalidOperationException>(() => invalidFixture.Factory.CreateClient());
+            Assert.Contains("AllowedUserObjectIds", error.Message, StringComparison.Ordinal);
+        }
     }
 }

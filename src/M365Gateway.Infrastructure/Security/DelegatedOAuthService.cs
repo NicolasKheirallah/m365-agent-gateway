@@ -320,6 +320,16 @@ public sealed class DelegatedOAuthService(
             await AuditFailureAsync(request, "delegated_consent_incomplete", cancellationToken);
             return IssuedFail("delegated_consent_incomplete", "Microsoft Entra did not grant all delegated permissions required by this agent. No session was issued.");
         }
+        var allowedUsers = (options.Value.DelegatedOAuth.AllowedUserObjectIds ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(NormalizeGuid)
+            .Where(id => id is not null)
+            .ToArray();
+        if (allowedUsers.Length > 0 && !allowedUsers.Contains(actualUser, StringComparer.OrdinalIgnoreCase))
+        {
+            await AuditFailureAsync(request, "delegated_user_not_allowed", cancellationToken);
+            return IssuedFail("delegated_user_not_allowed", "This Microsoft Entra user is not allowed to start a delegated session through this gateway.");
+        }
 
         var token = DelegatedSessionTokens.GenerateToken();
         var session = new DelegatedSessionEntity
