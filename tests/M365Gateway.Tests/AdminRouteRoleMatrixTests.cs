@@ -62,6 +62,8 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
         ["GET /api/admin/audit"] = AdministratorAndAuditor,
         ["GET /api/admin/audit/export"] = AdministratorAndAuditor,
         ["GET /api/admin/audit/verify"] = AdministratorAndAuditor,
+        ["GET /api/admin/controls"] = AdministratorAndAuditor,
+        ["PUT /api/admin/controls"] = AdministratorOnly,
         ["GET /api/admin/security"] = AdministratorOnly,
         ["GET /api/admin/delegated-sessions"] = AdministratorOnly,
         ["POST /api/admin/delegated-sessions/{id}/revoke"] = AdministratorOnly,
