@@ -97,6 +97,16 @@ public sealed class AdminOnboardingTests : IDisposable
         Assert.True(create.StatusCode == HttpStatusCode.Created, body);
         using var created = JsonDocument.Parse(body);
         Assert.Equal(TenantAllowed, created.RootElement.GetProperty("tenantId").GetString());
+
+        // The configured onboarding allowlist no longer admits another tenant's administrator
+        // once an active connection pins the gateway to the onboarded tenant.
+        using var configuredButInactiveAdmin = ClientWithToken(
+            Token(TenantConfiguredButNotAdmin, roles: [GatewayRoles.Administrator]));
+        using var rejected = await configuredButInactiveAdmin.GetAsync("/api/admin/session");
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+
+        using var activeTenantSession = await admin.GetAsync("/api/admin/session");
+        Assert.Equal(HttpStatusCode.OK, activeTenantSession.StatusCode);
     }
 
     [Fact]

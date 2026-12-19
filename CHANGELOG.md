@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Pinned Entra administrator onboarding: `Entra:AllowedTenants` is now honored only while no active Graph connection exists. After onboarding creates an active connection, a role-bearing admin token from another configured-but-inactive tenant is rejected; the active tenant remains accepted. Updated onboarding Security test, AUTHENTICATION.md, token-security residual gap and THR-01/TT-01 to partial. Backend 101 tests (60 Security) still pass.
+
 - Added optional `Gateway:Entra:GatewayAudienceAliases` exact-audience allowlist to support the same Entra API presenting both client-ID GUID and `api://` App ID URI audiences. Validator still requires primary `GatewayAudience` and rejects unlisted audiences; duplicates/whitespace normalized. Security test covers primary, alias and unrelated rejection. Backend 101 tests (60 Security); close token-security single-audience gap and update auth/deployment docs, counts and changelog.
 
 - Added explicit fail-closed Entra v1 token rejection: `ver=1.0` returns `token_version_unsupported` with v2 guidance before any metadata fetch or signature validation. Added Security regression asserting no metadata call. Backend suite now 100 tests (59 Security); update counts/evidence, authentication guidance and changelog.

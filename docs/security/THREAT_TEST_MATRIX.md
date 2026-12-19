@@ -6,7 +6,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 101 passed on 2026-12-19) 
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
 |---|---|---|---|---|---|
-| TT-01 | THR-01 | Integration (signed fixtures, two tenants) | `Token_from_tenant_outside_active_connections_and_configured_allowlist_is_rejected` covers unknown tenants only; no test for an **allowed** foreign tenant presenting the admin role | Missing | AGW-AUTH-001 |
+| TT-01 | THR-01 | Integration (signed fixtures, two tenants) | `Entra_admin_in_configured_tenant_can_onboard_first_connection_without_bootstrap_enabled_or_existing_graph_connection` additionally asserts a second configured-but-inactive tenant admin is rejected after first connection and active tenant remains accepted; multiple simultaneously active admin tenants remain unverified | Partial | AGW-AUTH-001 |
 | TT-02 | THR-11 | Integration: persisted key XML contains no plaintext master key when protection is configured; Production startup refuses unprotected keys | none | Missing | AGW-AUTH-002 |
 | TT-03 | THR-05 | Integration: approver `oid` equal to approval `UserObjectId` is refused with audit | none | Missing | AGW-APR-002 |
 | TT-04 | THR-05, THR-09 | Integration: per-endpoint minimum-role table; approver cannot PUT policy; auditor cannot approve | `Unauthenticated_and_read_only_scoped_calls_are_rejected_before_tool_execution` (agent vs admin only) | Missing | AGW-SEC-001, AGW-POL-004 |
@@ -43,8 +43,8 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 101 passed on 2026-12-19) 
 | Status | Count |
 |---|---:|
 | Exists | 9 |
-| Partial | 8 |
-| Missing | 14 |
+| Partial | 9 |
+| Missing | 13 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or
 Phase 3 in [PHASES.md](../planning/PHASES.md).

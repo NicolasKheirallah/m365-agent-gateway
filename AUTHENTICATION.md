@@ -96,6 +96,12 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
 Environment form: `Gateway__Entra__GatewayAudience`,
 `Gateway__Entra__GatewayAudienceAliases__0` (optional), `Gateway__Entra__AllowedClientIds__0`,
 `Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
+
+`AllowedTenants` is an **onboarding-only** administrator allowlist. It is honored only while the
+database has no active Graph connection; after a tenant connection is active, a role-bearing
+administrator token from another configured-but-inactive tenant is rejected. Multiple active
+connection tenants still share the global administrator surface pending full per-tenant admin
+pinning.
 `GatewayAudience` must equal the exact `aud` claim Entra issues. For a v2 API app (as exercised in
 the 2026-12-19 live run) this was the API app's **client-ID GUID**, not `api://<client-id>`; a
 v1/custom API audience can differ. Decode a test access token and configure the observed `aud` as

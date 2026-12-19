@@ -233,12 +233,13 @@ public sealed class GatewayAuthenticationHandler(
             .Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active)
             .Select(c => c.TenantId)
             .ToArrayAsync(Context.RequestAborted);
-        // Explicitly configured tenant GUIDs enable initial Entra-administrator onboarding on a
-        // fresh database before the first Graph connection exists. They do not grant agent/user
-        // access by themselves: non-admin tokens still require a registered active agent bound to
-        // an active Graph connection in the same tenant.
+        // Explicitly configured tenant GUIDs enable initial Entra-administrator onboarding only
+        // while no active Graph connection exists. Once a tenant is active, configured-but-inactive
+        // tenant GUIDs must not keep granting global administrator access. Non-admin tokens still
+        // require a registered active agent bound to an active Graph connection in the same tenant.
+        var onboardingTenants = activeConnectionTenants.Length == 0 ? entra.AllowedTenants : [];
         var allowedTenants = activeConnectionTenants
-            .Concat(entra.AllowedTenants)
+            .Concat(onboardingTenants)
             .Select(NormalizeGuidOrNull)
             .Where(id => id is not null)
             .Select(id => id!)

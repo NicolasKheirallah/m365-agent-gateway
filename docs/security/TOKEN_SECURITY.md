@@ -42,7 +42,11 @@ Tests: `EntraTokenValidationTests.cs` (17 signed-token/rollover cases).
 1. **No `xms_cc`/CAE.** Add `cp1` client capability for OBO and Mode A, and translate Graph
    `insufficient_claims` challenges into an MCP error carrying the claims challenge so the client can
    re-authenticate (AGW-AUTH-004).
-2. **Admin tenant pinning** (AGW-AUTH-001).
+2. **Admin tenant pinning (partially closed)** (AGW-AUTH-001): `AllowedTenants` onboarding is
+   honored only while no active Graph connection exists, so another configured-but-inactive
+   tenant's administrator is rejected once onboarding completes. With multiple active connection
+   tenants, an administrator token from one active tenant still reaches the global admin surface;
+   per-tenant administrative scoping remains open.
 
 ## Downstream token acquisition
 
