@@ -156,4 +156,17 @@ public sealed class DataProtectionKeyRingTests
             if (File.Exists(certificatePath)) File.Delete(certificatePath);
         }
     }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Data_directory_uses_owner_only_unix_permissions()
+    {
+        await using var factory = new TestGatewayFactory();
+        using var client = factory.CreateClient();
+        if (!OperatingSystem.IsWindows())
+        {
+            var mode = File.GetUnixFileMode(factory.DataDirectory);
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+        }
+    }
 }

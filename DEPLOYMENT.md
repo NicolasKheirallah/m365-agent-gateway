@@ -132,6 +132,10 @@ Environment variables use double underscores for configuration sections. See
   `Gateway__DataProtection__RequireEncryptedKeyRing=true` to refuse startup without a usable
   certificate. Without these the persisted key ring is unencrypted; protect the data volume and
   backups independently or configure certificate encryption. The PFX/password are secret inputs.
+  On Unix-like hosts the gateway applies owner-only `0700` to the created data directory (warns
+  if refused); on Windows restrict the data directory ACL and protect PFX/password and database
+  backups with OS controls. Enabling encryption does not re-encrypt existing key-ring items; plan
+  clearance/rotation of old token caches before retiring the previous key.
 - **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
   enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or
   creation, rotation resets the clock, and `0..3650` is accepted. Entra/OBO/delegated tokens are

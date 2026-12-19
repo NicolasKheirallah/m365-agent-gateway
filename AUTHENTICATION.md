@@ -443,8 +443,10 @@ file or password-backed private key is absent, the certificate is outside its va
 PKCS#12 password is wrong. Startup errors identify the configuration key without echoing the
 certificate password. Certificate paths may be absolute or relative to the
 server content root. Production deployments should set these values and keep the PFX/password
-outside the data volume and source control. This optional protection does not replace file
-permissions, volume encryption, backup controls or HSM/KMS-backed key management.
+outside the data volume and source control. On Unix-like hosts the gateway restricts the created
+data directory to owner-only `0700` permissions (warned if the filesystem refuses the change);
+Windows ACLs must be restricted by the operator. This does not replace volume encryption, backup
+controls, HSM/KMS-backed key management or key rotation/clearance of existing payloads.
 
 ## Token and secret handling checklist
 

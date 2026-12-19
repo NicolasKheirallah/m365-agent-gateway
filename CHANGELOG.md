@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Restricted created data directory on Unix-like hosts to owner-only 0700 permissions with warning if chmod fails (Windows ACLs operator-managed). Security integration verifies mode; docs clarify key-ring/backups and existing payload clearance. Backend 127 tests (85 Security); update counts/evidence/auth/deployment/ADR/inventory/changelog.
+
 - Added ADR 0013 documenting opt-in PKCS#12 Data Protection key-ring encryption, global agent-key max age/source CIDRs, audit/error behavior, Production diagnostics and residual limits. Updated ADR index, roadmap progress and ADR count; static verifiers pass with 126 backend tests unchanged.
 
 - Hardened key-ring certificate loading errors: wrap PKCS#12 CryptographicException in InvalidOperationException naming CertificatePath/CertificatePassword, preserving inner exception without echoing password. Security regression wrong-password startup asserts safe message and no secret in error text. Backend 126 tests (84 Security); update counts/evidence/auth/inventory/changelog.

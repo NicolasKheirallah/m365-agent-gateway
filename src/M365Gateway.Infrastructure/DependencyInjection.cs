@@ -39,6 +39,18 @@ public static class DependencyInjection
         var dataDirectory = configuration[$"{GatewaySettings.SectionName}:DataDirectory"] ?? "data";
         if (!Path.IsPathRooted(dataDirectory)) dataDirectory = Path.GetFullPath(Path.Combine(contentRootPath, dataDirectory));
         Directory.CreateDirectory(dataDirectory);
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(dataDirectory,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Warning: could not restrict data directory permissions for '{dataDirectory}'. Ensure only the gateway service account can read the database and Data Protection keys.");
+            }
+        }
 
         var connectionString = configuration.GetConnectionString("Gateway");
         if (string.IsNullOrWhiteSpace(connectionString))
