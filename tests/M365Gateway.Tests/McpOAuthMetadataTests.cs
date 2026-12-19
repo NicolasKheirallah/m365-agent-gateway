@@ -45,6 +45,10 @@ public sealed class McpOAuthMetadataTests
         Assert.Contains(
             "resource_metadata=\"https://gateway.example.test/.well-known/oauth-protected-resource/mcp\"",
             denied.Headers.WwwAuthenticate.ToString());
+
+        using var admin = await client.GetAsync("/api/admin/overview");
+        Assert.Equal(HttpStatusCode.Unauthorized, admin.StatusCode);
+        Assert.Equal("Bearer", admin.Headers.WwwAuthenticate.ToString());
     }
 
     [Fact]
