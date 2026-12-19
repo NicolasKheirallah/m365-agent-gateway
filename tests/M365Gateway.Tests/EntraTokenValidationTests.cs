@@ -109,6 +109,14 @@ public sealed class EntraTokenValidationTests : IDisposable
         Assert.True(accepted.Success, accepted.ErrorCode);
         Assert.Equal(1, source.Refreshes);
         Assert.Equal(rolled, accepted.Token!.RawToken);
+
+        source.FailRefreshAtCount = 2;
+        using var unavailableKey = RSA.Create(2048);
+        var duringOutage = rolloverAuthority.CreateToken(
+            TenantA, Audience, Client, signingKey: unavailableKey, keyId: "test-signing-key-during-outage");
+        var outage = await validator.ValidateAsync(duringOutage, Tenants, Clients, false, CancellationToken.None);
+        Assert.Equal("configuration_unavailable", outage.ErrorCode);
+        Assert.Equal(2, source.Refreshes);
     }
 
     [Fact]
@@ -415,9 +423,14 @@ public sealed class EntraTokenValidationTests : IDisposable
         OpenIdConnectConfiguration refreshed) : IEntraConfigurationSource
     {
         public int Refreshes { get; private set; }
+        public int? FailRefreshAtCount { get; set; }
 
-        public Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult(Refreshes > 0 ? refreshed : initial);
+        public Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            if (FailRefreshAtCount.HasValue && Refreshes >= FailRefreshAtCount.Value)
+                throw new InvalidOperationException("Metadata unavailable during rollover.");
+            return Task.FromResult(Refreshes > 0 ? refreshed : initial);
+        }
 
         public void RequestRefresh(string tenantId) => Refreshes++;
     }
