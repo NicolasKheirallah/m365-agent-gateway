@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Net;
+using System.Net.Http.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
@@ -85,6 +87,22 @@ public sealed class AuditAndApprovalUnitTests
         var approved = await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == pending.Id);
         Assert.Equal(ApprovalStatus.Approved, approved.Status);
         Assert.Equal("different-admin-id", approved.DecidedBy);
+
+        using var adminHttp = factory.CreateAdminClient();
+        var bootstrapBinding = binding with { UserObjectId = "bootstrap-admin", ArgumentsHash = "bootstrap-self-hash" };
+        var bootstrapPending = await approvals.CreatePendingAsync(
+            bootstrapBinding, "{}", 5, "self-test-http-request", CancellationToken.None);
+        using var httpDenied = await adminHttp.PostAsJsonAsync(
+            $"/api/admin/approvals/{bootstrapPending.Id}/approve", new { comment = "self through HTTP" });
+        Assert.Equal(HttpStatusCode.Forbidden, httpDenied.StatusCode);
+        using var body = JsonDocument.Parse(await httpDenied.Content.ReadAsStringAsync());
+        Assert.False(body.RootElement.GetProperty("success").GetBoolean());
+        Assert.Equal("self_approval_forbidden", body.RootElement.GetProperty("reasonCode").GetString());
+        var stillPending = await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == bootstrapPending.Id);
+        Assert.Equal(ApprovalStatus.Pending, stillPending.Status);
+        Assert.Null(stillPending.DecidedBy);
+        Assert.Contains(await db.AuditEvents.AsNoTracking().Where(e => e.ApprovalId == bootstrapPending.Id).ToListAsync(),
+            e => e.EventType == "approval.self_approval_denied" && e.ReasonCode == "self_approval_forbidden");
     }
 
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
