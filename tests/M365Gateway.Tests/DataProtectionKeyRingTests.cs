@@ -161,12 +161,53 @@ public sealed class DataProtectionKeyRingTests
     [Trait("Category", "Security")]
     public async Task Data_directory_uses_owner_only_unix_permissions()
     {
-        await using var factory = new TestGatewayFactory();
-        using var client = factory.CreateClient();
-        if (!OperatingSystem.IsWindows())
+        var created = Path.Combine(Path.GetTempPath(), $"m365-new-data-{Guid.NewGuid():N}");
+        try
         {
-            var mode = File.GetUnixFileMode(factory.DataDirectory);
-            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+            await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:DataDirectory"] = created,
+            });
+            using var client = factory.CreateClient();
+            if (!OperatingSystem.IsWindows())
+            {
+                var mode = File.GetUnixFileMode(created);
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(created)) Directory.Delete(created, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Existing_configured_data_directory_permissions_are_not_rewritten()
+    {
+        var existing = Path.Combine(Path.GetTempPath(), $"m365-existing-data-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(existing);
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(existing,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+            }
+            var before = OperatingSystem.IsWindows() ? (UnixFileMode)0 : File.GetUnixFileMode(existing);
+            await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:DataDirectory"] = existing,
+            });
+            using var client = factory.CreateClient();
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Equal(before, File.GetUnixFileMode(existing));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(existing)) Directory.Delete(existing, recursive: true);
         }
     }
 }

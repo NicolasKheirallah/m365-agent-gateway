@@ -444,8 +444,9 @@ PKCS#12 password is wrong. Startup errors identify the configuration key without
 certificate password. Certificate paths may be absolute or relative to the
 server content root. Production deployments should set these values and keep the PFX/password
 outside the data volume and source control. On Unix-like hosts the gateway restricts the created
-data directory to owner-only `0700` permissions (warned if the filesystem refuses the change);
-Windows ACLs must be restricted by the operator. This does not replace volume encryption, backup
+newly created data directory to owner-only `0700` permissions (warned if the filesystem refuses the
+change). Pre-existing configured directories keep their existing mode; Windows ACLs and pre-created
+directory permissions must be restricted/verified by the operator. This does not replace volume encryption, backup
 controls, HSM/KMS-backed key management or key rotation/clearance of existing payloads.
 
 ## Token and secret handling checklist

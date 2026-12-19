@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Fixed owner-only Unix data-directory hardening to apply only to directories created by the process; pre-existing/configured directories are never chmodded (avoids changing mounts or root). Security test creates a pre-existing 0750-style directory, starts gateway and verifies mode unchanged; newly created test overrides DataDirectory. Backend 128 tests (86 Security); update docs/evidence/counts/changelog.
+
 - Restricted created data directory on Unix-like hosts to owner-only 0700 permissions with warning if chmod fails (Windows ACLs operator-managed). Security integration verifies mode; docs clarify key-ring/backups and existing payload clearance. Backend 127 tests (85 Security); update counts/evidence/auth/deployment/ADR/inventory/changelog.
 
 - Added ADR 0013 documenting opt-in PKCS#12 Data Protection key-ring encryption, global agent-key max age/source CIDRs, audit/error behavior, Production diagnostics and residual limits. Updated ADR index, roadmap progress and ADR count; static verifiers pass with 126 backend tests unchanged.

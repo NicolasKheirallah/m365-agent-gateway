@@ -52,7 +52,7 @@ require(Boolean(liveMatch) && Number(liveMatch?.[1]) <= 3, 'Live integration rea
 require(Boolean(prodMatch) && Number(prodMatch?.[1]) <= 3, 'Production readiness must be scored low (<=3.0) and explicit');
 
 // Evidence table must cite observed checks, with counts matching actual artifacts.
-for (const token of ['127 passed', '25 passed', '13 passed', '3 passed', '16/16 Rego PASS', '0 violations on 6 surfaces', '27 shared parity cases', '85 Security tests', '8 Mode A tests', '11 MCP tests', '274 checks passed']) {
+for (const token of ['128 passed', '25 passed', '13 passed', '3 passed', '16/16 Rego PASS', '0 violations on 6 surfaces', '27 shared parity cases', '86 Security tests', '8 Mode A tests', '11 MCP tests', '274 checks passed']) {
   require(text.includes(token), `Evidence table missing observed check: ${token}`);
 }
 const researchCount = filesIn('docs/research').filter((name) => name.endsWith('.md') && name !== 'README.md').length;

@@ -38,8 +38,9 @@ public static class DependencyInjection
 
         var dataDirectory = configuration[$"{GatewaySettings.SectionName}:DataDirectory"] ?? "data";
         if (!Path.IsPathRooted(dataDirectory)) dataDirectory = Path.GetFullPath(Path.Combine(contentRootPath, dataDirectory));
+        var dataDirectoryExisted = Directory.Exists(dataDirectory);
         Directory.CreateDirectory(dataDirectory);
-        if (!OperatingSystem.IsWindows())
+        if (!dataDirectoryExisted && !OperatingSystem.IsWindows())
         {
             try
             {
