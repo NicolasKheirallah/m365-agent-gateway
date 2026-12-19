@@ -125,7 +125,7 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    role only to dedicated audit identities: it can query/export/verify audit and list approval
    metadata, but receives `403` for decrypted approval detail, mutations and other admin views.
    `AdminTenantIds` pins both roles. A custom administrator role alias is canonicalized internally;
-   blank or reserved (`Gateway.Agent`/`Gateway.Auditor`) aliases fail startup. Auditors are global
+   blank, padded or case-variant reserved (`Gateway.Agent`/`Gateway.Auditor`) aliases fail startup. Auditors are global
    metadata readers: there is no per-tenant or per-approval grant model and no dedicated auditor
    console view yet.
 7. **Re-run verification after changes.** Restart in the target environment, inspect the findings

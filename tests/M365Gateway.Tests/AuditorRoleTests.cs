@@ -156,7 +156,11 @@ public sealed class AuditorRoleTests : IDisposable
     [Fact]
     public async Task Empty_or_reserved_configured_administrator_roles_fail_startup()
     {
-        foreach (var role in new[] { "", " ", GatewayRoles.Agent, GatewayRoles.Auditor })
+        foreach (var role in new[]
+        {
+            "", " ", " Gateway.Administrator ", GatewayRoles.Agent, GatewayRoles.Auditor,
+            "gateway.agent", "gateway.auditor",
+        })
         {
             await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
             {

@@ -157,8 +157,8 @@ decrypted arguments, all mutations, security/diagnostics/settings/agent/policy v
 to both roles. The administrator role name is configured by `Gateway:Admin:AdministratorRole` (default
 `Gateway.Administrator`); validated administrator tokens are canonicalized to the gateway's
 internal administrator role for authorization, independent of custom alias naming. Empty,
-whitespace, `Gateway.Agent`, or `Gateway.Auditor` values for `AdministratorRole` fail startup so
-auditor tokens cannot be elevated by misconfiguration. Auditors always use the fixed exact
+whitespace, surrounding-whitespace, or case-variant `Gateway.Agent`/`Gateway.Auditor` values for
+`AdministratorRole` fail startup so auditor tokens cannot be elevated by misconfiguration. Auditors always use the fixed exact
 `Gateway.Auditor` role. Both token types still require allowed client and tenant validation; any
 other valid user token is considered for OBO agent mapping.
 

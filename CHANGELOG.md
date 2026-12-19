@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Tightened admin role alias startup validation: reject surrounding whitespace and case-insensitive reserved Gateway.Agent/Gateway.Auditor variants in addition to blanks. Extended Security test values. 136 backend tests (94 Security) pass; docs/evidence/changelog updated; no count change.
+
 - Refreshed scorecard audit/observability area 8→8.5 for optional read-only auditor role, custom admin role canonicalization/reserved-role startup rejection and 136-test evidence; offline mean 8.7→8.8. Live/production readiness stay 3.0/NOT production-ready. Added least-privilege Entra role step to OPERATIONS runbook; docs/static verifiers pass. No test count change.
 
 - Fixed configurable `Gateway:Admin:AdministratorRole`: non-default custom admin role tokens previously failed canonical authorization checks. Handler now canonicalizes validated admin to `Gateway.Administrator` principal/claim for policies. Startup rejects blank/whitespace or reserved `Gateway.Agent`/`Gateway.Auditor` admin role names to prevent auditor elevation by misconfiguration. Security tests verify custom alias gets admin session, auditor stays non-admin audit-only, invalid values fail startup. Backend 136 tests (94 Security); update counts/evidence/auth/deployment/inventory/changelog.
