@@ -155,6 +155,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Eighth private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): five-minute session TTL from real Entra consent; pre-expiry profile tool completed with encrypted cache and MSAL account id present; at expiry old session token rejected `401`, admin view reported `expired`; background maintenance scrub emptied cache/account id 43 s after expiry while retaining metadata/`RevokedAt=null`; audit chain valid with 8 events including session issued, tool invocation and auth failure; zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP), temp secrets/config/data removed. Mode A expiry rejection and encrypted-cache scrub now live-validated; MFA/CA challenge-denial and wrong-tenant/issuer paths remain unverified.
 
+- Ninth private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): one-minute authorization-request TTL; real Entra consent accepted after TTL elapsed; gateway callback rendered Delegated sign-in failed / request invalid or expired; admin sessions empty, zero session rows, request unconsumed and no exchange; audit chain valid with 6 events including authorization requested and failed; zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP), temp secrets/config/data removed. Authorization-request expiry rejection now live-validated; real MFA/CA challenge-denial, wrong-tenant/issuer, ManagedIdentity and other tenants remain unverified.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

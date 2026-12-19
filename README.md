@@ -8,7 +8,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 > OBO), and Mode C (application permissions, client secret, certificate and assertion credentials) paths were live-validated on 2026-12-19 in one private
 > tenant using ephemeral apps that were deleted afterward ([sanitized report](docs/LIVE_VALIDATION.md)).
 > All eleven reviewed tools are now live-exercised (including an approval-gated Teams channel message); broader Teams workflows, Work IQ, MFA/CA challenge-denial
-> and wrong-tenant paths and other tenants are unverified (five-minute Mode A expiry rejection and cache scrub were live-validated), and Docker/Compose/Helm/Kubernetes runtime was **not run**.
+> and wrong-tenant paths and other tenants are unverified (authorization-request expiry, five-minute session expiry rejection and cache scrub were live-validated), and Docker/Compose/Helm/Kubernetes runtime was **not run**.
 > Read [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) before relying on it.
 
 ## What is in this repository

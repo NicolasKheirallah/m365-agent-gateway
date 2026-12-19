@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Eight sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Nine sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -301,3 +301,29 @@ live-unverified. Overall status remains **not production-ready**.
   now live-validated. MFA/Conditional Access challenge/denial, wrong-tenant/issuer tokens,
   Gateway.Administrator Entra-role tokens, managed identity, other tenants and multi-node runtime
   remain live-unverified. Overall status remains **not production-ready**.
+
+
+## Ninth run — one-minute live Mode A authorization-request expiry (2026-12-19, 02:00–02:02 UTC)
+
+- **Setup:** dedicated ephemeral app with loopback callback and only delegated `User.Read`;
+  isolated gateway on loopback 5096 with fresh data, Mode A enabled,
+  `AuthorizationRequestTtlMinutes=1` (minimum allowed), one agent/policy exposing only
+  `m365_user_profile`.
+- **Observed:** real Entra authorization URL was generated and stored as a hashed state row with
+  a protected PKCE verifier and `ExpiresAt=CreatedAt+60s`. The URL was opened only after the
+  60-second request TTL had elapsed, the admin account was selected, and consent was accepted.
+  Gateway callback rejected it with **“Delegated sign-in failed — The delegated sign-in request
+  is invalid or has expired. Start a new sign-in.”**
+- **State and audit:** admin delegated-session list was empty and `DelegatedSessions` count was
+  zero; the expired authorization request remained unconsumed with `ConsumedAt=null` and no
+  token exchange occurred. Audit chain verified 6 events including
+  `delegated.authorization_requested` and `delegated.authorization_failed`; zero `eyJ` markers
+  in audit/data files. Expired/abandoned authorization requests (with encrypted PKCE verifiers)
+  are pruned after 24 hours when a later authorization request starts, as documented.
+- **Cleanup:** ephemeral app deleted (`204`; zero residual app/service principal); gateway
+  stopped; temp app secret/config/agent/data removed; listener closed; Chrome restored. No
+  session, token, email, Teams message, or other tenant side effect was created.
+- **Coverage:** one-minute authorization-request expiry rejection is now live-validated. Real
+  MFA/Conditional Access challenge/denial, wrong-tenant/issuer tokens,
+  Gateway.Administrator Entra-role tokens, managed identity, other tenants and multi-node
+  runtime remain live-unverified. Overall status remains **not production-ready**.

@@ -222,7 +222,8 @@ short-lived RS256 assertion for app-only `m365_list_sites`/`m365_get_site`. A si
 one approval-gated synthetic Teams channel message with only `ChannelMessage.Send`; a seventh
 run cancelled real Entra consent and confirmed no session/credential was issued and the callback
 denial was audited; an eighth run waited out a five-minute session TTL (expired token rejected
-`401`, background sweep scrubbed encrypted cache/account id). All eleven reviewed tools are now live-exercised. See
+`401`, background sweep scrubbed encrypted cache/account id), and a ninth run completed consent
+after a one-minute authorization-request TTL (callback rejected expired request, no session issued). All eleven reviewed tools are now live-exercised. See
 [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). Not yet live-validated:
 broader Teams workflows (replies/attachments/edits/deletes), `ManagedIdentity` credentials,
 Gateway.Administrator Entra tokens, MFA/Conditional Access challenge/denial and wrong-tenant
