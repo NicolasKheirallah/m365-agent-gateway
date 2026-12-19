@@ -243,6 +243,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Pinned all Dockerfile base images to multi-architecture manifest digests resolved from Docker Hub/MCR: Node 22-bookworm-slim `sha256:bb1bfa8e…`, .NET SDK 10.0 `sha256:75e4e163…`, ASP.NET 10.0 runtime `sha256:48d99854…`; `verify-deploy` passes 274 static checks (Docker build itself unexecuted locally, no Docker runtime). SBOM and signed images remain open.
 
+- Added `scripts/verify-sbom.mjs`: builds deterministic path-free CycloneDX 1.5 JSON from resolved NuGet inventory (`dotnet list ... --format json`) and pnpm workspace license/version data, deduplicates 387 components (98 NuGet, 289 npm), asserts uniqueness/readback and writes ignored `artifacts/sbom.cdx.json` (deterministic SHA-256 `b82ee370…`). Local inventory only; not validated by a dedicated CycloneDX schema/signing tool. Update roadmap/scorecard.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
