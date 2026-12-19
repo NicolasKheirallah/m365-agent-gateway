@@ -102,6 +102,10 @@ if (earlySettings.Concurrency.MaxInFlightPerAgent is < 0 or > 1000)
 {
     throw new InvalidOperationException("Gateway:Concurrency:MaxInFlightPerAgent must be between 0 (disabled) and 1000.");
 }
+if (earlySettings.Approvals.MaxPendingPerUser is < 1 or > 1000)
+{
+    throw new InvalidOperationException("Gateway:Approvals:MaxPendingPerUser must be between 1 and 1000.");
+}
 if (earlySettings.DelegatedOAuth.AllowedUserObjectIds.Any(id => !Guid.TryParse(id?.Trim(), out _)))
 {
     throw new InvalidOperationException("Gateway:DelegatedOAuth:AllowedUserObjectIds must contain only GUID user object IDs.");

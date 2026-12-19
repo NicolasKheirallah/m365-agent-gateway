@@ -94,7 +94,7 @@ OAuth client flow are not implemented.
 | `completed` | Tool result validated and sanitized | `false` |
 | `approval_required` | Write (or approval-required tool) paused; inspect `approval.approvalId`, approve in admin console, then retry identical arguments | `false` |
 | `validation_error` | Unknown tool or input schema failure (safe message, no secret values) | `true` |
-| `denied` | Policy or structural invariant denied; `error.details.reasonCode` gives a safe code | `true` |
+| `denied` | Policy or structural invariant denied; `error.details.reasonCode` gives a safe code. `approval_queue_full` means the agent's (20) or the requesting user's (`Gateway:Approvals:MaxPendingPerUser`, default 10) pending approval cap is reached | `true` |
 | `rate_limited` | Per-agent/category limit exceeded; `error.details.retryAfterSeconds` | `true` |
 | `permission_denied` | Missing consent/effective permission; no token fallback | `true` |
 | `authentication_error` | Auth-context mismatch or unavailable token/timeout | `true` |

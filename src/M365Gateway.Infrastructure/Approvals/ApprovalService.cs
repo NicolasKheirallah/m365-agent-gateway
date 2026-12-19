@@ -3,8 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using M365Gateway.Core.Auth;
 using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Security;
 
@@ -24,7 +26,7 @@ public sealed record ApprovalBinding(
     string ArgumentsHash);
 
 public sealed record ApprovalOperationResult(bool Success, ApprovalEntity? Approval, string ReasonCode, string Message);
-public sealed class ApprovalCapacityExceededException() : Exception("The agent has reached the pending approval limit.");
+public sealed class ApprovalCapacityExceededException() : Exception("The pending approval limit has been reached.");
 
 public sealed record ApprovalDetails(ApprovalEntity Approval, string ArgumentsJson);
 
@@ -89,10 +91,20 @@ public sealed class ApprovalService(
     GatewayDbContext db,
     IPayloadProtector protector,
     TimeProvider timeProvider,
-    IAuditService audit)
+    IAuditService audit,
+    IOptions<GatewaySettings> settings)
 {
     private const string ArgumentPurpose = "approval-arguments-v1";
     public const int MaxPendingPerAgent = 20;
+
+    /// <summary>
+    /// Application-mode calls carry a synthetic "application:" subject and calls without a signed-in
+    /// user carry an empty one. Neither is a person, so only the per-agent cap applies to them.
+    /// </summary>
+    public static bool CarriesUserIdentity(ApprovalBinding binding) =>
+        binding.AuthenticationMode != AuthenticationMode.Application &&
+        !string.IsNullOrWhiteSpace(binding.UserObjectId) &&
+        !binding.UserObjectId.StartsWith("application:", StringComparison.Ordinal);
 
     public static bool IsSelfApproval(ApprovalEntity approval, string adminId) =>
         !string.IsNullOrWhiteSpace(approval.UserObjectId) &&
@@ -134,6 +146,15 @@ public sealed class ApprovalService(
             var pendingCount = await db.Approvals.CountAsync(
                 a => a.AgentId == binding.AgentId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now, ct);
             if (pendingCount >= MaxPendingPerAgent) throw new ApprovalCapacityExceededException();
+            if (CarriesUserIdentity(binding))
+            {
+                // Counted in the same serialized section as the agent cap, so concurrent creation cannot
+                // exceed either bound. Decided or expired requests leave the count automatically.
+                var pendingForUser = await db.Approvals.CountAsync(
+                    a => a.TenantId == binding.TenantId && a.UserObjectId == binding.UserObjectId &&
+                         a.Status == ApprovalStatus.Pending && a.ExpiresAt > now, ct);
+                if (pendingForUser >= settings.Value.Approvals.MaxPendingPerUser) throw new ApprovalCapacityExceededException();
+            }
 
             var entity = new ApprovalEntity
             {

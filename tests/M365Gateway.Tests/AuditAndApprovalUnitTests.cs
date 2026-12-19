@@ -116,7 +116,7 @@ public sealed class AuditAndApprovalUnitTests
         var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
         var agent = await db.Agents.AsNoTracking().FirstAsync();
         ApprovalBinding Binding(int index) => new(
-            agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-queue-test", "queue-user",
+            agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-queue-test", $"queue-user-{index}",
             "queue-client", AuthenticationMode.OnBehalfOf, "m365_send_email", "1.0.0", $"queue-hash-{index}");
 
         for (var index = 0; index < ApprovalService.MaxPendingPerAgent; index++)
@@ -160,7 +160,7 @@ public sealed class AuditAndApprovalUnitTests
                 {
                     await approvals.CreatePendingAsync(new ApprovalBinding(
                         agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-concurrent-queue",
-                        "concurrent-user", "concurrent-client", AuthenticationMode.OnBehalfOf,
+                        $"concurrent-user-{index}", "concurrent-client", AuthenticationMode.OnBehalfOf,
                         "m365_send_email", "1.0.0", $"concurrent-queue-hash-{index}"), "{}", 15,
                         $"concurrent-{index}", CancellationToken.None);
                     return true;
@@ -190,7 +190,7 @@ public sealed class AuditAndApprovalUnitTests
         var agent = await db.Agents.AsNoTracking().FirstAsync();
         ApprovalBinding Binding(string suffix) => new(
             agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-expiry-queue",
-            "expiry-user", "expiry-client", AuthenticationMode.OnBehalfOf,
+            $"expiry-user-{suffix}", "expiry-client", AuthenticationMode.OnBehalfOf,
             "m365_send_email", "1.0.0", $"expiry-hash-{suffix}");
 
         for (var index = 0; index < ApprovalService.MaxPendingPerAgent; index++)
@@ -208,6 +208,155 @@ public sealed class AuditAndApprovalUnitTests
             a.Status == ApprovalStatus.Pending && a.ExpiresAt > factory.Clock.GetUtcNow()));
         // Expiry is enforced by time/status queries; old rows stay Pending until the expiry worker marks them.
         Assert.Equal(21, await db.Approvals.CountAsync(a => a.AgentId == agent.Id && a.Status == ApprovalStatus.Pending));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Per_user_pending_cap_refuses_the_eleventh_request_across_agents_and_leaves_other_users_unaffected()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var agent = await db.Agents.AsNoTracking().FirstAsync();
+        var otherAgent = await db.Agents.AsNoTracking().SingleAsync(a => a.Id != agent.Id);
+        ApprovalBinding Binding(AgentEntity target, string user, string suffix) => new(
+            target.Id, target.PolicyId, 1, target.ConnectionId, "tenant-user-cap", user,
+            "user-cap-client", AuthenticationMode.OnBehalfOf, "m365_send_email", "1.0.0", $"user-cap-{suffix}");
+
+        for (var index = 0; index < 10; index++)
+        {
+            // The cap is per user, so one user's requests spread over two agents still count together.
+            var target = index % 2 == 0 ? agent : otherAgent;
+            await approvals.CreatePendingAsync(Binding(target, "cap-user", index.ToString()), "{}", 15, $"user-cap-{index}", CancellationToken.None);
+        }
+        await Assert.ThrowsAsync<ApprovalCapacityExceededException>(() =>
+            approvals.CreatePendingAsync(Binding(agent, "cap-user", "overflow"), "{}", 15, "user-cap-overflow", CancellationToken.None));
+        Assert.Equal(10, await db.Approvals.CountAsync(a => a.UserObjectId == "cap-user" && a.Status == ApprovalStatus.Pending));
+
+        var otherUser = await approvals.CreatePendingAsync(Binding(agent, "cap-other-user", "other"), "{}", 15, "user-cap-other", CancellationToken.None);
+        Assert.Equal("cap-other-user", otherUser.UserObjectId);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Per_user_pending_cap_is_released_by_a_decision_and_by_expiry()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var agent = await db.Agents.AsNoTracking().FirstAsync();
+        ApprovalBinding Binding(string suffix) => new(
+            agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-release-cap", "release-user",
+            "release-client", AuthenticationMode.OnBehalfOf, "m365_send_email", "1.0.0", $"release-hash-{suffix}");
+
+        var first = await approvals.CreatePendingAsync(Binding("0"), "{}", 15, "release-0", CancellationToken.None);
+        for (var index = 1; index < 10; index++)
+        {
+            await approvals.CreatePendingAsync(Binding(index.ToString()), "{}", 15, $"release-{index}", CancellationToken.None);
+        }
+        await Assert.ThrowsAsync<ApprovalCapacityExceededException>(() =>
+            approvals.CreatePendingAsync(Binding("blocked"), "{}", 15, "release-blocked", CancellationToken.None));
+
+        var rejected = await approvals.RejectAsync(first.Id, "different-admin-id", "not needed", "release-reject", CancellationToken.None);
+        Assert.True(rejected.Success, rejected.ReasonCode);
+        var afterDecision = await approvals.CreatePendingAsync(Binding("after-decision"), "{}", 15, "release-after-decision", CancellationToken.None);
+        Assert.NotNull(afterDecision);
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(16));
+        var afterExpiry = await approvals.CreatePendingAsync(Binding("after-expiry"), "{}", 15, "release-after-expiry", CancellationToken.None);
+        Assert.Equal("release-user", afterExpiry.UserObjectId);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Concurrent_requests_for_one_user_cannot_exceed_the_per_user_cap()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        List<AgentEntity> agents;
+        using (var lookupScope = factory.Services.CreateScope())
+        {
+            var lookup = lookupScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            agents = await lookup.Agents.AsNoTracking().OrderBy(a => a.Id).Take(2).ToListAsync();
+        }
+        Assert.Equal(2, agents.Count);
+        var tasks = Enumerable.Range(0, 30).Select(async index =>
+        {
+            using var scope = factory.Services.CreateScope();
+            var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+            var agent = agents[index % 2];
+            try
+            {
+                await approvals.CreatePendingAsync(new ApprovalBinding(
+                    agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-concurrent-user-cap",
+                    "concurrent-cap-user", "concurrent-client", AuthenticationMode.OnBehalfOf,
+                    "m365_send_email", "1.0.0", $"concurrent-user-cap-hash-{index}"), "{}", 15,
+                    $"concurrent-user-cap-{index}", CancellationToken.None);
+                return true;
+            }
+            catch (ApprovalCapacityExceededException)
+            {
+                return false;
+            }
+        }).ToArray();
+        var results = await Task.WhenAll(tasks);
+        Assert.Equal(10, results.Count(created => created));
+        Assert.Equal(20, results.Count(created => !created));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Calls_without_a_user_identity_are_subject_only_to_the_per_agent_cap()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var agent = await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().Agents.AsNoTracking().FirstAsync();
+        ApprovalBinding Binding(string userObjectId, AuthenticationMode mode, string suffix) => new(
+            agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-no-user", userObjectId,
+            "no-user-client", mode, "m365_send_email", "1.0.0", $"no-user-hash-{suffix}");
+
+        // Twelve calls with an empty user and eight application-mode calls (synthetic principal) all
+        // exceed a per-user cap of 10 if it were applied, yet all 20 fit under the per-agent cap.
+        for (var index = 0; index < 12; index++)
+        {
+            await approvals.CreatePendingAsync(Binding(string.Empty, AuthenticationMode.OnBehalfOf, $"empty-{index}"), "{}", 15, $"no-user-{index}", CancellationToken.None);
+        }
+        for (var index = 0; index < 8; index++)
+        {
+            await approvals.CreatePendingAsync(Binding("application:" + agent.ConnectionId, AuthenticationMode.Application, $"app-{index}"), "{}", 15, $"app-{index}", CancellationToken.None);
+        }
+        await Assert.ThrowsAsync<ApprovalCapacityExceededException>(() =>
+            approvals.CreatePendingAsync(Binding(string.Empty, AuthenticationMode.OnBehalfOf, "overflow"), "{}", 15, "no-user-overflow", CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Per_user_pending_cap_is_configurable_under_gateway_approvals_settings()
+    {
+        using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:Approvals:MaxPendingPerUser"] = "3",
+        });
+        using var _ = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var agent = await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().Agents.AsNoTracking().FirstAsync();
+        ApprovalBinding Binding(int index) => new(
+            agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-config-cap", "config-user",
+            "config-client", AuthenticationMode.OnBehalfOf, "m365_send_email", "1.0.0", $"config-hash-{index}");
+
+        for (var index = 0; index < 3; index++)
+        {
+            await approvals.CreatePendingAsync(Binding(index), "{}", 15, $"config-{index}", CancellationToken.None);
+        }
+        await Assert.ThrowsAsync<ApprovalCapacityExceededException>(() =>
+            approvals.CreatePendingAsync(Binding(3), "{}", 15, "config-overflow", CancellationToken.None));
     }
 
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor

@@ -151,6 +151,13 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    approve an action they initiated (403 `self_approval_forbidden`; request remains pending).
    Approval decisions and self-denial audits identify dedicated approver tokens with
    `actorType=Approver` and `actorId=<object id>`; admin token decisions remain `Administrator`.
+10. **Size the pending approval queue.** A new approval request is refused with `denied` and
+   `approval_queue_full` when the agent already holds 20 pending requests, or when the requesting
+   user already holds `Gateway__Approvals__MaxPendingPerUser` pending requests across all agents
+   (accepted `1..1000`; default `10`). Only pending, unexpired requests count, so decisions and
+   expiry release capacity. Application-mode calls and calls without a signed-in user are subject
+   only to the per-agent cap. Identical requests reuse the existing pending approval and do not
+   consume capacity.
 9. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,

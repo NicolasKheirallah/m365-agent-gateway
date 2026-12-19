@@ -591,7 +591,7 @@ public sealed class McpProtocolTests
         {
             await approvals.CreatePendingAsync(new ApprovalBinding(
                 seededAgent.Id, seededAgent.PolicyId, 1, seededAgent.ConnectionId, "queue-test-tenant",
-                "queue-test-user", "queue-test-client", AuthenticationMode.OnBehalfOf,
+                $"queue-test-user-{index}", "queue-test-client", AuthenticationMode.OnBehalfOf,
                 "m365_send_email", "1.0.0", $"queue-capacity-hash-{index}"), "{}", 15, $"queue-{index}", CancellationToken.None);
         }
 

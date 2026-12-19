@@ -548,7 +548,7 @@ public sealed class ToolExecutionPipeline(
                     reasonCode = "approval_queue_full";
                     return await FinishAsync(
                         ToolResultStatuses.Denied,
-                        new ToolError("approval_queue_full", "This agent has reached the limit of pending approval requests. Resolve or wait for existing approvals to expire before requesting more.", "approval"),
+                        new ToolError("approval_queue_full", "The pending approval limit for this agent or requesting user has been reached. Resolve or wait for existing approvals to expire before requesting more.", "approval"),
                         null, null, "gateway", false, null, "policy_denied");
                 }
                 reasonCode = "approval_required";
