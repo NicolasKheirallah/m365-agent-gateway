@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Extended Host-filtering Security integration to verify default IPv6 loopback `[::1]:5080` is accepted alongside localhost/127.0.0.1. No test-count change (117 passed / Security 75); update TT-26 evidence/changelog.
+
 - Bounded provider response property names: `MaxPropertyNameLength=512`, checked before key normalization/writing so oversized names fail `response_too_large` instead of buffering/writing unbounded JSON field names. Added 513-char key regression. 117 backend tests (75 Security); no count change.
 
 - Added `MaxObjectProperties=2000` bound to response sanitizer so wide provider objects fail early with `response_too_large` before scanning unbounded properties. Regression separates the 2001-property cap from the incremental 512 KiB byte bound using 100 x 8192-byte fields. 117 backend tests (75 Security); no count change.

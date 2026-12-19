@@ -24,6 +24,11 @@ public sealed class HostFilteringTests
         using var good = await client.SendAsync(allowed);
         Assert.Equal(HttpStatusCode.OK, good.StatusCode);
 
+        using var ipv6 = new HttpRequestMessage(HttpMethod.Get, "/health/live");
+        ipv6.Headers.Host = "[::1]:5080";
+        using var ipv6Good = await client.SendAsync(ipv6);
+        Assert.Equal(HttpStatusCode.OK, ipv6Good.StatusCode);
+
         // Untrusted forwarding headers cannot override the validated Host header.
         using var forwarded = new HttpRequestMessage(HttpMethod.Get, "/health/live");
         forwarded.Headers.Host = "127.0.0.1:5080";
