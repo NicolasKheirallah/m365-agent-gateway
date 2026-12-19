@@ -56,6 +56,16 @@ public sealed class DiagnosticsAndSecurityOverviewTests
     public async Task Audit_export_is_an_attachment_with_bounded_metadata_and_filters()
     {
         using var factory = new TestGatewayFactory();
+        using (var anonymous = factory.CreateClient())
+        using (var anonymousResponse = await anonymous.GetAsync("/api/admin/audit/export"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
+        }
+        using (var agent = factory.CreateAgentClient())
+        using (var agentResponse = await agent.GetAsync("/api/admin/audit/export"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, agentResponse.StatusCode);
+        }
         using var admin = factory.CreateAdminClient();
         using var response = await admin.GetAsync("/api/admin/audit/export");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

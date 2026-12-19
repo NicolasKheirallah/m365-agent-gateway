@@ -133,6 +133,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Playwright Activity E2E now downloads the filtered audit export through the real console and gateway, checks the `m365-audit-export-YYYYMMDDTHHMMSSZ.json` attachment filename, parses the downloaded JSON, verifies formatVersion/maxRows/exported count/items length/totalMatching consistency, and asserts the export status message. Closes the previous mocked-only download test gap.
 
+- Audit export integration test now explicitly asserts anonymous requests receive `401` and a valid agent API key receives `403` before admin download checks; confirms export stays inside the admin-only group.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
