@@ -6,8 +6,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.EntityFrameworkCore;
+using M365Gateway.Core.Auth;
 using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Approvals;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Dev;
 using M365Gateway.Tests.TestSupport;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -562,5 +566,32 @@ public sealed class McpProtocolTests
         Assert.True(profile.Raw.IsError);
         Assert.Equal(ToolResultStatuses.Denied, profile.Envelope.Status);
         Assert.Equal("policy_denied", profile.Envelope.Error?.Code);
+    }
+
+    [Fact]
+    public async Task Twenty_first_distinct_pending_approval_returns_denied_queue_full_without_provider_execution()
+    {
+        using var factory = new TestGatewayFactory();
+        await using var agent = await ConnectAsync(factory, factory.AgentKey);
+        using var scope = factory.Services.CreateScope();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var seededAgent = await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().Agents.AsNoTracking()
+            .SingleAsync(a => a.Id == DevDataSeeder.StandardAgentId);
+        for (var index = 0; index < 20; index++)
+        {
+            await approvals.CreatePendingAsync(new ApprovalBinding(
+                seededAgent.Id, seededAgent.PolicyId, 1, seededAgent.ConnectionId, "queue-test-tenant",
+                "queue-test-user", "queue-test-client", AuthenticationMode.OnBehalfOf,
+                "m365_send_email", "1.0.0", $"queue-capacity-hash-{index}"), "{}", 15, $"queue-{index}", CancellationToken.None);
+        }
+
+        var overflow = await CallAsync(agent, "m365_send_email", EmailArgs("Queue capacity request 20"));
+
+        Assert.Equal(ToolResultStatuses.Denied, overflow.Envelope.Status);
+        Assert.Equal("approval_queue_full", overflow.Envelope.Error?.Code);
+        Assert.Equal("approval", overflow.Envelope.Error?.Category);
+        Assert.Null(overflow.Envelope.Approval);
+        var pending = await GetAdminJsonAsync(factory, "/api/admin/approvals?status=pending");
+        Assert.Equal(20, pending.GetArrayLength());
     }
 }
