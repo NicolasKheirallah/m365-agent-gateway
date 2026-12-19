@@ -978,6 +978,13 @@ public static class AdminEndpoints
                 "A key-ring certificate is configured, but production startup will not refuse to run if it is later removed or misconfigured.",
                 "Set Gateway:DataProtection:RequireEncryptedKeyRing=true so missing, invalid or expired key-ring certificates fail startup."));
         }
+        if (environment.IsProduction() && settings.Value.AgentKeys.MaxAgeDays == 0)
+        {
+            findings.Add(new FindingView("medium", "agent_key_lifetime_unbounded",
+                "Local agent API keys have no maximum lifetime",
+                "Gateway:AgentKeys:MaxAgeDays is disabled. Agents using local m365agt_ API keys are not forced to rotate by this gateway, so a copied key remains usable until an administrator revokes or rotates it.",
+                "Set Gateway:AgentKeys:MaxAgeDays to a bounded rotation period (for example 90 days), configure AllowedSourceCidrs where practical, and plan administrator-driven key rotation."));
+        }
 
         foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))
         {

@@ -102,6 +102,8 @@ CIDR prefixes (IPv4 or IPv6) allowed to use local agent keys. Empty disables the
 entries fail startup; resolved source IP comes from the trusted-proxy-aware resolver and matching
 is fail-closed. An unmatched source returns generic `401` with audit reason
 `agent_source_not_allowed`. These are global policies, not per-agent expiry or per-agent CIDR.
+In Production, `/api/admin/security` reports medium `agent_key_lifetime_unbounded` while
+`MaxAgeDays=0`, including bounded-rotation remediation.
 
 Environment form: `Gateway__Entra__GatewayAudience`,
 `Gateway__Entra__GatewayAudienceAliases__0` (optional), `Gateway__Entra__AllowedClientIds__0`,

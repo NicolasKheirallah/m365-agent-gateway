@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Production `/api/admin/security` now raises medium `agent_key_lifetime_unbounded` when AgentKeys:MaxAgeDays=0, with bounded-rotation remediation. Tests assert finding in default Production and omission when MaxAgeDays=30 on the encrypted Production host. 125 backend tests (83 Security); update auth/inventory/changelog.
+
 - Production security overview now emits medium `data_protection_key_ring_requirement_not_enforced` when a key-ring certificate is configured but RequireEncryptedKeyRing is false. Key-ring Security test runs in Production and verifies enforced encrypted config omits unprotected finding while optional config reports medium. 125 backend tests (83 Security); no count change; update docs/changelog.
 
 - Hardened Data Protection certificate validation: reject certificate outside NotBefore/NotAfter at startup. Tests verify expired PFX fails citing validity period and certificate-protected key ring clears Production `data_protection_unprotected_key_ring` finding. Backend 125 tests (83 Security); update counts/evidence/docs/changelog.
