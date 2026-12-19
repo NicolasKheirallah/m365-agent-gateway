@@ -177,6 +177,55 @@ public sealed class EntraTokenValidationTests : IDisposable
         Assert.Equal(afterRollover + 1, server.JwksFetches);
     }
 
+    [Fact]
+    public async Task Concurrent_unknown_keys_allow_one_rollover_fetch_and_only_real_new_key_succeeds()
+    {
+        using var keyA = RSA.Create(2048);
+        using var keyB = RSA.Create(2048);
+        using var attacker = RSA.Create(2048);
+        using var signing = new TestSigningAuthority();
+        const string kidA = "concurrent-key-a";
+        const string kidB = "concurrent-key-b";
+        await using var server = new TestJwksServer(TenantA, Jwks((kidA, keyA)));
+        var settings = new GatewaySettings
+        {
+            Entra = new EntraSettings
+            {
+                AuthorityHost = server.BaseUrl,
+                GatewayAudience = Audience,
+                ApiScope = "access_as_user",
+                AllowedClientIds = [Client],
+            },
+        };
+        var validator = new EntraTokenValidator(
+            new EntraConfigurationSource(Options.Create(settings)),
+            Options.Create(settings),
+            TimeProvider.System,
+            NullLogger<EntraTokenValidator>.Instance);
+        var initial = await validator.ValidateAsync(
+            signing.CreateToken(TenantA, Audience, Client, signingKey: keyA, keyId: kidA, authority: server.BaseUrl),
+            Tenants, Clients, false, CancellationToken.None);
+        Assert.True(initial.Success, initial.ErrorCode);
+        var beforeRotation = server.JwksFetches;
+        server.ReplaceJwks(Jwks((kidA, keyA), (kidB, keyB)));
+
+        var valid = signing.CreateToken(TenantA, Audience, Client, signingKey: keyB, keyId: kidB, authority: server.BaseUrl);
+        var tasks = Enumerable.Range(0, 15)
+            .Select(index =>
+            {
+                var unknown = signing.CreateToken(
+                    TenantA, Audience, Client, signingKey: attacker, keyId: $"concurrent-unknown-{index}", authority: server.BaseUrl);
+                return validator.ValidateAsync(unknown, Tenants, Clients, false, CancellationToken.None);
+            })
+            .Append(validator.ValidateAsync(valid, Tenants, Clients, false, CancellationToken.None))
+            .ToArray();
+        var results = await Task.WhenAll(tasks);
+
+        Assert.Single(results, result => result.Success);
+        Assert.All(results[..^1], result => Assert.Equal("invalid_token", result.ErrorCode));
+        Assert.Equal(beforeRotation + 1, server.JwksFetches);
+    }
+
     private static string Jwks(params (string Kid, RSA Key)[] keys) => JsonSerializer.Serialize(new
     {
         keys = keys.Select(pair =>
