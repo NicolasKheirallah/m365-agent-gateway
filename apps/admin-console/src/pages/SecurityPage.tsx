@@ -30,9 +30,14 @@ export function SecurityPage() {
   const [verifyError, setVerifyError] = useState<string | undefined>(undefined);
   const [verifiedAt, setVerifiedAt] = useState<string | undefined>(undefined);
   const [sessionStatus, setSessionStatus] = useState<'all' | 'active' | 'expired' | 'revoked'>('all');
+  const [sessionAgentId, setSessionAgentId] = useState('');
+  const sessionQuery = new URLSearchParams();
+  if (sessionStatus !== 'all') sessionQuery.set('status', sessionStatus);
+  if (sessionAgentId) sessionQuery.set('agentId', sessionAgentId);
+  const sessionFilter = sessionQuery.toString();
   const sessions = useAsync<DelegatedSessionView[]>(
-    (signal) => apiGet(sessionStatus === 'all' ? '/api/admin/delegated-sessions' : `/api/admin/delegated-sessions?status=${sessionStatus}`, signal),
-    [sessionStatus],
+    (signal) => apiGet(sessionFilter ? `/api/admin/delegated-sessions?${sessionFilter}` : '/api/admin/delegated-sessions', signal),
+    [sessionFilter],
   );
   const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
   const [revokeTarget, setRevokeTarget] = useState<DelegatedSessionView | null>(null);
@@ -371,6 +376,18 @@ export function SecurityPage() {
               <Option value="expired">Expired</Option>
               <Option value="revoked">Revoked</Option>
             </Dropdown>
+            <Dropdown
+              aria-label="Filter delegated sessions by agent"
+              value={(agents.data ?? []).find((agent) => agent.id === sessionAgentId)?.name ?? 'All agents'}
+              selectedOptions={[sessionAgentId]}
+              onOptionSelect={(_, data) => setSessionAgentId(data.optionValue ?? '')}
+              style={{ minWidth: '170px' }}
+            >
+              <Option value="">All agents</Option>
+              {(agents.data ?? []).map((agent) => (
+                <Option key={agent.id} value={agent.id}>{agent.name}</Option>
+              ))}
+            </Dropdown>
             {sessions.data && (
               <Badge appearance="tint" color={sessions.data.some((session) => session.status === 'active') ? 'success' : 'subtle'}>
                 {sessions.data.filter((session) => session.status === 'active').length} active in view
@@ -394,10 +411,10 @@ export function SecurityPage() {
         )}
         {sessions.data && sessions.data.length === 0 ? (
           <EmptyPanel
-            title={sessionStatus === 'all' ? 'No delegated sessions' : `No ${sessionStatus} delegated sessions`}
-            description={sessionStatus === 'all'
+            title={sessionStatus === 'all' && !sessionAgentId ? 'No delegated sessions' : 'No delegated sessions match these filters'}
+            description={sessionStatus === 'all' && !sessionAgentId
               ? 'Interactive Mode A sign-in is opt-in. When enabled, a user who completes Entra consent receives a one-time gateway session credential; the session appears here until it expires or is revoked.'
-              : 'No sessions match the selected status. Choose “All statuses” to view other sessions.'}
+              : 'No sessions match the selected status and agent. Choose “All statuses” and “All agents” to view other sessions.'}
           />
         ) : sessions.data ? (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Delegated sessions table">
