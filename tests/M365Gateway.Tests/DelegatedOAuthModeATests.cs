@@ -15,6 +15,7 @@ using Microsoft.IdentityModel.Tokens;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Providers;
 using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Providers;
 using M365Gateway.Infrastructure.Security;
@@ -44,7 +45,8 @@ public sealed class DelegatedOAuthModeATests
     private static Fixture CreateFixture(
         bool enabled = true,
         string redirectUri = "http://127.0.0.1:5080/oauth/delegated/callback",
-        string environmentName = "Development")
+        string environmentName = "Development",
+        AuditFailureSwitch? auditSwitch = null)
     {
         var graph = new FixtureGraphProvider();
         RecordingDelegatedOAuthClient? oauth = null;
@@ -58,6 +60,12 @@ public sealed class DelegatedOAuthModeATests
         };
         var factory = new TestGatewayFactory(services =>
         {
+            if (auditSwitch is not null)
+            {
+                services.RemoveAll<IAuditService>();
+                services.AddScoped<AuditService>();
+                services.AddScoped<IAuditService>(provider => new SwitchableAuditService(provider.GetRequiredService<AuditService>(), auditSwitch));
+            }
             services.RemoveAll<IDelegatedOAuthClient>();
             services.AddSingleton<IDelegatedOAuthClient>(oauth!);
             services.RemoveAll<IProviderRegistry>();
@@ -65,6 +73,29 @@ public sealed class DelegatedOAuthModeATests
         }, extra, environmentName);
         oauth = new RecordingDelegatedOAuthClient(factory.Clock);
         return new Fixture(factory, oauth, graph);
+    }
+
+    [Fact]
+    public async Task Authorization_request_start_rolls_back_when_audit_append_fails()
+    {
+        var auditSwitch = new AuditFailureSwitch();
+        var f = CreateFixture(auditSwitch: auditSwitch);
+        using var _ = f.Factory;
+        var reg = await CreateDelegatedRegistrationAsync(f.Factory);
+        auditSwitch.Fail = true;
+        using var client = NoRedirectClient(f.Factory);
+        using var response = await client.GetAsync(AuthorizeUri(reg.AgentId));
+        Assert.NotEqual(HttpStatusCode.Redirect, response.StatusCode);
+
+        using var scope = f.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        Assert.Equal(0, await db.DelegatedOAuthRequests.AsNoTracking().CountAsync());
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "delegated.authorization_requested"));
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+        Assert.True((await audit.VerifyChainAsync()).Valid);
+        auditSwitch.Fail = false;
+        var recovery = await audit.AppendAsync(new AuditDraft { EventType = "fixture.oauth_gate_release", ActorType = "System", ActorId = "oauth-rollback-test" }, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(recovery.Id > 0);
     }
 
     private static async Task<Registration> CreateDelegatedRegistrationAsync(

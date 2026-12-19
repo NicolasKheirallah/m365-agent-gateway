@@ -199,6 +199,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added policy update audit-failure rollback regression: updating an active policy's description/note while audit append fails throws and rolls back version, description, updater, new revision row and `policy.updated` event; chain remains valid (86 backend tests / 46 Security total).
 
+- Added OAuth authorization-start audit-failure rollback test: with switchable audit wrapper failing append, authorize endpoint returns non-redirect failure, no DelegatedOAuthRequests row or delegated.authorization_requested audit event commits, chain remains valid, and clearing failure allows a bounded recovery append (87 backend tests / 47 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
