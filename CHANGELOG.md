@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Refreshed QUALITY_SCORECARD offline-verifiable mean from 8.6 to 8.7 with explicit evidence: identity stays 8.5 with expanded evidence for optional key lifecycles/source CIDR and certificate key-ring/startup hardening (policy caps this offline identity area below 9), approvals 9→9.5 (queue cap concurrency/expiry release and self-approval denial), backend 8.5→9 (130 tests, deterministic security regressions). Live 3.0, production 3.0 and NOT production-ready readiness unchanged; GATES summary aligned. No test count change; all static verifiers pass.
+
 - Removed dead `Gateway:RateLimit:RetryAfterSeconds` setting/class from default appsettings (never read; actual retryAfterSeconds is computed per-agent/category from remaining minute window). Strengthened rate-limit Security/MCP test with fixed clock at :20 asserting exact 40-second retry and recovery after boundary. 130 backend tests (88 Security) unchanged; update TT-20/changelog.
 
 - Added end-to-end Security/MCP regression `Provider_injection_reaches_mcp_only_in_data_and_never_gateway_envelope_fields`: test IProviderRegistry injects prompt text into mock profile data, official MCP client calls tool through real pipeline; injection appears only in text data.displayName and structuredContent data, status/meta gateway fields clean, error/approval absent, no tokens. Backend 130 tests (88 Security); TT-14 Exists, coverage 14/11/6; update threat/inventory/counts/evidence/changelog.
