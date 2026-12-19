@@ -161,6 +161,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Tenth supplemental live validation (`docs/LIVE_VALIDATION.md`): isolated gateway with one-minute authorization-request TTL; request-only flow stored protected PKCE verifier of 176 chars; one-minute maintenance worker cleared it to empty within ~53 s after expiry while retaining request metadata (`ConsumedAt=null`), zero sessions, audit chain valid 5 events including authorization requested, zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP), temp data removed. No browser consent/exchange or tenant side effect. Confirms the Round 40 verifier-scrub change live.
 
+- One-time authorization-request consumption now clears `ProtectedPkceVerifier` atomically with `ConsumedAt` in the same conditional update, so verifiers are not retained until request TTL expiry after successful, denied, or exchange-failed callbacks. Unconsumed expired requests remain cleared by maintenance. Extended authorize fixture to assert the consumed row has empty verifier and no plaintext code verifier (81 backend tests pass; this immediate-consumption scrub is fixture-verified, worker scrub from Round 41 is live-verified).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

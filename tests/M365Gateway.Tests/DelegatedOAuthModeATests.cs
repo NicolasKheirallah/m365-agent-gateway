@@ -350,6 +350,7 @@ public sealed class DelegatedOAuthModeATests
             Assert.Equal("fixture-delegated-account.tenant", session.MsalAccountId);
             var request = await db.DelegatedOAuthRequests.AsNoTracking().SingleAsync();
             Assert.NotNull(request.ConsumedAt);
+            Assert.Equal(string.Empty, request.ProtectedPkceVerifier);
             Assert.DoesNotContain(f.OAuth.LastCodeVerifier, JsonSerializer.Serialize(request));
         }
 

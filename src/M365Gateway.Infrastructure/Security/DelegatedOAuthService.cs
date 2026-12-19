@@ -208,7 +208,9 @@ public sealed class DelegatedOAuthService(
         // cannot replay the same state/code pair to obtain another gateway session.
         var consumed = await db.DelegatedOAuthRequests
             .Where(r => r.Id == requestId && r.ConsumedAt == null && r.ExpiresAt > now)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.ConsumedAt, now), cancellationToken);
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(r => r.ConsumedAt, now)
+                .SetProperty(r => r.ProtectedPkceVerifier, string.Empty), cancellationToken);
         if (consumed != 1)
         {
             await AuditFailureAsync(request, "state_replayed_or_expired", cancellationToken);
