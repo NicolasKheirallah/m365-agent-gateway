@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added optional global agent-key source CIDR allowlist `Gateway:AgentKeys:AllowedSourceCidrs`. Invalid IP/CIDR entries fail startup; nonempty list resolves source via trusted-proxy-aware `ClientIpResolver` and rejects unmatched source with generic 401/audit `agent_source_not_allowed`. Added Security integration for denied source and invalid config, plus IPv4/IPv6 match/bounds assertions. Backend 121 tests (79 Security); update TT-06 evidence, threat/auth/deployment docs and counts/changelog. Per-agent CIDR/lifetimes remain pending.
+
 - Added optional global local-agent-key lifetime: `Gateway:AgentKeys:MaxAgeDays` (default disabled, 0..3650 validated at startup). Handler rejects `m365agt_` keys older than max age from `KeyRotatedAt` or `CreatedAt` with generic 401/audit `agent_key_expired`; rotating key resets lifetime. Security integration verifies pre-expiry auth, post-expiry 401 and rotation new key authenticates. Backend 120 tests (78 Security); update TT-06 partial/coverage 12/11/8, auth/deployment docs, counts/evidence and changelog.
 
 - Added approval expiry-capacity Security regression: fill 20 pending TTL15m, verify 21st blocked, advance mutable clock 16m, verify new request succeeds; only one pending is unexpired while all 21 status rows remain for expiry worker/audit. Backend 119 tests (77 Security); update counts/evidence, TT-18 and changelog.

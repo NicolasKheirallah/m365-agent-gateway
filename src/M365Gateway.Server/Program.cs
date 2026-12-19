@@ -77,6 +77,10 @@ if (earlySettings.AgentKeys.MaxAgeDays is < 0 or > 3650)
 {
     throw new InvalidOperationException("Gateway:AgentKeys:MaxAgeDays must be between 0 (disabled) and 3650.");
 }
+if (earlySettings.AgentKeys.AllowedSourceCidrs.Any(entry => !ClientIpResolver.IsValidNetworkOrAddress(entry)))
+{
+    throw new InvalidOperationException("Gateway:AgentKeys:AllowedSourceCidrs must contain valid IP addresses or CIDR prefixes.");
+}
 if (earlySettings.McpOAuthMetadata.Enabled &&
     OAuthProtectedResourceMetadata.TryCreate(earlySettings, builder.Environment.IsDevelopment(), out _) is null)
 {

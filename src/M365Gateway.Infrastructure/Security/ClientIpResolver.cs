@@ -32,7 +32,7 @@ public sealed class ClientIpResolver(IOptions<GatewaySettings> settings)
         }
         for (var i = entries.Count - 1; i >= 0; i--)
         {
-            if (!trusted.Any(proxy => Matches(entries[i], proxy))) return entries[i];
+            if (!trusted.Any(proxy => MatchesCidr(entries[i], proxy))) return entries[i];
         }
         return entries[0];
     }
@@ -45,7 +45,7 @@ public sealed class ClientIpResolver(IOptions<GatewaySettings> settings)
     {
         var remote = Normalize(remoteAddress);
         if (remote == "unknown") return false;
-        return trustedProxies.Any(proxy => Matches(remote, proxy));
+        return trustedProxies.Any(proxy => MatchesCidr(remote, proxy));
     }
 
     private static string Normalize(IPAddress? address)
@@ -55,7 +55,7 @@ public sealed class ClientIpResolver(IOptions<GatewaySettings> settings)
         return address.ToString();
     }
 
-    private static bool Matches(string candidate, string allowed)
+    public static bool MatchesCidr(string candidate, string allowed)
     {
         if (string.IsNullOrWhiteSpace(allowed)) return false;
         if (!IPAddress.TryParse(candidate, out var candidateAddress)) return false;
@@ -86,5 +86,25 @@ public sealed class ClientIpResolver(IOptions<GatewaySettings> settings)
         if (remainingBits == 0) return true;
         var mask = (byte)(0xFF << (8 - remainingBits));
         return (networkBytes[fullBytes] & mask) == (candidateBytes[fullBytes] & mask);
+    }
+
+    public static bool IsValidNetworkOrAddress(string? entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry)) return false;
+        var value = entry.Trim();
+        var slash = value.IndexOf('/');
+        string addressText;
+        int? prefix = null;
+        if (slash < 0) addressText = value;
+        else
+        {
+            addressText = value[..slash];
+            if (!int.TryParse(value[(slash + 1)..], out var parsedPrefix)) return false;
+            prefix = parsedPrefix;
+        }
+        if (!IPAddress.TryParse(addressText, out var address) || address.IsIPv4MappedToIPv6) return false;
+        if (prefix is null) return true;
+        var maxBits = address.GetAddressBytes().Length * 8;
+        return prefix >= 0 && prefix <= maxBits;
     }
 }

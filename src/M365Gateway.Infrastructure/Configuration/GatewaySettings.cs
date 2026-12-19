@@ -22,6 +22,8 @@ public sealed class GatewaySettings
 public sealed class AgentKeyPolicySettings
 {
     public int MaxAgeDays { get; set; }
+    /// <summary>Optional source-IP/CIDR allowlist applied to local agent API keys. Empty disables source filtering.</summary>
+    public string[] AllowedSourceCidrs { get; set; } = [];
 }
 
 /// <summary>Opt-in RFC 9728 protected-resource metadata for browser/native MCP OAuth clients.</summary>

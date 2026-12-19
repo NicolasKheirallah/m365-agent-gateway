@@ -201,6 +201,16 @@ public sealed class GatewayAuthenticationHandler(
         {
             return await RejectAsync("agent_key_expired", "agent-key", "agent-key");
         }
+        var allowedSources = settings.Value.AgentKeys.AllowedSourceCidrs
+            .Where(entry => !string.IsNullOrWhiteSpace(entry)).ToArray();
+        if (allowedSources.Length > 0)
+        {
+            var source = clientIpResolver.Resolve(Context);
+            if (!allowedSources.Any(entry => ClientIpResolver.MatchesCidr(source, entry)))
+            {
+                return await RejectAsync("agent_source_not_allowed", "agent-key", "agent-key");
+            }
+        }
 
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, Context.RequestAborted);
         if (connection is null || connection.Status != ConnectionStatus.Active)
