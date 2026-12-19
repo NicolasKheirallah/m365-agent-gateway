@@ -199,6 +199,15 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   wrong-tenant rejection; other tenants/LLMs; multi-replica coordination/rate limiting;
   reverse-proxy trusted headers; Work IQ; and Docker/Compose/Kubernetes/CI execution.
 
+- **Fourteenth run, live v2 token boundary checks:** fresh ephemeral API/client apps and role;
+  v2 token with matching audience, client, scope and tenant returned `200` on
+  `/api/admin/overview`. Four separate fresh gateways with one mismatch each (audience, allowed
+  client, scope or allowed tenant) returned `401`; logs had no JWT marker. Grants, apps and
+  service principals deleted (`204`, app reads `404`); temp processes/data removed; no tenant
+  side effect. Audience/client/scope/tenant allowlist checks are live-validated; genuine
+  wrong-issuer/second-tenant tokens remain unverified. Record:
+  [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+
 ## Abandonments / explicit non-claims
 
 - Live Microsoft Graph/OBO/application/Work IQ validation is **not** generally met. The recorded

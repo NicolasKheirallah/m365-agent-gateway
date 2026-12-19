@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Thirteen sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Fourteen sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -452,3 +452,30 @@ Bearer`. The gateway logged `SecurityTokenInvalidSignatureException`, and its lo
 JWT marker. The CLI token was issued for Microsoft Graph as a v1 token; it is not a gateway API
 token and the gateway refused it. The temporary process and data directory were removed. This
 does not replace a true wrong-tenant or wrong-issuer v2 token test, which remains unverified.
+
+## Fourteenth run: live v2 token audience, client, scope and tenant-allowlist boundaries (2026-12-19, 09:15–09:20 UTC)
+
+- **Setup:** fresh ephemeral API and public client apps in the same tenant with delegated scope
+  `access_as_user` and user role `Gateway.Administrator`; both apps, grant, role assignment and
+  service principals were removed afterward. Loopback PKCE used the Avarante Chrome profile and
+  returned a v2 access token with claims matching the API app GUID audience, tenant, user,
+  client, scope and role.
+- **Isolation:** each case started a fresh Release gateway on loopback 5098 with its own temp
+  SQLite data directory. No bootstrap key was configured. The valid token was sent to
+  `GET /api/admin/overview` in each case.
+- **Positive control:** correct audience, allowed client, scope `access_as_user` and allowed
+  tenant returned HTTP `200`.
+- **Boundary cases:** four separate fresh gateways each returned HTTP `401` with a generic
+  authentication error when configured with one mismatch:
+  - Different expected audience GUID while tenant, client and scope remained correct.
+  - Different allowed client GUID while audience, tenant and scope remained correct.
+  - Different expected scope while audience, client and tenant remained correct.
+  - Different allowed tenant GUID while audience, client and scope remained correct.
+- **Logging and cleanup:** gateway logs for all five cases contained no JWT marker. Each process
+  was stopped, temp data removed, the callback tab closed, and both apps plus grant, role
+  assignment and service principals deleted (`204`; subsequent app reads returned `404`). No
+  email, Teams message or lasting tenant change remained.
+- **Coverage:** live validation now includes v2 token acceptance plus single-claim mismatches
+  for audience, client allowlist, scope and tenant allowlist. A token genuinely issued by a
+  second tenant and a wrong-issuer token remain unverified because only one authorized tenant is
+  available.
