@@ -136,3 +136,49 @@ jobs:
           tags: m365-agent-gateway:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  container-smoke:
+    name: Container smoke test (Development mock mode, /health/ready)
+    needs: [backend, admin-console]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build image from Dockerfile
+        run: docker build --file Dockerfile --tag m365-agent-gateway:smoke .
+      - name: Start container in Development mock mode
+        # Development seeds the synthetic mock tenant and uses the BuiltIn policy engine, so no
+        # Graph credentials, Entra configuration, or OPA sidecar are required.
+        run: |
+          docker run --detach --name gateway-smoke \
+            --publish 127.0.0.1:8080:8080 \
+            --env ASPNETCORE_ENVIRONMENT=Development \
+            --env Gateway__DeploymentMode=LocalDeveloper \
+            --env Gateway__Policy__Engine=BuiltIn \
+            m365-agent-gateway:smoke
+      - name: Wait for GET /health/ready to return 200 (60 second limit)
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/ready-body.json"
+          deadline=$((SECONDS + 60))
+          status=000
+          while (( SECONDS < deadline )); do
+            running="$(docker inspect --format '{{.State.Running}}' gateway-smoke 2>/dev/null || echo false)"
+            if [[ "$running" != "true" ]]; then
+              echo "::error::Gateway container exited before becoming ready."
+              docker logs gateway-smoke || true
+              exit 1
+            fi
+            status="$(curl --silent --max-time 3 --output "$body" --write-out '%{http_code}' http://127.0.0.1:8080/health/ready || true)"
+            if [[ "$status" == "200" ]]; then
+              echo "Gateway ready: $(cat "$body")"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::GET /health/ready did not return 200 within 60 seconds (last status: $status)."
+          docker logs gateway-smoke || true
+          exit 1
+      - name: Remove smoke container
+        if: always()
+        run: docker rm --force gateway-smoke || true
