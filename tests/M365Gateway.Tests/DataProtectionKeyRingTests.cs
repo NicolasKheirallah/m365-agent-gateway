@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using M365Gateway.Infrastructure.Security;
 using M365Gateway.Tests.TestSupport;
@@ -59,6 +61,40 @@ public sealed class DataProtectionKeyRingTests
             var keyXml = await File.ReadAllTextAsync(Assert.Single(keyFiles));
             Assert.Contains("encryptedKey", keyXml, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("Warning: the key is not encrypted", keyXml, StringComparison.OrdinalIgnoreCase);
+
+            using var admin = factory.CreateAdminClient();
+            using var security = await admin.GetAsync("/api/admin/security");
+            Assert.Equal(HttpStatusCode.OK, security.StatusCode);
+            using var securityJson = JsonDocument.Parse(await security.Content.ReadAsStringAsync());
+            Assert.DoesNotContain(securityJson.RootElement.GetProperty("findings").EnumerateArray(),
+                finding => finding.GetProperty("code").GetString() == "data_protection_unprotected_key_ring");
+        }
+        finally
+        {
+            if (File.Exists(certificatePath)) File.Delete(certificatePath);
+        }
+    }
+
+    [Fact]
+    public async Task Expired_certificate_fails_startup()
+    {
+        var certificatePath = Path.Combine(Path.GetTempPath(), $"m365-expired-{Guid.NewGuid():N}.pfx");
+        try
+        {
+            using (var rsa = RSA.Create(2048))
+            {
+                var request = new CertificateRequest("CN=M365GatewayExpiredKeyRing", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-3), DateTimeOffset.UtcNow.AddDays(-1));
+                await File.WriteAllBytesAsync(certificatePath, certificate.Export(X509ContentType.Pfx, "expired-test-password"));
+            }
+            await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:DataProtection:CertificatePath"] = certificatePath,
+                ["Gateway:DataProtection:CertificatePassword"] = "expired-test-password",
+                ["Gateway:DataProtection:RequireEncryptedKeyRing"] = "true",
+            });
+            var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+            Assert.Contains("validity period", error.Message, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

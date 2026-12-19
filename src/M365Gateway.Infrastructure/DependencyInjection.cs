@@ -67,6 +67,11 @@ public static class DependencyInjection
             {
                 throw new InvalidOperationException("Gateway:DataProtection:CertificatePath must identify a certificate with a private key.");
             }
+            var now = DateTimeOffset.UtcNow;
+            if (now < certificate.NotBefore || now > certificate.NotAfter)
+            {
+                throw new InvalidOperationException("Gateway:DataProtection:CertificatePath certificate is outside its validity period.");
+            }
             keyRing.ProtectKeysWithCertificate(certificate);
         }
         else if (dataProtection.RequireEncryptedKeyRing)

@@ -436,7 +436,7 @@ with an RSA private key via `Gateway__DataProtection__CertificatePath` and
 `Gateway__DataProtection__CertificatePassword`; loaded certificates encrypt new key-ring elements
 with `ProtectKeysWithCertificate` (existing keys remain readable until key-ring refresh). Set
 `Gateway__DataProtection__RequireEncryptedKeyRing=true` to fail startup if the certificate path,
-file or password-backed private key is absent. Certificate paths may be absolute or relative to the
+file or password-backed private key is absent or the certificate is outside its validity period. Certificate paths may be absolute or relative to the
 server content root. Production deployments should set these values and keep the PFX/password
 outside the data volume and source control. This optional protection does not replace file
 permissions, volume encryption, backup controls or HSM/KMS-backed key management.
