@@ -134,4 +134,61 @@ describe('SecurityPage delegated sessions', () => {
     );
     expect(document.body.textContent).not.toContain('m365dlg_');
   });
+
+  it('loads more delegated sessions in bounded 50-row steps', async () => {
+    const user = userEvent.setup();
+    const requestedLimits: number[] = [];
+    const fixtureSessions = Array.from({ length: 50 }, (_, index) => ({
+      id: `dls_page_${index}`,
+      agentId: 'agt_page',
+      agentName: 'Paged agent',
+      connectionId: 'conn_page',
+      connectionName: 'Paged connection',
+      tenantId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      userObjectId: `dddddddd-dddd-4ddd-8ddd-${String(index).padStart(12, '0')}`,
+      userPrincipalName: `user${index}@contoso.example`,
+      displayName: `Paged User ${index}`,
+      clientAppId: 'bbbbbbbb-bbbb-4bbb-b8bb-bbbbbbbbbbbb',
+      scopes: ['User.Read'],
+      createdAt: '2026-12-18T21:00:00Z',
+      expiresAt: '2026-12-19T05:00:00Z',
+      revokedAt: null,
+      revokedBy: null,
+      revokeReason: null,
+      status: 'active',
+    }));
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/admin/security')) {
+        return jsonResponse({
+          generatedAt: '2026-12-18T21:00:00Z',
+          auditChainValid: true,
+          auditedEventsVerified: 4,
+          auditChainSummary: 'Verified 4 audit events in a single unbroken hash chain.',
+          findingCounts: {},
+          findings: [],
+          permissionExposure: [],
+          credentialHealth: [],
+        });
+      }
+      if (url.includes('/api/admin/delegated-sessions?')) {
+        requestedLimits.push(Number(new URL(url, 'http://localhost').searchParams.get('limit')));
+        return jsonResponse(fixtureSessions);
+      }
+      if (url.endsWith('/api/admin/agents')) return jsonResponse([]);
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+    }));
+
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <SecurityPage />
+      </FluentProvider>,
+    );
+
+    const loadMore = await screen.findByRole('button', { name: 'Load more sessions' });
+    expect(requestedLimits).toEqual([50]);
+    expect(screen.getByText(/Showing 50 sessions; more may exist/)).toBeInTheDocument();
+    await user.click(loadMore);
+    await waitFor(() => expect(requestedLimits).toEqual([50, 100]));
+  });
 });
