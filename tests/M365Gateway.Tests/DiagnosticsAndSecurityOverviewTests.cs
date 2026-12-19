@@ -399,6 +399,14 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
         Assert.True((await audit.VerifyChainAsync()).Valid);
         Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "agent.created" && entry.ActorId == "fixture-admin"));
+        auditSwitch.Fail = false;
+        var recoveryEvent = await audit.AppendAsync(new AuditDraft
+        {
+            EventType = "fixture.after_gate_release",
+            ActorType = "System",
+            ActorId = "rollback-test",
+        }, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(recoveryEvent.Id > 0);
     }
 
     [Fact]

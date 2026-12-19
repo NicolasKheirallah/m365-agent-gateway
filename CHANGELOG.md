@@ -195,6 +195,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added approval audit-failure rollback regression: switchable audit wrapper lets `CreatePendingAsync` persist normally then fails audit on `ApproveAsync`; approval row remains Pending with DecidedAt/DecidedBy null, no `approval.approved` audit event persists, chain valid (85 backend tests / 45 Security total).
 
+- Registry audit-failure rollback test now also clears the failure switch and appends a subsequent audit event under a 2s bound, proving `ExecuteSerializedAsync` releases the semaphore on exception and the scoped AuditService is reusable (85 backend tests pass).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
