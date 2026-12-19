@@ -15,7 +15,6 @@ public sealed class GatewaySettings
     public PolicySettings Policy { get; set; } = new();
     public TelemetrySettings Telemetry { get; set; } = new();
     public DataProtectionSettings DataProtection { get; set; } = new();
-    public RateLimitSettings RateLimit { get; set; } = new();
     public HttpSettings Http { get; set; } = new();
 }
 
@@ -101,11 +100,6 @@ public sealed class TelemetrySettings
     public string ServiceName { get; set; } = "m365-agent-gateway";
     public string? OtlpEndpoint { get; set; }
     public bool EnableConsoleExporter { get; set; }
-}
-
-public sealed class RateLimitSettings
-{
-    public int RetryAfterSeconds { get; set; } = 30;
 }
 
 /// <summary>

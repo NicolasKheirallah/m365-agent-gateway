@@ -324,6 +324,7 @@ public sealed class McpProtocolTests
     public async Task Per_agent_rate_limit_returns_retry_after_and_recovers_in_next_window()
     {
         using var factory = new TestGatewayFactory();
+        factory.Clock.Set(new DateTimeOffset(2026, 12, 19, 12, 0, 20, TimeSpan.Zero));
         using var admin = factory.CreateAdminClient();
         var policyDocument = new
         {
@@ -387,9 +388,9 @@ public sealed class McpProtocolTests
         Assert.True(limited.Raw.IsError);
         Assert.Equal(ToolResultStatuses.RateLimited, limited.Envelope.Status);
         Assert.Equal("rate_limited", limited.Envelope.Error?.Code);
-        Assert.True(int.Parse(limited.Envelope.Error?.Details?["retryAfterSeconds"] ?? "0", System.Globalization.CultureInfo.InvariantCulture) >= 1);
+        Assert.Equal("40", limited.Envelope.Error?.Details?["retryAfterSeconds"]?.ToString());
 
-        factory.Clock.Advance(TimeSpan.FromSeconds(61));
+        factory.Clock.Advance(TimeSpan.FromSeconds(41));
         var recovered = await CallAsync(agent, "m365_user_profile");
         Assert.True(recovered.Envelope.Ok);
         Assert.Equal(ToolResultStatuses.Completed, recovered.Envelope.Status);

@@ -140,6 +140,12 @@ Environment variables use double underscores for configuration sections. See
   key set, so secure the service account and key material there. Enabling encryption does not
   re-encrypt existing key-ring items; plan clearance/rotation of old token caches before retiring
   the previous key.
+- **Rate-limit retry metadata:** per-agent/per-category fixed-window limits are configured in
+  policy documents. The tool error's `retryAfterSeconds` is the computed time remaining in the
+  current UTC minute (and delegated OAuth rate-limited responses set the HTTP `Retry-After`
+  header from the same limiter). There is no static `Gateway:RateLimit:RetryAfterSeconds` knob;
+  the process-local limiter does not coordinate across replicas.
+
 - **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
   enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or
   creation, rotation resets the clock, and `0..3650` is accepted. Entra/OBO/delegated tokens are
