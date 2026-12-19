@@ -19,6 +19,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<Gat
         var headers = context.Response.Headers;
         headers["X-Content-Type-Options"] = "nosniff";
         headers["X-Frame-Options"] = "DENY";
+        headers["X-Robots-Tag"] = "noindex, nofollow";
         headers["Referrer-Policy"] = "no-referrer";
         headers["Cross-Origin-Opener-Policy"] = "same-origin";
         headers["Cross-Origin-Resource-Policy"] = "same-origin";
@@ -28,7 +29,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<Gat
         }
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
         headers["Content-Security-Policy"] = ContentSecurityPolicy;
-        if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/mcp"))
+        if (context.Request.Path.StartsWithSegments("/api") ||
+            context.Request.Path.StartsWithSegments("/mcp") ||
+            context.Request.Path.StartsWithSegments("/oauth"))
         {
             headers.CacheControl = "no-store";
             headers.Pragma = "no-cache";

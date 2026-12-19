@@ -209,6 +209,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Extended registry audit-failure rollback regression to connection creation and policy creation: failing audit append rolls back connection row/audit and policy+revision/audit respectively, chain remains valid (89 backend tests pass).
 
+- Security headers now add `X-Robots-Tag: noindex, nofollow` on all responses and defense-in-depth `Cache-Control: no-store` for `/oauth` in addition to `/api` and `/mcp`; header regression covers X-Robots and /oauth no-store (89 backend tests pass).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

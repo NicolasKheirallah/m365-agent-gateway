@@ -290,11 +290,17 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal("same-origin", http.Response.Headers["Cross-Origin-Resource-Policy"].ToString());
         Assert.False(http.Response.Headers.ContainsKey("Strict-Transport-Security"));
         Assert.Contains("default-src 'self'", http.Response.Headers.ContentSecurityPolicy.ToString());
+        Assert.Equal("noindex, nofollow", http.Response.Headers["X-Robots-Tag"].ToString());
 
         var https = new DefaultHttpContext();
         https.Request.Scheme = "https";
         await middleware.InvokeAsync(https);
         Assert.Equal("max-age=31536000; includeSubDomains", https.Response.Headers["Strict-Transport-Security"].ToString());
+
+        var oauth = new DefaultHttpContext();
+        oauth.Request.Path = "/oauth/delegated/callback";
+        await middleware.InvokeAsync(oauth);
+        Assert.Equal("no-store", oauth.Response.Headers.CacheControl.ToString());
 
         var proxied = new SecurityHeadersMiddleware(_ => Task.CompletedTask, Options.Create(new GatewaySettings
         {
