@@ -188,8 +188,11 @@ validation, OBO agent mapping and five delegated Graph reads plus an approval-ga
 valid-user-token admin `403` and tampered-token `401`, and app-only client-credential calls for
 `m365_list_sites`, `m365_get_site`, and `m365_list_drives`. This run exposed and fixed a real
 app-only defect (individual permission scopes instead of `https://graph.microsoft.com/.default`).
-See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). Not yet live-validated: certificate/
-assertion/managed-identity credentials, other Graph tools including Teams writes,
+A third restricted Mode A run validated `m365_search_files`, `m365_get_file_metadata`,
+`m365_list_mail_metadata`, and `m365_get_message_metadata` with exactly `Files.Read` +
+`Mail.ReadBasic`; ten of eleven tools are now live-exercised. See
+[docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). Not yet live-validated:
+`m365_post_teams_message`/Teams writes, certificate/assertion/managed-identity credentials,
 Gateway.Administrator Entra tokens, MFA/Conditional Access/expiry/revocation denial paths,
 other tenants, and multi-node/runtime deployment.
 

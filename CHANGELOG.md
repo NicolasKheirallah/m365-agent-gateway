@@ -39,7 +39,7 @@ schemas, and behavior may change. This is **not** a production release.
   maintenance, and safety of disabled/unsafe configuration. The Security console can also generate
   and copy a delegated agent sign-in link. Core Mode A was live-validated on 2026-12-19 in one
   private operator tenant; Mode B/C core runs followed (below). Denial paths, expiry sweep,
-  three Graph/Teams tools, and other tenants remain unverified.
+  Teams channel write, and other tenants remain unverified.
 - EF Core migration `AddDelegatedOAuthSessions` adds the encrypted cache/account/revocation columns,
   unique session token hash index, and `DelegatedOAuthRequests` table. Helm `delegatedOAuth.*`
   values/schema (HTTPS-only callback), schema guard test, Compose/.env/Production examples.
@@ -66,6 +66,13 @@ schemas, and behavior may change. This is **not** a production release.
   now map to safe `token_configuration_error`; MSAL confidential clients/token caches moved to
   singleton `MsalClientApplicationFactory` across scoped request services. Added 2 Security tests
   (70 backend / 33 Security total). Ephemeral API and client apps deleted after the run.
+- Third private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): dedicated ephemeral app
+  with only `Files.Read` + `Mail.ReadBasic`, restricted read-only policy, four assigned read tools;
+  live consent exposed only those two Graph permissions; `m365_search_files` →
+  `m365_get_file_metadata` and `m365_list_mail_metadata` → `m365_get_message_metadata` completed
+  through the official TypeScript MCP SDK; session revoked/cache cleared/`401` confirmed, audit
+  chain valid, app deleted. Ten of eleven catalog tools are now live-exercised; only
+  `m365_post_teams_message` (Teams channel write) remains unexercised.
 - Repeatable real-CLI compatibility smoke verifier (`scripts/verify-clients.mjs`): starts an
   isolated Development mock gateway, uses temporary HOME/config directories, prints no credential,
   and cleans up. On 2026-12-19 Claude Code v2.1.310 connected via HTTP MCP (`mcp list`/`get`),

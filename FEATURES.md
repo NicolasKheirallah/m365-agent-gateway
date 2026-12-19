@@ -54,9 +54,9 @@ validation), least-privilege permission declarations, risk, sensitivity, rate ca
 | `m365_post_teams_message` | Write | Medium / Confidential | `ChannelMessage.Send` | — (delegated only) | **Always** |
 
 Provider behavior: **mock** returns synthetic data for all 11; **Graph adapter** is implemented with
-typed/metadata-only Graph SDK calls and one raw Kiota request for search. Eight of eleven tools
-were live-validated in the 2026-12-19 private-tenant runs (`m365_get_file_metadata`,
-`m365_get_message_metadata`, and `m365_post_teams_message` remain live-unverified).
+typed/metadata-only Graph SDK calls and one raw Kiota request for search. Ten of eleven tools
+were live-validated in the 2026-12-19 private-tenant runs (`m365_post_teams_message` is the only
+tool that remains live-unexercised).
 Output sanitization strips/redacts token, content, and message-body fields; envelope provenance
 labels synthetic vs not.
 

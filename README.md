@@ -7,7 +7,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 > offline-verifiable slice is built and tested. Core Mode A (delegated OAuth), Mode B (Entra JWT +
 > OBO), and Mode C (application permissions) paths were live-validated on 2026-12-19 in one private
 > tenant using ephemeral apps that were deleted afterward ([sanitized report](docs/LIVE_VALIDATION.md)).
-> Three Graph tools (including a Teams write) remain live-unexercised, Work IQ is not implemented, denial/MFA/CA
+> Only the Teams channel write tool remains live-unexercised, Work IQ is not implemented, denial/MFA/CA
 > paths and other tenants are unverified, and Docker/Compose/Helm/Kubernetes runtime was **not run**.
 > Read [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) before relying on it.
 
@@ -63,7 +63,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 | Real CLI compatibility smoke (`node scripts/verify-clients.mjs`) | **3 CLIs exercised; 1 not run** | Isolated Development mock gateway/temp configs: Claude Code v2.1.310 connected (`mcp list`/`get`), OpenCode v2.0.6 connected (`mcp list`), Codex 0.154.0 config accepted/listed; Hermes Agent live CLI not run; no model turn/API call |
 | Accessibility | **0 axe WCAG A/AA violations** on 6 core surfaces | Automated check only; not a manual audit |
 | Screenshots | **13 captured** | Light, dark, and mobile from the built UI ([index](docs/screenshots/README.md)) |
-| Live Microsoft 365 | **Core Modes A/B/C validated 2026-12-19; 3 Graph tools/Teams write unexercised** | Private operator-authorized tenant with ephemeral apps deleted afterward: Mode A real consent/code exchange/encrypted refresh/five reads/self-email/concurrency/revoke+cache scrub; Mode B real Entra JWT validation, OBO exchange/five reads/self-email, user token `403` admin/`401` tampered; Mode C app-only `list_sites`/`get_site`/`list_drives` after live-found `.default` fix. See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). MFA/CA denial, other tenants, `get_file_metadata`/`get_message_metadata`/Teams write, Work IQ, and runtime deployment remain unverified |
+| Live Microsoft 365 | **Core Modes A/B/C validated 2026-12-19; 10 of 11 tools live-exercised; Teams write unexercised** | Private operator-authorized tenant with ephemeral apps deleted afterward: Mode A real consent/code exchange/encrypted refresh/five reads/self-email/concurrency/revoke+cache scrub, plus a restricted Files.Read+Mail.ReadBasic run for search_files/get_file_metadata/list_mail_metadata/get_message_metadata; Mode B real Entra JWT validation, OBO exchange/five reads/self-email, user token `403` admin/`401` tampered; Mode C app-only `list_sites`/`get_site`/`list_drives` after live-found `.default` fix. See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). MFA/CA denial, other tenants, Teams write, Work IQ, and runtime deployment remain unverified |
 | Containers / Kubernetes | **Not run** | Docker/Helm/K8s unavailable in the authoring environment; assets statically validated |
 | Helm chart | **Linted/rendered offline** with Helm 3.19.0 | Strict lint, default/alternate renders, schema guards; no Kubernetes cluster install |
 
@@ -73,11 +73,11 @@ Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QU
 
 - Live-tenant verification beyond the recorded 2026-12-19 core Mode A/B/C validation: MFA/CA and
   consent-denial paths, cross-tenant rejection, Gateway.Administrator Entra tokens, certificate/
-  assertion/managed-identity credential kinds, the remaining Graph/Teams tools, other tenants, and
+  assertion/managed-identity credential kinds, the Teams channel write, other tenants, and
   your own deployment configuration remain unverified.
 - **Work IQ** tools (research only; see [WORK_IQ_LIMITATIONS.md](docs/research/WORK_IQ_LIMITATIONS.md)).
-- Live validation beyond the recorded Mode A/OBO/application core runs: four Graph tools incl.
-  Teams write, certificate/assertion/managed-identity credentials, denial flows, and multi-node
+- Live validation beyond the recorded Mode A/OBO/application core runs: Teams channel write,
+  certificate/assertion/managed-identity credentials, denial flows, and multi-node
   deployment.
 - PostgreSQL, Redis/Valkey, distributed rate limiting, multi-replica coordination, or HA.
 - Historical schema upgrade/rollback rehearsals beyond the initial migration (startup applies

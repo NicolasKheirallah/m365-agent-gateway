@@ -1,9 +1,10 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Two sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Three sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
-validation + On-Behalf-Of) and Mode C (application permissions) with dedicated ephemeral apps.
+validation + On-Behalf-Of) and Mode C (application permissions), then a second Mode A run for the
+remaining file/message metadata reads, each with dedicated ephemeral apps.
 They do not prove production readiness or live-validate Work IQ, other tenants, every tool, or
 every denial path. No credential value, authorization code, state, PKCE verifier, session token,
 access token, encrypted cache, mailbox content, or personal tenant identifier is reproduced here.
@@ -113,9 +114,49 @@ through OBO; application-only client-credential token acquisition using `.defaul
 checking; application Graph `list_sites`, `get_site`, `list_drives`; admin-role separation and
 tampered-token rejection; audit integrity and absence of persisted bearer tokens.
 
-**Still unverified live:** `m365_get_file_metadata`, `m365_get_message_metadata`,
-`m365_post_teams_message`; Teams reads/writes; certificate, client-assertion-file, and managed
-identity credential kinds; Gateway.Administrator Entra-role onboarding; MFA/Conditional Access
+**Still unverified live after the second run:** `m365_get_file_metadata`,
+`m365_get_message_metadata`, `m365_post_teams_message`; Teams reads/writes; certificate,
+client-assertion-file, and managed identity credential kinds; Gateway.Administrator Entra-role onboarding; MFA/Conditional Access
 denial and expired/revoked-token behavior; cross-tenant/wrong-issuer rejection (fixture-tested);
 multi-tenant/multi-node behavior; Work IQ; Docker/Compose/Kubernetes/CI; non-Entra/local-LLM
-client compatibility. Overall status remains **not production-ready**.
+client compatibility. (The third run below subsequently covered the two metadata reads; Teams
+write remains unverified.) Overall status remains **not production-ready**.
+
+## Third run — remaining Graph read tools via Mode A (2026-12-19, 00:40–00:43 UTC)
+
+### Setup
+
+- **Gateway:** isolated local Release process from `a14845b` on loopback port 5096 with a fresh
+  `/tmp` SQLite data directory, built-in policy engine, Mode A enabled. No other connections or
+  agents were configured beyond the one connection, one policy, and one agent below.
+- **Dedicated ephemeral app:** a single single-tenant app with one loopback Mode A callback and
+  only two Graph delegated permissions in `requiredResourceAccess`: `Files.Read` and
+  `Mail.ReadBasic`. An ephemeral client secret was held only in mode-`0600` temp configuration and
+  the app was deleted after the run (`204`; zero remaining app/service principal).
+- **Least-scope policy:** the assigned agent exposed only `m365_search_files`,
+  `m365_get_file_metadata`, `m365_list_mail_metadata`, and `m365_get_message_metadata`, with a
+  read-only `delegated` policy. No write tools were assigned or consented.
+
+### Sanitized observations
+
+| Step | Request / action | Observed result |
+|---|---|---|
+| 1. Authorize request | `GET /oauth/delegated/authorize` for the restricted agent | `302` with PKCE S256/`form_post`; requested scopes were exactly `Files.Read` and `Mail.ReadBasic` plus `openid profile offline_access` — no `Mail.Send`, no sites/files search-all scope, no Teams scope |
+| 2. Entra consent and callback | Browser sign-in as the existing admin and consent | Consent page listed only “Read your files” (`Files.Read`), “Read user basic mail” (`Mail.ReadBasic`), basic profile, and offline access; callback issued a one-time `m365dlg_` session credential (captured privately, not reproduced) |
+| 3. Session binding | `GET /api/admin/delegated-sessions` | One active Mode A session with granted scopes exactly `Files.Read` and `Mail.ReadBasic`; redacted admin view; `lastRefreshedAt` advanced after the MCP calls |
+| 4. MCP discovery (official TypeScript SDK) | `tools/list` with the Mode A session | Returned exactly the four assigned read tools |
+| 5. Live file metadata chain | `m365_search_files` (query `avarante`, top 5), then `m365_get_file_metadata` using the returned `driveId` and item `id` | Search completed `status=completed`, `ok=true`, count 5, result objects included `id`/`driveId`; `get_file_metadata` completed `completed` with metadata keys `id`, `name`, `driveId`, `siteId`, `webUrl`, `size`, `lastModifiedDateTime`, `createdDateTime`, `isFolder`, `mimeType`, `createdBy`, `modifiedBy`. No file names/URLs/contents reproduced |
+| 6. Live message metadata chain | `m365_list_mail_metadata` (top 5), then `m365_get_message_metadata` using the first returned message `id` | Listing completed count 5; `get_message_metadata` completed `completed` with metadata keys `id`, `subject`, `senderName`, `senderAddress`, `receivedDateTime`, `isRead`, `importance`, `hasAttachments`, `conversationId`. No message content/subjects reproduced |
+| 7. Revocation and audit | Admin revoke with reason; old bearer to `/mcp`; `/api/admin/audit/verify`; read-only DB checks | Revoke `200`; old session `401`; session cache length 0 and account identifier length 0 with `RevokedAt` set; audit chain valid with 10 events verified; zero `eyJ` markers in audit metadata |
+| 8. Cleanup | Delete ephemeral app; stop gateway; delete temp env/token/script/data files; restore original Chrome page | App delete `204`; zero remaining app registrations/service principals; test listener closed; temp secret/token files and isolated DB removed. No write was executed in this run |
+
+### Coverage after three runs
+
+**Ten of the eleven catalog tools** have now been exercised live in Mode A, OBO, or application
+mode: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, `m365_list_sites`,
+`m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
+`m365_get_message_metadata`, and `m365_send_email`. Only **`m365_post_teams_message`** has not been
+executed against a real Teams channel (fixture-tested only). CA/MFA/consent-denial and expiry paths,
+certificate/assertion/managed-identity credential kinds, Gateway.Administrator Entra-role token
+onboarding, other tenants, Work IQ, containers/cluster/CI runtime, and local-LLM host execution
+remain live-unverified. Overall status remains **not production-ready**.
