@@ -30,18 +30,20 @@ public static class AdminEndpoints
         var auditRead = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.AuditReadPolicy);
         var approvalReaders = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApprovalMetadataReadPolicy);
         var approvers = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApproverPolicy);
+        var operators = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.OperatorPolicy);
 
         admin.MapGet("/session", GetSession);
         admin.MapGet("/overview", GetOverview);
 
-        admin.MapGet("/agents", ListAgents);
+        // Operators may read agents and disable, enable or rotate their keys. Create, update and revoke stay administrator-only.
+        operators.MapGet("/agents", ListAgents);
         admin.MapPost("/agents", CreateAgent);
-        admin.MapGet("/agents/{id}", GetAgent);
+        operators.MapGet("/agents/{id}", GetAgent);
         admin.MapPut("/agents/{id}", UpdateAgent);
-        admin.MapPost("/agents/{id}/disable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "disable", http, db, registry, time, ct));
-        admin.MapPost("/agents/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "enable", http, db, registry, time, ct));
+        operators.MapPost("/agents/{id}/disable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "disable", http, db, registry, time, ct));
+        operators.MapPost("/agents/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "enable", http, db, registry, time, ct));
         admin.MapPost("/agents/{id}/revoke", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "revoke", http, db, registry, time, ct));
-        admin.MapPost("/agents/{id}/rotate-key", RotateAgentKey);
+        operators.MapPost("/agents/{id}/rotate-key", RotateAgentKey);
 
         admin.MapGet("/connections", ListConnections);
         admin.MapPost("/connections", CreateConnection);
@@ -110,6 +112,12 @@ public static class AdminEndpoints
 
     private static string AdminId(HttpContext http) =>
         (http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal)?.AdminId ?? "unknown-admin";
+
+    /// <summary>Operator tokens audit agent decisions as Operator; administrator and bootstrap paths as Administrator.</summary>
+    private static string RegistryActorType(HttpContext http) =>
+        (http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal)?.CredentialKind == CredentialKind.EntraOperatorToken
+            ? "Operator"
+            : "Administrator";
 
     private static IResult Error(string code, string message, int statusCode = StatusCodes.Status400BadRequest, IReadOnlyList<string>? errors = null, IReadOnlyList<string>? warnings = null) =>
         Results.Json(new
@@ -336,7 +344,7 @@ public static class AdminEndpoints
             _ => (AgentStatus?)null,
         };
         if (target is null) return Error("invalid_action", "Unsupported agent action.");
-        var result = await registry.SetAgentStatusAsync(id, target.Value, AdminId(http), ct);
+        var result = await registry.SetAgentStatusAsync(id, target.Value, AdminId(http), ct, RegistryActorType(http));
         if (!result.Success || result.Value is null)
         {
             var status = result.ErrorCode switch
@@ -355,7 +363,7 @@ public static class AdminEndpoints
     private static async Task<IResult> RotateAgentKey(
         string id, HttpContext http, GatewayDbContext db, RegistryService registry, CancellationToken ct)
     {
-        var result = await registry.RotateAgentKeyAsync(id, AdminId(http), ct);
+        var result = await registry.RotateAgentKeyAsync(id, AdminId(http), ct, RegistryActorType(http));
         if (!result.Success || result.Value is null)
         {
             var status = result.ErrorCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;

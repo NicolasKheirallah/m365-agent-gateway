@@ -23,6 +23,7 @@ public static class GatewayAuthenticationDefaults
     public const string AuditReadPolicy = "AuditReadOnly";
     public const string ApproverPolicy = "ApproverOnly";
     public const string ApprovalMetadataReadPolicy = "ApprovalMetadataRead";
+    public const string OperatorPolicy = "OperatorOnly";
 }
 
 /// <summary>
@@ -285,18 +286,25 @@ public sealed class GatewayAuthenticationHandler(
         var isAdmin = validated.Roles.Contains(settings.Value.Admin.AdministratorRole);
         var isApprover = !isAdmin && validated.Roles.Contains(GatewayRoles.Approver);
         var isAuditor = !isAdmin && !isApprover && validated.Roles.Contains(GatewayRoles.Auditor);
-        if (isAdmin || isApprover || isAuditor)
+        var isOperator = !isAdmin && !isApprover && !isAuditor && validated.Roles.Contains(GatewayRoles.Operator);
+        if (isAdmin || isApprover || isAuditor || isOperator)
         {
             if (entra.AdminTenantIds.Any(id => !string.IsNullOrWhiteSpace(id)) &&
                 !entra.AdminTenantIds.Any(id => string.Equals(id.Trim(), validated.TenantId, StringComparison.OrdinalIgnoreCase)))
             {
                 return await RejectAsync("administrator_tenant_not_allowed", "entra-token", "entra-jwt");
             }
+            // Only the highest-priority scoped role is effective: administrator, approver, auditor, operator.
+            var effectiveRole = isAdmin ? GatewayRoles.Administrator
+                : isApprover ? GatewayRoles.Approver
+                : isAuditor ? GatewayRoles.Auditor
+                : GatewayRoles.Operator;
             var admin = new GatewayPrincipal
             {
                 CredentialKind = isAdmin ? CredentialKind.EntraAdminToken
                     : isApprover ? CredentialKind.EntraApproverToken
-                    : CredentialKind.EntraAuditorToken,
+                    : isAuditor ? CredentialKind.EntraAuditorToken
+                    : CredentialKind.EntraOperatorToken,
                 AdminId = validated.ObjectId,
                 TenantId = validated.TenantId,
                 UserObjectId = validated.ObjectId,
@@ -306,16 +314,14 @@ public sealed class GatewayAuthenticationHandler(
                 Scopes = validated.Scopes,
                 Roles = isAdmin
                     ? new HashSet<string>(validated.Roles, StringComparer.Ordinal) { GatewayRoles.Administrator }
-                    : new HashSet<string>(StringComparer.Ordinal) { isApprover ? GatewayRoles.Approver : GatewayRoles.Auditor },
+                    : new HashSet<string>(StringComparer.Ordinal) { effectiveRole },
                 TokenId = validated.TokenId,
                 CredentialId = validated.TokenId,
             };
             return Success(admin,
             [
                 new Claim(ClaimTypes.NameIdentifier, validated.ObjectId),
-                new Claim(ClaimTypes.Role, isAdmin ? GatewayRoles.Administrator
-                    : isApprover ? GatewayRoles.Approver
-                    : GatewayRoles.Auditor),
+                new Claim(ClaimTypes.Role, effectiveRole),
                 new Claim("admin_id", validated.ObjectId),
             ]);
         }

@@ -195,7 +195,7 @@ public sealed partial class RegistryService(
             }, ct), ct);
     }
 
-    public async Task<RegistryResult<AgentEntity>> SetAgentStatusAsync(string agentId, AgentStatus target, string adminId, CancellationToken ct)
+    public async Task<RegistryResult<AgentEntity>> SetAgentStatusAsync(string agentId, AgentStatus target, string adminId, CancellationToken ct, string actorType = "Administrator")
     {
         var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null) return RegistryResult<AgentEntity>.Fail("not_found", "Agent not found.");
@@ -223,7 +223,7 @@ public sealed partial class RegistryService(
                     AgentStatus.Disabled => "agent.disabled",
                     _ => "agent.enabled",
                 },
-                ActorType = "Administrator",
+                ActorType = actorType,
                 ActorId = adminId,
                 AgentId = agent.Id,
                 ApprovalId = null,
@@ -232,7 +232,7 @@ public sealed partial class RegistryService(
             }, ct), ct);
     }
 
-    public async Task<RegistryResult<AgentSecret>> RotateAgentKeyAsync(string agentId, string adminId, CancellationToken ct)
+    public async Task<RegistryResult<AgentSecret>> RotateAgentKeyAsync(string agentId, string adminId, CancellationToken ct, string actorType = "Administrator")
     {
         var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null) return RegistryResult<AgentSecret>.Fail("not_found", "Agent not found.");
@@ -251,7 +251,7 @@ public sealed partial class RegistryService(
             () => audit.AppendAsync(new AuditDraft
             {
                 EventType = "agent.key_rotated",
-                ActorType = "Administrator",
+                ActorType = actorType,
                 ActorId = adminId,
                 AgentId = agent.Id,
                 Outcome = "rotated",
