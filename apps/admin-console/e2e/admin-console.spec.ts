@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { readFile } from 'node:fs/promises';
 import { E2E_ADMIN_KEY, goTo, login } from './fixtures';
 import { clearPendingApprovalsViaAdminApi, createPendingApprovalViaMcp } from './mcp-helpers';
 
@@ -248,6 +249,25 @@ test.describe('Agent Gateway admin console', () => {
 
     await page.getByRole('button', { name: 'Verify hash chain' }).click();
     await expect(page.getByText('Audit chain verified.').first()).toBeVisible();
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export matching audit events as JSON' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^m365-audit-export-\d{8}T\d{6}Z\.json$/);
+    const downloadPath = await download.path();
+    expect(downloadPath).not.toBeNull();
+    const exported = JSON.parse(await readFile(downloadPath!, 'utf8')) as {
+      formatVersion: number;
+      maxRows: number;
+      exported: number;
+      totalMatching: number;
+      items: unknown[];
+    };
+    expect(exported.formatVersion).toBe(1);
+    expect(exported.maxRows).toBe(5000);
+    expect(exported.items.length).toBe(exported.exported);
+    expect(exported.totalMatching).toBeGreaterThanOrEqual(exported.exported);
+    await expect(page.getByText(/Exported audit metadata as m365-audit-export-/)).toBeVisible();
   });
 
   test('security findings, diagnostics matrix, and settings disclosures are visible and read-only', async ({ page }) => {
