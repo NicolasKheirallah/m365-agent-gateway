@@ -46,6 +46,10 @@ public static class OAuthProtectedResourceMetadata
         var scope = audience.Contains("://", StringComparison.Ordinal)
             ? $"{audience}/{entra.ApiScope.Trim()}"
             : $"api://{audience}/{entra.ApiScope.Trim()}";
+        // OAuth scope-token characters exclude whitespace, quotes and backslash; a malformed
+        // configured value must not be published in discovery metadata.
+        if (scope.Any(ch => !(ch == 0x21 || (ch >= 0x23 && ch <= 0x5B) || (ch >= 0x5D && ch <= 0x7E))))
+            return null;
         var metadata = $"{origin}{EndpointPath}";
         metadataUrl = new Uri(metadata, UriKind.Absolute);
         return new OAuthProtectedResourceMetadataDocument(

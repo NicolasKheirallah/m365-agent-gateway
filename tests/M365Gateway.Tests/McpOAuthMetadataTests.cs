@@ -86,5 +86,23 @@ public sealed class McpOAuthMetadataTests
         Assert.Null(OAuthProtectedResourceMetadata.TryCreate(settings, allowLoopbackHttp: false, out _));
         settings.PublicBaseUrl = "https://gateway.example.test/base";
         Assert.Null(OAuthProtectedResourceMetadata.TryCreate(settings, allowLoopbackHttp: false, out _));
+
+        settings.PublicBaseUrl = "https://gateway.example.test";
+        settings.Entra.ApiScope = "access_as_user extra";
+        Assert.Null(OAuthProtectedResourceMetadata.TryCreate(settings, allowLoopbackHttp: false, out _));
+        settings.Entra.ApiScope = "access\"user";
+        Assert.Null(OAuthProtectedResourceMetadata.TryCreate(settings, allowLoopbackHttp: false, out _));
+    }
+
+    [Fact]
+    public async Task Enabled_metadata_with_unsafe_public_origin_fails_startup()
+    {
+        await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:McpOAuthMetadata:Enabled"] = "true",
+            ["Gateway:PublicBaseUrl"] = "http://gateway.example.test",
+        });
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("McpOAuthMetadata", error.Message, StringComparison.Ordinal);
     }
 }
