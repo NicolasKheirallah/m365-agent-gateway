@@ -25,7 +25,7 @@ closed.
 | Entra user access token (RS256) | Yes — only when a unique active agent has `entraClientId == azp` on an active OBO Graph connection in the token tenant | Yes if `roles` contains `Gateway.Administrator` (and client/tenant allowed) | Client ID must be in `Gateway:Entra:AllowedClientIds`; admin role tokens are mapped to admin, never to an agent |
 | Entra auditor access token (RS256) | No | No | `roles` containing exact `Gateway.Auditor` (and no administrator role) maps to read-only audit access: `GET /api/admin/audit`, `/audit/export`, `/audit/verify` and `/approvals` metadata only |
 | Entra approver access token (RS256) | No | No | `roles` containing exact `Gateway.Approver` while not holding administrator or auditor priority maps to approval decisions only: `GET /approvals`, `GET /approvals/{id}` (decrypted arguments), `POST /approvals/{id}/approve` or `/reject` |
-| Entra operator access token (RS256) | No | No | `roles` containing exact `Gateway.Operator` while not holding administrator, approver or auditor priority maps to agent state only: `GET /api/admin/agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable` or `/rotate-key`; no create, update, revoke, policy, connection, approval, audit or security access |
+| Entra operator access token (RS256) | No | No | `roles` containing exact `Gateway.Operator` while not holding administrator, approver or auditor priority maps to agent state only: `GET /api/admin/agents`, `GET /agents/{id}`, `POST /agents/{id}/disable` or `/enable`; no create, update, revoke, rotate-key, policy, connection, approval, audit or security access |
 | `m365dlg_…` interactive delegated session token | Yes — only when `DelegatedOAuth.Enabled` and session is active, unexpired, unrevoked, bound to an active `Delegated` Graph connection/agent/policy | No (agent role only) | Issued once by `/oauth/delegated/callback`; only SHA-256 stored; revoked/expired/disabled agent fail `401`; never falls back to app-only or synthetic |
 
 Authentication failures return generic `401 Unauthorized` JSON (`WWW-Authenticate: Bearer`) or
@@ -118,7 +118,8 @@ Environment form: `Gateway__Entra__GatewayAudience`,
 database has no active Graph connection; after a tenant connection is active, a role-bearing
 administrator token from another configured-but-inactive tenant is rejected. Configure
 `AdminTenantIds` with the designated administrator tenant GUID(s) so role-bearing tokens from any
-other tenant are rejected even when that tenant has an active connection. If `AdminTenantIds` is
+other tenant are rejected even when that tenant has an active connection. The pinned tenant does not
+need a Graph connection of its own. If `AdminTenantIds` is
 unset, multiple active connection tenants still share the global administrator surface; set the
 allowlist in multi-tenant deployments.
 `GatewayAudience` must equal the exact `aud` claim Entra issues. For a v2 API app (as exercised in
@@ -161,12 +162,12 @@ other admin route. A token with exact `Gateway.Auditor` (without administrator/a
 to a read-only audit principal allowed only to query/export/verify audit metadata and list approval
 metadata (which excludes decrypted arguments); it cannot open decrypted approval detail, decide
 approvals or access other admin views. A token with exact `Gateway.Operator` (without administrator,
-approver or auditor role) maps to an agent-state principal: it can list and read agents and disable,
-enable or rotate the key of an agent, and nothing else. All other mutations and all other
+approver or auditor role) maps to an agent-state principal: it can list and read agents and disable
+or enable an agent, and nothing else. All other mutations and all other
 `/api/admin/*` routes still require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`)
 applies to all four roles; approver/auditor/operator tokens from a different allowed tenant are
 rejected `401`.
-Approval decisions use the validated Entra object ID as actor identity and record `actorType=Approver` for dedicated approver tokens (or `Administrator` for admin tokens) in approval/self-denial audit events. Agent disable, enable and key rotation by an operator token record `actorType=Operator`. The admin/approver/auditor/operator endpoint minimum-role matrix is maintained in [docs/API.md](docs/API.md). The administrator role name is configured by `Gateway:Admin:AdministratorRole` (default
+Approval decisions use the validated Entra object ID as actor identity and record `actorType=Approver` for dedicated approver tokens (or `Administrator` for admin tokens) in approval/self-denial audit events. Agent disable and enable by an operator token record `actorType=Operator`. The admin/approver/auditor/operator endpoint minimum-role matrix is maintained in [docs/API.md](docs/API.md). The administrator role name is configured by `Gateway:Admin:AdministratorRole` (default
 `Gateway.Administrator`); validated administrator tokens are canonicalized to the gateway's
 internal administrator role for authorization, independent of custom alias naming. Empty,
 whitespace, surrounding-whitespace, or case-variant `Gateway.Agent`/`Gateway.Auditor`/`Gateway.Approver`/`Gateway.Operator`

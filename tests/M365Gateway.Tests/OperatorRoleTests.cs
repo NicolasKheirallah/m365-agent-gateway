@@ -16,7 +16,7 @@ using Xunit;
 namespace M365Gateway.Tests;
 
 /// <summary>
-/// Gateway.Operator may read agents and disable, enable or rotate the key of an agent. It has no policy,
+/// Gateway.Operator may read agents and disable or enable an agent. Key rotation returns a usable credential, so it stays administrator-only. It has no policy,
 /// connection, approval, audit or security access and no agent create, update or revoke access.
 /// </summary>
 [Trait("Category", "Security")]
@@ -79,7 +79,7 @@ public sealed class OperatorRoleTests : IDisposable
     }
 
     [Fact]
-    public async Task Dedicated_operator_reads_agents_and_disables_enables_and_rotates_keys_with_operator_audit()
+    public async Task Dedicated_operator_reads_agents_and_disables_and_enables_them_with_operator_audit()
     {
         using var operatorClient = ClientWith(_factory, ToolCatalog.MockTenantId, GatewayRoles.Operator);
         var agentId = await FirstAgentIdAsync(operatorClient);
@@ -87,9 +87,8 @@ public sealed class OperatorRoleTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, await StatusOf(operatorClient, HttpMethod.Get, $"/api/admin/agents/{agentId}"));
         Assert.Equal(HttpStatusCode.OK, await StatusOf(operatorClient, HttpMethod.Post, $"/api/admin/agents/{agentId}/disable"));
         Assert.Equal(HttpStatusCode.OK, await StatusOf(operatorClient, HttpMethod.Post, $"/api/admin/agents/{agentId}/enable"));
-        Assert.Equal(HttpStatusCode.OK, await StatusOf(operatorClient, HttpMethod.Post, $"/api/admin/agents/{agentId}/rotate-key"));
 
-        foreach (var eventType in new[] { "agent.disabled", "agent.enabled", "agent.key_rotated" })
+        foreach (var eventType in new[] { "agent.disabled", "agent.enabled" })
         {
             var audit = await AuditAsync(eventType, agentId);
             Assert.Equal("Operator", audit.ActorType);
@@ -117,6 +116,7 @@ public sealed class OperatorRoleTests : IDisposable
             (HttpMethod.Post, "/api/admin/agents", new { }),
             (HttpMethod.Put, $"/api/admin/agents/{agentId}", new { }),
             (HttpMethod.Post, $"/api/admin/agents/{agentId}/revoke", null),
+            (HttpMethod.Post, $"/api/admin/agents/{agentId}/rotate-key", null),
             (HttpMethod.Get, "/api/admin/audit", null),
             (HttpMethod.Get, "/api/admin/security", null),
             (HttpMethod.Get, "/api/admin/diagnostics", null),

@@ -136,12 +136,12 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /approvals/{id}` (decrypted arguments) | Yes | Yes | No (`403`) | No (`403`) |
 | `POST /approvals/{id}/approve` and `/reject` | Yes | Yes | No (`403`) | No (`403`) |
 | `GET /audit`, `/audit/export`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
-| `GET /agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable`, `/rotate-key` | Yes | No (`403`) | No (`403`) | Yes |
-| All other `/api/admin/*` reads and all mutations (policies, agent create/update/revoke, connections, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) | No (`403`) |
+| `GET /agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
+| All other `/api/admin/*` reads and all mutations (policies, agent create/update/revoke/rotate-key, connections, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) | No (`403`) |
 
 Decisions made by a dedicated approver token are audited with `actorType=Approver` and the token
 object ID as `actorId`; admin token decisions use `actorType=Administrator` (bootstrap admin uses its
-gateway actor ID). Agent disable, enable and key rotation by a dedicated operator token are audited
+gateway actor ID). Agent disable and enable by a dedicated operator token are audited
 with `actorType=Operator`. Self-approval denial follows the same actor attribution. Administrator has all
 capabilities, so deployments may still grant both policy and approval access to one administrator
 identity. A token carrying several scoped roles uses administrator > approver > auditor > operator

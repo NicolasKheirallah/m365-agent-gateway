@@ -125,6 +125,33 @@ public sealed class AdminOnboardingTests : IDisposable
     }
 
     [Fact]
+    public async Task Pinned_home_tenant_without_its_own_connection_keeps_admin_access_after_another_tenant_becomes_active()
+    {
+        using var admin = ClientWithToken(Token(TenantAllowed, roles: [GatewayRoles.Administrator]));
+        using var create = await admin.PostAsJsonAsync("/api/admin/connections", new
+        {
+            name = "Customer tenant connection",
+            description = "The only active connection belongs to a tenant other than the administrator home tenant.",
+            provider = "graph",
+            tenantId = TenantConfiguredButNotAdmin,
+            tenantName = "Customer tenant",
+            clientId = GatewayClient,
+            authenticationMode = AuthenticationMode.OnBehalfOf.ToString(),
+        });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+
+        using var afterActivation = await admin.GetAsync("/api/admin/session");
+        Assert.Equal(HttpStatusCode.OK, afterActivation.StatusCode);
+
+        // Pinning a tenant admits its administrators only: its ordinary users stay unauthenticated,
+        // and the connected tenant still gains no administrator access.
+        using var homeUser = ClientWithToken(Token(TenantAllowed));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await homeUser.GetAsync("/api/admin/session")).StatusCode);
+        using var connectedTenantAdmin = ClientWithToken(Token(TenantConfiguredButNotAdmin, roles: [GatewayRoles.Administrator]));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await connectedTenantAdmin.GetAsync("/api/admin/session")).StatusCode);
+    }
+
+    [Fact]
     public async Task Configured_tenant_allowlist_does_not_authenticate_non_admin_or_agent_keys_for_an_unregistered_agent()
     {
         using var userClient = ClientWithToken(Token(TenantAllowed));

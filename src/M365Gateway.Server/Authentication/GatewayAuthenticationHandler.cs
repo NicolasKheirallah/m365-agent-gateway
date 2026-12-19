@@ -270,6 +270,9 @@ public sealed class GatewayAuthenticationHandler(
         var onboardingTenants = activeConnectionTenants.Length == 0 ? entra.AllowedTenants : [];
         var allowedTenants = activeConnectionTenants
             .Concat(onboardingTenants)
+            // A pinned administrator home tenant needs no Graph connection of its own. This only admits
+            // the token to validation; roleless tokens still need an active agent/connection in their tenant.
+            .Concat(entra.AdminTenantIds)
             .Select(NormalizeGuidOrNull)
             .Where(id => id is not null)
             .Select(id => id!)

@@ -35,7 +35,7 @@ public static class AdminEndpoints
         admin.MapGet("/session", GetSession);
         admin.MapGet("/overview", GetOverview);
 
-        // Operators may read agents and disable, enable or rotate their keys. Create, update and revoke stay administrator-only.
+        // Operators may read agents and disable or enable them. Create, update, revoke and rotate-key (which returns a usable credential) stay administrator-only.
         operators.MapGet("/agents", ListAgents);
         admin.MapPost("/agents", CreateAgent);
         operators.MapGet("/agents/{id}", GetAgent);
@@ -43,7 +43,7 @@ public static class AdminEndpoints
         operators.MapPost("/agents/{id}/disable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "disable", http, db, registry, time, ct));
         operators.MapPost("/agents/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "enable", http, db, registry, time, ct));
         admin.MapPost("/agents/{id}/revoke", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "revoke", http, db, registry, time, ct));
-        operators.MapPost("/agents/{id}/rotate-key", RotateAgentKey);
+        admin.MapPost("/agents/{id}/rotate-key", RotateAgentKey);
 
         admin.MapGet("/connections", ListConnections);
         admin.MapPost("/connections", CreateConnection);
@@ -363,7 +363,7 @@ public static class AdminEndpoints
     private static async Task<IResult> RotateAgentKey(
         string id, HttpContext http, GatewayDbContext db, RegistryService registry, CancellationToken ct)
     {
-        var result = await registry.RotateAgentKeyAsync(id, AdminId(http), ct, RegistryActorType(http));
+        var result = await registry.RotateAgentKeyAsync(id, AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
             var status = result.ErrorCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;
