@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added optional global local-agent-key lifetime: `Gateway:AgentKeys:MaxAgeDays` (default disabled, 0..3650 validated at startup). Handler rejects `m365agt_` keys older than max age from `KeyRotatedAt` or `CreatedAt` with generic 401/audit `agent_key_expired`; rotating key resets lifetime. Security integration verifies pre-expiry auth, post-expiry 401 and rotation new key authenticates. Backend 120 tests (78 Security); update TT-06 partial/coverage 12/11/8, auth/deployment docs, counts/evidence and changelog.
+
 - Added approval expiry-capacity Security regression: fill 20 pending TTL15m, verify 21st blocked, advance mutable clock 16m, verify new request succeeds; only one pending is unexpired while all 21 status rows remain for expiry worker/audit. Backend 119 tests (77 Security); update counts/evidence, TT-18 and changelog.
 
 - Added concurrency Security regression for approval queue cap: 30 parallel CreatePendingAsync calls using separate DI scopes/services against same SQLite DB yield exactly 20 created, 10 ApprovalCapacityExceededException, and exactly 20 persisted pending. Backend 118 tests (76 Security); update counts/evidence, TT-18 and changelog.

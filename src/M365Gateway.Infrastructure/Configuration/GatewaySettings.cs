@@ -8,6 +8,7 @@ public sealed class GatewaySettings
     public string PublicBaseUrl { get; set; } = "http://localhost:5080";
     public string DeploymentMode { get; set; } = "LocalDeveloper";
     public AdminSettings Admin { get; set; } = new();
+    public AgentKeyPolicySettings AgentKeys { get; set; } = new();
     public EntraSettings Entra { get; set; } = new();
     public DelegatedOAuthSettings DelegatedOAuth { get; set; } = new();
     public McpOAuthMetadataSettings McpOAuthMetadata { get; set; } = new();
@@ -15,6 +16,12 @@ public sealed class GatewaySettings
     public TelemetrySettings Telemetry { get; set; } = new();
     public RateLimitSettings RateLimit { get; set; } = new();
     public HttpSettings Http { get; set; } = new();
+}
+
+/// <summary>Optional lifecycle bound for local agent API keys. Zero disables expiry.</summary>
+public sealed class AgentKeyPolicySettings
+{
+    public int MaxAgeDays { get; set; }
 }
 
 /// <summary>Opt-in RFC 9728 protected-resource metadata for browser/native MCP OAuth clients.</summary>

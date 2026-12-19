@@ -196,6 +196,11 @@ public sealed class GatewayAuthenticationHandler(
         {
             return await RejectAsync("agent_inactive", "agent-key", "agent-key");
         }
+        var maxAgeDays = settings.Value.AgentKeys.MaxAgeDays;
+        if (maxAgeDays > 0 && (agent.KeyRotatedAt ?? agent.CreatedAt) <= timeProvider.GetUtcNow().AddDays(-maxAgeDays))
+        {
+            return await RejectAsync("agent_key_expired", "agent-key", "agent-key");
+        }
 
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, Context.RequestAborted);
         if (connection is null || connection.Status != ConnectionStatus.Active)

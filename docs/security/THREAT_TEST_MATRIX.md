@@ -1,7 +1,7 @@
 # Threat-to-test traceability matrix
 
 **Date:** 2026-12-19. Threats from [THREAT_MODEL.md](THREAT_MODEL.md). Existing tests are named by
-their xUnit method in `tests/M365Gateway.Tests/` (all 119 passed on 2026-12-19) or by E2E spec in
+their xUnit method in `tests/M365Gateway.Tests/` (all 120 passed on 2026-12-19) or by E2E spec in
 `apps/admin-console/e2e/`. "Missing" tests are acceptance criteria for the listed feature.
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
@@ -11,7 +11,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 119 passed on 2026-12-19) 
 | TT-03 | THR-05 | Unit/integration: approver identity equal to approval `UserObjectId` refused with audit | `Approval_cannot_be_self_approved_by_matching_initiating_user_identity`; `Persisted_pending_approval_rejects_self_approval_with_audit_and_allows_different_admin` (real SQLite: service and HTTP bootstrap-admin self-approval return denial, unchanged status, denial audit; different admin approves) | Exists | — |
 | TT-04 | THR-05, THR-09 | Integration: per-endpoint minimum-role table; approver cannot PUT policy; auditor cannot approve | `Unauthenticated_and_read_only_scoped_calls_are_rejected_before_tool_execution` (agent vs admin only) | Missing | AGW-SEC-001, AGW-POL-004 |
 | TT-05 | THR-02 | Unit | `Forged_token_signed_by_an_unknown_key_is_rejected`, `Tampered_token_payload_is_rejected`, `Unsigned_and_symmetric_algorithm_tokens_are_rejected`, `Invalid_audience_and_issuer_are_rejected`, `Expired_and_not_yet_valid_tokens_are_rejected_even_with_small_clock_skew`, `Wrong_client_wrong_scope_missing_subject_and_algorithm_none_are_rejected`; key-rollover, cooldown, concurrent and outage tests referenced in TT-31 | Exists | — |
-| TT-06 | THR-03 | Integration: expired key → 401 `agent_key_expired`; non-allowed CIDR → 401 and audit | none | Missing | AGW-AUTH-005 |
+| TT-06 | THR-03 | Integration: expired key → 401/audit; non-allowed CIDR → 401 and audit | `Configured_agent_key_max_age_expires_key_and_rotated_key_or_new_agent_remains_usable` covers optional global key max-age expiry and rotation reset; CIDR restriction and per-agent lifetime policy are not implemented | Partial | AGW-AUTH-005 |
 | TT-07 | THR-04 | Integration: unassigned user completes fake Entra redemption; no session row; audit `delegated.session_denied` | `Invalid_tenant_incomplete_consent_denial_and_expired_state_never_issue_sessions` (other denial paths) | Missing | AGW-AUTH-007 |
 | TT-08 | THR-06 | MCP protocol | `Write_requires_human_approval_and_is_consumed_exactly_once_with_identical_arguments`; `Canonical_approval_arguments_are_order_independent_but_value_and_array_order_sensitive` | Exists | — |
 | TT-09 | THR-07 | MCP protocol | `Approved_write_executes_exactly_once_and_replay_requires_a_new_human_decision`; `Rejected_expired_and_policy_revised_approvals_are_not_reusable` | Exists | — |
@@ -43,8 +43,8 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 119 passed on 2026-12-19) 
 | Status | Count |
 |---|---:|
 | Exists | 12 |
-| Partial | 10 |
-| Missing | 9 |
+| Partial | 11 |
+| Missing | 8 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or
 Phase 3 in [PHASES.md](../planning/PHASES.md).

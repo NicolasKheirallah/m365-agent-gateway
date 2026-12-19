@@ -94,6 +94,11 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
 }
 ```
 
+Optional local agent-key lifetime: `Gateway__AgentKeys__MaxAgeDays` (default `0` disables expiry,
+allowed `0..3650`). Key age is measured from `KeyRotatedAt` when present, otherwise `CreatedAt`;
+an expired agent key returns `401`, audits `agent_key_expired`, and rotation issues a fresh key with
+a new lifetime. This is a global policy, not per-agent expiry or CIDR restriction.
+
 Environment form: `Gateway__Entra__GatewayAudience`,
 `Gateway__Entra__GatewayAudienceAliases__0` (optional), `Gateway__Entra__AllowedClientIds__0`,
 `Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__AdminTenantIds__0` (optional but recommended),

@@ -126,6 +126,10 @@ Environment variables use double underscores for configuration sections. See
 [.env.example](.env.example) for the complete annotated template and
 [docs/OPERATIONS.md](docs/OPERATIONS.md) for the runbook.
 
+- **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
+  enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or
+  creation, rotation resets the clock, and `0..3650` is accepted. Entra/OBO/delegated tokens are
+  governed by their own lifetimes. CIDR and per-agent lifetimes are not implemented.
 - **Host filtering:** `AllowedHosts` defaults to `localhost;127.0.0.1;[::1]`; unlisted `Host`
   headers receive `400`. Compose forwards an `AllowedHosts` override from `.env` (default loopback).
   The Helm chart appends configured `ingress.hosts` to the loopback list and sets probe Host headers
