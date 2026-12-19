@@ -81,7 +81,7 @@ Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QU
   credential kind (ClientSecret, ClientCertificate and ClientAssertionFile are live-validated),
   broader Teams workflows beyond one message, other tenants, and
   your own deployment configuration remain unverified.
-- **Work IQ** tools (research only; see [WORK_IQ_LIMITATIONS.md](docs/research/WORK_IQ_LIMITATIONS.md)).
+- **Work IQ** tools. Research and live 2026-12-19 MCP discovery only; no authenticated tool call or gateway integration. See [WORK_IQ_LIMITATIONS.md](docs/research/WORK_IQ_LIMITATIONS.md).
 - Live validation beyond the recorded Mode A/OBO/application core runs: broader Teams workflows,
   managed-identity credential (ClientSecret, ClientCertificate and ClientAssertionFile are live-validated), denial flows, and multi-node
   deployment.

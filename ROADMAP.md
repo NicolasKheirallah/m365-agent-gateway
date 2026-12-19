@@ -71,6 +71,11 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       and a user-initiated console/start flow; retain no-fallback and least-privilege checks.
 - [ ] Evaluate Work IQ under tenant preview terms; only add tools if least-privilege permission
       mapping and API stability are documented. Keep it out unless approved.
+      Progress (2026-12-19): temporary delegated `WorkIQAgent.Ask` app confirmed MCP endpoint,
+      metadata at `/.well-known/oauth-protected-resource/mcp`, protocol `2025-11-25` (not
+      `2026-07-28`), and 12 upstream tools including mutation/action tools. No `tools/call`,
+      billing call or gateway integration was attempted; permission-to-tool mapping and billing
+      controls remain open.
 - [ ] MCP OAuth protected-resource metadata and resource indicator binding; evaluate DPoP; ensure
       token audience/scope validation matches client flow.
 - [ ] Multi-tenant agent mapping review (unique client binding limits, tenant allowlists, admin
