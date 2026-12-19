@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added concurrency/audit Security regression `Fifty_concurrent_read_calls_complete_with_distinct_requests_and_valid_audit_chain`: 50 simultaneous official MCP profile reads complete under30s with 50 distinct request IDs, no token text, exactly50 tool.invocation audit rows and valid hash chain. Backend 146 tests (104 Security); TT-19/THR-19 Partial (single synthetic agent, no p95/50-agent soak), coverage15/15/1; update evidence/scorecard/inventory/changelog.
+
 - Added ADR 0015 documenting optional global Mode A delegated-user GUID allowlist and outbound email recipient-domain allowlist, parser/config validation, enforcement ordering, audit/diagnostics behavior and scope/parity limits. Updated ADR index/count, roadmap progress and changelog. 145 backend tests (103 Security) unchanged; static verifiers pass.
 
 - Production `/api/admin/security` now emits medium `delegated_user_allowlist_disabled` when Mode A interactive delegated OAuth is enabled with empty AllowedUserObjectIds, remediation naming GUID allowlist/per-agent limitation; omitted once valid GUID configured. Added Production integration test. Backend 145 tests (103 Security); update TT-07/THR-04/counts/auth/deployment/ops/readme/inventory/evidence/changelog.
