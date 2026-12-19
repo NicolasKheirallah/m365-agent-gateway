@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added approval expiry-capacity Security regression: fill 20 pending TTL15m, verify 21st blocked, advance mutable clock 16m, verify new request succeeds; only one pending is unexpired while all 21 status rows remain for expiry worker/audit. Backend 119 tests (77 Security); update counts/evidence, TT-18 and changelog.
+
 - Added concurrency Security regression for approval queue cap: 30 parallel CreatePendingAsync calls using separate DI scopes/services against same SQLite DB yield exactly 20 created, 10 ApprovalCapacityExceededException, and exactly 20 persisted pending. Backend 118 tests (76 Security); update counts/evidence, TT-18 and changelog.
 
 - Extended Host-filtering Security integration to verify default IPv6 loopback `[::1]:5080` is accepted alongside localhost/127.0.0.1. No test-count change (117 passed / Security 75); update TT-26 evidence/changelog.

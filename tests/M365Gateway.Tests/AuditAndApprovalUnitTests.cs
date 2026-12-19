@@ -178,6 +178,38 @@ public sealed class AuditAndApprovalUnitTests
         }
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Expired_pending_approvals_do_not_hold_capacity_forever_but_remain_pending_for_audit()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var agent = await db.Agents.AsNoTracking().FirstAsync();
+        ApprovalBinding Binding(string suffix) => new(
+            agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-expiry-queue",
+            "expiry-user", "expiry-client", AuthenticationMode.OnBehalfOf,
+            "m365_send_email", "1.0.0", $"expiry-hash-{suffix}");
+
+        for (var index = 0; index < ApprovalService.MaxPendingPerAgent; index++)
+        {
+            await approvals.CreatePendingAsync(Binding(index.ToString()), "{}", 15, $"expiry-{index}", CancellationToken.None);
+        }
+        await Assert.ThrowsAsync<ApprovalCapacityExceededException>(() =>
+            approvals.CreatePendingAsync(Binding("blocked"), "{}", 15, "expiry-blocked", CancellationToken.None));
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(16));
+        var afterExpiry = await approvals.CreatePendingAsync(Binding("after-expiry"), "{}", 15, "expiry-new", CancellationToken.None);
+
+        Assert.NotNull(afterExpiry);
+        Assert.Equal(1, await db.Approvals.CountAsync(a => a.AgentId == agent.Id &&
+            a.Status == ApprovalStatus.Pending && a.ExpiresAt > factory.Clock.GetUtcNow()));
+        // Expiry is enforced by time/status queries; old rows stay Pending until the expiry worker marks them.
+        Assert.Equal(21, await db.Approvals.CountAsync(a => a.AgentId == agent.Id && a.Status == ApprovalStatus.Pending));
+    }
+
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
     {
         public bool Fail { get; set; }
