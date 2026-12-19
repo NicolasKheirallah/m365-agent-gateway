@@ -142,6 +142,7 @@ public static class DependencyInjection
         services.AddSingleton<DelegatedSessionRefreshLock>();
         services.AddSingleton<ClientIpResolver>();
         services.AddSingleton<AuthenticationFailureAuditLimiter>();
+        services.AddSingleton<PreAuthenticationRateLimiter>();
         services.AddScoped<DelegatedOAuthService>();
         services.AddHostedService<DelegatedSessionMaintenanceWorker>();
 

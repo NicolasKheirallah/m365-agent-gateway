@@ -276,6 +276,14 @@ key (application-only and mock), because those calls carry no user identity.
 - `GET /health/ready`: database connectivity + policy engine health; returns `200` ready or `503`
   not ready. Not authentication-gated; do not expose tenant-specific details beyond these checks.
 
+### Pre-authentication rate limit
+
+Requests to `/mcp`, `/api/admin` and `/oauth/delegated/*` are counted per resolved client IP before
+any credential is parsed (AGW-SEC-012). Above `Gateway:Http:PreAuthRequestsPerMinute` (default `600`,
+`0` disables, accepted `0..100000`) the gateway returns `429` with `Retry-After` (seconds, `1..60`),
+`Cache-Control: no-store` and `{"error":"rate_limited"}`; it is not a tool envelope. The client IP
+honours `X-Forwarded-For` only from `Gateway:Http:TrustedProxies`. Health endpoints are never limited.
+
 ## Security headers
 
 Responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,

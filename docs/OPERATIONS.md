@@ -158,6 +158,14 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    expiry release capacity. Application-mode calls and calls without a signed-in user are subject
    only to the per-agent cap. Identical requests reuse the existing pending approval and do not
    consume capacity.
+11. **Keep the pre-authentication limit on.** Requests to `/mcp`, `/api/admin` and
+   `/oauth/delegated/*` are limited per resolved client IP to `Gateway__Http__PreAuthRequestsPerMinute`
+   requests per minute (default `600`; `0` disables) before any credential is checked. Excess requests
+   return `429` with `Retry-After`, so an invalid-token flood no longer reaches the database or token
+   validation for every request. Tracked clients are capped at 10,000; beyond that, new addresses share
+   one overflow budget. Behind a load balancer, list its addresses in `Gateway__Http__TrustedProxies`;
+   otherwise every user shares the balancer's budget. The limit is process-local and is not distributed
+   across replicas.
 9. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,

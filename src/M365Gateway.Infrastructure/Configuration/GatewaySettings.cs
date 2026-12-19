@@ -139,6 +139,7 @@ public sealed class TelemetrySettings
 public sealed class HttpSettings
 {
     public string[] TrustedProxies { get; set; } = [];
+    public int PreAuthRequestsPerMinute { get; set; } = 600;
 }
 
 public enum ConnectionCredentialKind

@@ -102,6 +102,10 @@ if (earlySettings.Concurrency.MaxInFlightPerAgent is < 0 or > 1000)
 {
     throw new InvalidOperationException("Gateway:Concurrency:MaxInFlightPerAgent must be between 0 (disabled) and 1000.");
 }
+if (earlySettings.Http.PreAuthRequestsPerMinute is < 0 or > 100000)
+{
+    throw new InvalidOperationException("Gateway:Http:PreAuthRequestsPerMinute must be between 0 (disabled) and 100000.");
+}
 if (earlySettings.Approvals.MaxPendingPerUser is < 1 or > 1000)
 {
     throw new InvalidOperationException("Gateway:Approvals:MaxPendingPerUser must be between 1 and 1000.");
@@ -185,6 +189,8 @@ app.UseExceptionHandler(errorApp =>
 
 app.UseHostFiltering();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+// Pre-authentication limit (AGW-SEC-012) runs before origin validation and credential work.
+app.UseMiddleware<PreAuthenticationRateLimitMiddleware>();
 app.UseMiddleware<McpOriginValidationMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
