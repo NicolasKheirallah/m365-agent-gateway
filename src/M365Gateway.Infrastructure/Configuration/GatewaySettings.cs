@@ -13,6 +13,7 @@ public sealed class GatewaySettings
     public PolicySettings Policy { get; set; } = new();
     public TelemetrySettings Telemetry { get; set; } = new();
     public RateLimitSettings RateLimit { get; set; } = new();
+    public HttpSettings Http { get; set; } = new();
 }
 
 /// <summary>
@@ -75,6 +76,15 @@ public sealed class TelemetrySettings
 public sealed class RateLimitSettings
 {
     public int RetryAfterSeconds { get; set; } = 30;
+}
+
+/// <summary>
+/// Trusted reverse-proxy peers allowed to supply X-Forwarded-For for client attribution. Entries
+/// are IP addresses or CIDR ranges; untrusted clients can never influence their own bucket key.
+/// </summary>
+public sealed class HttpSettings
+{
+    public string[] TrustedProxies { get; set; } = [];
 }
 
 public enum ConnectionCredentialKind

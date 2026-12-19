@@ -64,6 +64,16 @@ describe('SecurityPage delegated sessions', () => {
             : session,
         ]);
       }
+      if (url.endsWith('/api/admin/agents') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse([
+          {
+            id: 'agt_fixture',
+            name: 'Delegated fixture agent',
+            status: 'active',
+            authenticationMode: 'delegated',
+          },
+        ]);
+      }
       if (url.endsWith('/api/admin/delegated-sessions/dls_fixture/revoke') && init?.method === 'POST') {
         revoked = true;
         revokeBodies.push(JSON.parse(String(init.body)) as { reason?: string });
@@ -100,5 +110,13 @@ describe('SecurityPage delegated sessions', () => {
     expect(await screen.findByText('Revoked')).toBeInTheDocument();
     expect(screen.getByText(/Lost laptop/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke delegated session for delegated.user@contoso.example' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Get sign-in link' }));
+    const linkDialog = await screen.findByRole('dialog', { name: 'Delegated sign-in link' });
+    expect(linkDialog).toHaveTextContent('The URL contains only the agent identifier');
+    expect(screen.getByLabelText('Sign-in URL')).toHaveValue(
+      `${window.location.origin}/oauth/delegated/authorize?agentId=agt_fixture`,
+    );
+    expect(document.body.textContent).not.toContain('m365dlg_');
   });
 });

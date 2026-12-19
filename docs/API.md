@@ -129,7 +129,7 @@ credential in `sessionStorage` only (cleared when the tab closes).
 | `GET /approvals/{id}` | Approval view plus decrypted exact arguments for review (admin only) |
 | `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment |
 | `GET /delegated-sessions` | Recent Mode A sessions (max 200) with status, bound user/agent/connection/client app, permission names, and timestamps. Never returns token hashes, upstream caches, or credentials. |
-| `POST /delegated-sessions/{id}/revoke` | Revoke an active Mode A session (`{ "reason": "optional" }`); `409` if already revoked/expired, `404` if absent. Audit records `delegated.session_revoked`. |
+| `POST /delegated-sessions/{id}/revoke` | Revoke an active Mode A session (`{ "reason": "optional" }`) and clear its encrypted upstream cache/account identifier; `409` if already revoked/expired, `404` if absent. Audit records `delegated.session_revoked`. |
 | `GET /audit` | Filtered audit query (`agentId`, `tool`, `decision`, `outcome`, `since`, `limit`≤200, `offset`) |
 | `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |

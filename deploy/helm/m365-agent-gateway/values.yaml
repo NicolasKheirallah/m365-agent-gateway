@@ -123,3 +123,8 @@ networkPolicy:
 gateway:
   # The gateway is served over HTTP inside the pod; terminate TLS at the ingress.
   port: 8080
+
+# Trusted reverse-proxy peers (IPs or CIDRs) allowed to supply X-Forwarded-For for OAuth
+# rate-limit client attribution. Leave empty to use the direct remote peer address only.
+http:
+  trustedProxies: []

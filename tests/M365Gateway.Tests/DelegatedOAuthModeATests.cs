@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Providers;
@@ -70,7 +71,8 @@ public sealed class DelegatedOAuthModeATests
         TestGatewayFactory factory,
         string tenantId = TenantA,
         string[]? tools = null,
-        string connectionClientId = GatewayClient)
+        string connectionClientId = GatewayClient,
+        bool denySendEmail = false)
     {
         tools ??= ["m365_user_profile", "m365_list_sites", "m365_send_email"];
         using var admin = factory.CreateAdminClient();
@@ -89,6 +91,54 @@ public sealed class DelegatedOAuthModeATests
         using var connectionDoc = JsonDocument.Parse(connectionText);
         var connectionId = connectionDoc.RootElement.GetProperty("id").GetString()!;
 
+        var rules = new List<object>
+        {
+            new
+            {
+                id = "allow-mode-a-reads",
+                effect = "allow",
+                tools = new[] { "*" },
+                operations = new[] { "read" },
+                authModes = new[] { "Delegated" },
+                riskLevels = new[] { "low", "medium" },
+                dataSensitivities = new[] { "public", "internal", "confidential" },
+                tenants = Array.Empty<string>(),
+                users = Array.Empty<string>(),
+                resourcePrefixes = Array.Empty<string>(),
+                timeWindowsUtc = Array.Empty<object>(),
+            },
+            new
+            {
+                id = "allow-mode-a-writes",
+                effect = "allow",
+                tools = new[] { "m365_send_email", "m365_post_teams_message" },
+                operations = new[] { "write" },
+                authModes = new[] { "Delegated" },
+                riskLevels = new[] { "low", "medium", "high" },
+                dataSensitivities = new[] { "public", "internal", "confidential" },
+                tenants = Array.Empty<string>(),
+                users = Array.Empty<string>(),
+                resourcePrefixes = Array.Empty<string>(),
+                timeWindowsUtc = Array.Empty<object>(),
+            },
+        };
+        if (denySendEmail)
+        {
+            rules.Add(new
+            {
+                id = "deny-mode-a-send-email",
+                effect = "deny",
+                tools = new[] { "m365_send_email" },
+                operations = Array.Empty<string>(),
+                authModes = new[] { "Delegated" },
+                riskLevels = Array.Empty<string>(),
+                dataSensitivities = Array.Empty<string>(),
+                tenants = Array.Empty<string>(),
+                users = Array.Empty<string>(),
+                resourcePrefixes = Array.Empty<string>(),
+                timeWindowsUtc = Array.Empty<object>(),
+            });
+        }
         var document = new
         {
             schemaVersion = 1,
@@ -97,37 +147,7 @@ public sealed class DelegatedOAuthModeATests
             deniedTools = Array.Empty<string>(),
             allowedTenants = new[] { tenantId },
             allowedAuthModes = new[] { "Delegated" },
-            rules = new[]
-            {
-                new
-                {
-                    id = "allow-mode-a-reads",
-                    effect = "allow",
-                    tools = new[] { "*" },
-                    operations = new[] { "read" },
-                    authModes = new[] { "Delegated" },
-                    riskLevels = new[] { "low", "medium" },
-                    dataSensitivities = new[] { "public", "internal", "confidential" },
-                    tenants = Array.Empty<string>(),
-                    users = Array.Empty<string>(),
-                    resourcePrefixes = Array.Empty<string>(),
-                    timeWindowsUtc = Array.Empty<object>(),
-                },
-                new
-                {
-                    id = "allow-mode-a-writes",
-                    effect = "allow",
-                    tools = new[] { "m365_send_email", "m365_post_teams_message" },
-                    operations = new[] { "write" },
-                    authModes = new[] { "Delegated" },
-                    riskLevels = new[] { "low", "medium", "high" },
-                    dataSensitivities = new[] { "public", "internal", "confidential" },
-                    tenants = Array.Empty<string>(),
-                    users = Array.Empty<string>(),
-                    resourcePrefixes = Array.Empty<string>(),
-                    timeWindowsUtc = Array.Empty<object>(),
-                },
-            },
+            rules,
             rateLimits = new Dictionary<string, int> { ["read"] = 60, ["search"] = 30, ["write"] = 5 },
             approvalTtlMinutes = 15,
         };
@@ -364,6 +384,7 @@ public sealed class DelegatedOAuthModeATests
         var auditText = await (await admin.GetAsync("/api/admin/audit?limit=100")).Content.ReadAsStringAsync();
         Assert.Contains("delegated.authorization_requested", auditText);
         Assert.Contains("delegated.session_issued", auditText);
+        Assert.Contains("state_replayed_or_expired", auditText);
         Assert.DoesNotContain(sessionToken, auditText);
         Assert.DoesNotContain("fixture-auth-code", auditText);
         Assert.DoesNotContain(f.OAuth.LastCodeVerifier!, auditText);
@@ -491,6 +512,15 @@ public sealed class DelegatedOAuthModeATests
         Assert.Equal("bootstrap-admin", revokedView.GetProperty("revokedBy").GetString());
         Assert.Equal("Fixture administrative revoke", revokedView.GetProperty("revokeReason").GetString());
         Assert.DoesNotContain(revokedToken, revokeText);
+        using (var diScope = f.Factory.Services.CreateScope())
+        {
+            var db = diScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var revokedRow = await db.DelegatedSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
+            Assert.Equal("Fixture administrative revoke", revokedRow.RevokeReason);
+            Assert.Equal(string.Empty, revokedRow.ProtectedTokenCache);
+            Assert.Equal(string.Empty, revokedRow.MsalAccountId);
+        }
+        Assert.Contains(f.Factory.Services.GetServices<IHostedService>(), service => service is DelegatedSessionMaintenanceWorker);
         using var secondRevoke = await admin.PostAsJsonAsync($"/api/admin/delegated-sessions/{sessionId}/revoke", new { reason = "Again" });
         Assert.Equal(HttpStatusCode.Conflict, secondRevoke.StatusCode);
 
@@ -503,10 +533,26 @@ public sealed class DelegatedOAuthModeATests
 
         // Expiry is enforced at auth time and reflected in the admin session view.
         var expiringToken = await IssueSessionAsync(f.Factory, f, reg.AgentId);
+        using (var beforeScope = f.Factory.Services.CreateScope())
+        {
+            var db = beforeScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var expiringRow = await db.DelegatedSessions.AsNoTracking().SingleAsync(s => s.TokenHash == DelegatedSessionTokens.HashToken(expiringToken));
+            Assert.Equal(RecordingDelegatedOAuthClient.FixtureProtectedCache, expiringRow.ProtectedTokenCache);
+        }
         f.Factory.Clock.Advance(TimeSpan.FromMinutes(16));
         using var expiredResponse = await PostMcpRawAsync(f.Factory, expiringToken);
         Assert.Equal(HttpStatusCode.Unauthorized, expiredResponse.StatusCode);
         Assert.Equal(0, f.OAuth.SilentCalls);
+        using (var scrubScope = f.Factory.Services.CreateScope())
+        {
+            var oauth = scrubScope.ServiceProvider.GetRequiredService<DelegatedOAuthService>();
+            Assert.Equal(1, await oauth.ScrubExpiredCredentialsAsync(CancellationToken.None));
+            var db = scrubScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var expiredRow = await db.DelegatedSessions.AsNoTracking().SingleAsync(s => s.TokenHash == DelegatedSessionTokens.HashToken(expiringToken));
+            Assert.Equal(string.Empty, expiredRow.ProtectedTokenCache);
+            Assert.Equal(string.Empty, expiredRow.MsalAccountId);
+            Assert.Null(expiredRow.RevokedAt);
+        }
         var statuses = (await GetSessionsAsync(f.Factory)).ToDictionary(
             s => s.GetProperty("id").GetString()!,
             s => s.GetProperty("status").GetString()!);
@@ -666,5 +712,117 @@ public sealed class DelegatedOAuthModeATests
             Assert.Equal(HttpStatusCode.Redirect, started.Response.StatusCode);
             Assert.Equal("https://gateway.contoso.example/oauth/delegated/callback", QueryHelpers.ParseQuery(started.Location.Query)["redirect_uri"].ToString());
         }
+    }
+
+    [Fact]
+    public async Task Concurrent_requests_for_one_delegated_session_are_serialized_during_refresh()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        var reg = await CreateDelegatedRegistrationAsync(f.Factory);
+        var sessionToken = await IssueSessionAsync(f.Factory, f, reg.AgentId);
+        var (firstClient, firstHttp) = await ConnectWithBearerAsync(f.Factory, sessionToken);
+        using var __ = firstHttp;
+        await using var ___ = firstClient;
+        var (secondClient, secondHttp) = await ConnectWithBearerAsync(f.Factory, sessionToken);
+        using var ____ = secondHttp;
+        await using var _____ = secondClient;
+
+        using var refreshEntered = new ManualResetEventSlim(false);
+        using var releaseRefresh = new ManualResetEventSlim(false);
+        var activeRefreshes = 0;
+        var maxActiveRefreshes = 0;
+        f.OAuth.SilentResponder = (_, _, _, permissions) =>
+        {
+            var current = Interlocked.Increment(ref activeRefreshes);
+            int observed;
+            do
+            {
+                observed = Volatile.Read(ref maxActiveRefreshes);
+            } while (current > observed && Interlocked.CompareExchange(ref maxActiveRefreshes, current, observed) != observed);
+            refreshEntered.Set();
+            releaseRefresh.Wait(TimeSpan.FromSeconds(15));
+            Interlocked.Decrement(ref activeRefreshes);
+            return f.OAuth.SuccessSilent(permissions);
+        };
+
+        var firstTask = CallAsync(firstClient, "m365_user_profile");
+        Assert.True(refreshEntered.Wait(TimeSpan.FromSeconds(10)), "First delegated token refresh did not start.");
+        var secondTask = CallAsync(secondClient, "m365_user_profile");
+        try
+        {
+            await Task.Delay(250);
+            Assert.Equal(1, Volatile.Read(ref maxActiveRefreshes));
+            Assert.Equal(1, f.OAuth.SilentCalls);
+        }
+        finally
+        {
+            releaseRefresh.Set();
+        }
+
+        var results = await Task.WhenAll(firstTask, secondTask);
+        Assert.All(results, result => Assert.Equal(ToolResultStatuses.Completed, result.Envelope.Status));
+        Assert.Equal(1, Volatile.Read(ref maxActiveRefreshes));
+        Assert.Equal(2, f.OAuth.SilentCalls);
+        Assert.Equal(2, f.Graph.Calls);
+        using var diScope = f.Factory.Services.CreateScope();
+        var db = diScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var session = await db.DelegatedSessions.AsNoTracking().SingleAsync();
+        Assert.Equal(RecordingDelegatedOAuthClient.FixtureRotatedCache, session.ProtectedTokenCache);
+    }
+
+    [Fact]
+    public async Task Direct_tool_call_cannot_exceed_issued_session_scope_snapshot()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        var reg = await CreateDelegatedRegistrationAsync(f.Factory, tools: ["m365_user_profile", "m365_list_sites"]);
+        var sessionToken = await IssueSessionAsync(f.Factory, f, reg.AgentId);
+        using (var diScope = f.Factory.Services.CreateScope())
+        {
+            var db = diScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            await db.DelegatedSessions
+                .Where(s => s.TokenHash == DelegatedSessionTokens.HashToken(sessionToken))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.ScopesJson, "[\"User.Read\"]"));
+        }
+
+        var (client, http) = await ConnectWithBearerAsync(f.Factory, sessionToken);
+        using var __ = http;
+        await using var ___ = client;
+        var visible = (await client.ListToolsAsync()).Select(t => t.Name).ToArray();
+        Assert.Equal(["m365_user_profile"], visible);
+
+        var direct = await CallAsync(client, "m365_list_sites", new { query = "fixture" });
+        Assert.False(direct.Envelope.Ok, direct.Text);
+        Assert.Equal(ToolResultStatuses.PermissionDenied, direct.Envelope.Status);
+        Assert.Equal("session_scope_not_granted", direct.Envelope.Error?.Code);
+        Assert.Equal(0, f.OAuth.SilentCalls);
+        Assert.Equal(0, f.Graph.Calls);
+        Assert.DoesNotContain(sessionToken, direct.Text);
+    }
+
+    [Fact]
+    public async Task Unconditional_policy_deny_rule_excludes_denied_permissions_from_authorize_request()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        var reg = await CreateDelegatedRegistrationAsync(f.Factory, denySendEmail: true);
+        var started = await StartFlowAsync(f.Factory, reg.AgentId);
+        Assert.Equal(HttpStatusCode.Redirect, started.Response.StatusCode);
+        var scopes = QueryHelpers.ParseQuery(started.Location.Query)["scope"].ToString();
+        Assert.Contains("User.Read", scopes);
+        Assert.Contains("Sites.Read.All", scopes);
+        Assert.DoesNotContain("Mail.Send", scopes);
+        Assert.DoesNotContain("Mail.Send", f.OAuth.LastExchangePermissions);
+
+        using var callback = await PostCallbackAsync(f.Factory, started.State, "deny-rule-code");
+        var html = await callback.Content.ReadAsStringAsync();
+        Assert.True(callback.StatusCode == HttpStatusCode.OK, html);
+        Assert.StartsWith("m365dlg_", ExtractSessionToken(html));
+        using var diScope = f.Factory.Services.CreateScope();
+        var db = diScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var session = await db.DelegatedSessions.AsNoTracking().SingleAsync();
+        Assert.DoesNotContain("Mail.Send", session.ScopesJson);
+        Assert.Contains("User.Read", session.ScopesJson);
     }
 }

@@ -220,13 +220,14 @@ repository; behavior below is exercised with offline OAuth/Graph doubles.
 2. The gateway computes the **minimum delegated permission set** from tools assigned to that agent
    that the active policy can potentially allow in `Delegated` mode (contributing tools must be
    assigned, supported by delegated mode, permitted by tool allow/deny patterns, have a positive
-   rate-limit category, and have a potentially matching allow rule including operation, risk,
-   sensitivity, and tenant if constrained). It generates a 256-bit one-time `state` (stored only
+   rate-limit category, have a potentially matching allow rule including operation, risk,
+   sensitivity, and tenant if constrained, and are not statically excluded by an unconditional
+   deny rule). It generates a 256-bit one-time `state` (stored only
    as SHA-256) and PKCE verifier/challenge (S256; verifier encrypted at rest), then redirects to
    Microsoft Entra's v2 authorize endpoint with `response_type=code`, `response_mode=form_post`,
    `prompt=select_account`, `openid profile offline_access`, and Graph scopes for those
    permissions. The URL contains no client secret and no PKCE verifier. Requests are rate limited
-   (30/minute per remote IP in this single-node preview).
+   (30/minute per resolved client IP in this single-node preview).
 3. Entra submits `POST /oauth/delegated/callback` (`form_post`, 16 KiB body limit) so the
    authorization code and state are never placed in a URL or request log. The gateway validates
    form shape, atomically consumes state before any exchange (one-time even on denial/failure),
@@ -252,10 +253,15 @@ repository; behavior below is exercised with offline OAuth/Graph doubles.
 - Every `/mcp` request revalidates session existence, token hash, non-revoked/non-expired status,
   active agent/connection, `Delegated` mode, tenant/client binding, and active policy
   `allowedAuthModes`/`allowedTenants`. `tools/list` is limited to tools the session's granted
-  permission scopes cover.
+  permission scopes cover, and the stored `ScopesJson` snapshot is enforced again on every delegated
+  token acquisition so a direct `tools/call` cannot exceed the issued scope set even if policy is
+  broadened later or `tools/list` was bypassed.
 - Before a tool executes, the pipeline acquires a Microsoft Graph token using MSAL
   `AcquireTokenSilent` for exactly the tool's required delegated permissions, serialized per
-  session with an in-process semaphore. The refreshed MSAL v3 user cache is re-encrypted with
+  session with a process-wide singleton keyed lock shared by all scoped request services. The
+  token’s tenant/object ID is cross-checked against MSAL’s account metadata and the session user ID
+  (access-token claims are read from the TLS-delivered MSAL result; independent JWT signature
+  validation of Graph access tokens is not performed). The refreshed MSAL v3 user cache is re-encrypted with
   ASP.NET Data Protection (`delegated-token-cache-v1`) and persisted; required permissions must be
   present in the access token's effective scopes or the call fails with `permission_denied`. The
   upstream access token never leaves server memory or appears in envelopes/audit.
@@ -265,12 +271,17 @@ repository; behavior below is exercised with offline OAuth/Graph doubles.
   `active`/`expired`/`revoked`, user/display/UPN, bound agent/connection/client app, granted
   permission names, timestamps, and revoke metadata — never token hash, cache, or raw credential.
   `POST /api/admin/delegated-sessions/{id}/revoke` with optional `{ "reason": "..." }` revokes an
-  active session immediately (`409` if not active). The Security console page lists sessions and
-  provides a confirmed revoke dialog. Revoke/expiry/agent disable takes effect on the next request
-  (`401`) without downstream calls.
+  active session immediately (`409` if not active) and clears its encrypted upstream cache/account
+  identifier in the same conditional update. The Security console page lists sessions, provides a
+  confirmed revoke dialog, and generates a copyable sign-in link for an active `Delegated` agent.
+  Revoke/expiry/agent disable takes effect on the next request (`401`) without downstream calls.
+  `DelegatedSessionMaintenanceWorker` (1-minute sweep) clears encrypted caches/account identifiers
+  from expired sessions; only redacted lifecycle metadata remains.
 - **Audit:** `delegated.authorization_requested`, `delegated.authorization_failed`,
   `delegated.session_issued`, and `delegated.session_revoked` record safe metadata (session ID,
-  connection/client app identifiers, failure reason code) in the hash chain. State, code, PKCE
+  connection/client app identifiers, failure reason code, and a non-reversible correlation derived
+  from the hashed state ID; replayed/unknown callbacks are audited and revocation events carry
+  agent/tenant/user attribution) in the hash chain. State, code, PKCE
   verifier, OAuth tokens/cache, and gateway session credentials are never audited or logged.
 
 ### Deliberate limits
@@ -278,8 +289,9 @@ repository; behavior below is exercised with offline OAuth/Graph doubles.
 - Interactive Mode A has **no live-tenant validation** in this repository; MSAL auth-code/silent
   operations and real Entra consent, Conditional Access, MFA, and refresh-token behavior must be
   validated in a non-production tenant before production use. The console lists/revokes sessions
-  but does not initiate the browser flow; operators distribute the authorize URL.
-- The per-session refresh lock is process-local. The persistent SQLite deployment is single-node;
+  and generates a copyable authorize link, but the intended user completes sign-in in their own
+  browser; there is no self-service user portal.
+- The per-session refresh lock is a singleton within one process. The persistent SQLite deployment is single-node;
   multi-replica operation would require a distributed lock/coordination story. A Data Protection
   key-ring loss makes stored session caches unreadable (fail closed; users re-authenticate).
 - Session lifetime is fixed by `SessionTtlMinutes`; there is no sliding renewal of the gateway
@@ -289,8 +301,11 @@ repository; behavior below is exercised with offline OAuth/Graph doubles.
   registration, protected-resource metadata, resource indicators, or DPoP for MCP clients. The
   one-time credential is configured in the client's secret store as a bearer token.
 - OAuth start endpoints are unauthenticated by design (the user signs in at Entra) and rate limited
-  in-process. Behind a reverse proxy, client IP attribution must be configured at the ingress;
-  upstream proxy limits should also be applied. Stale authorization requests are pruned after 24
+  in-process. Behind a reverse proxy, set `Gateway:Http:TrustedProxies` (IPs/CIDRs; Helm
+  `http.trustedProxies`) to the ingress peer range so X-Forwarded-For is trusted only from those
+  peers and the rightmost untrusted client is bucketed; without it all clients share the ingress
+  bucket. Untrusted clients cannot spoof their bucket. Upstream proxy limits should also be applied.
+  Stale authorization requests are pruned after 24
   hours beyond expiry opportunistically on new starts.
 
 ## Token and secret handling checklist

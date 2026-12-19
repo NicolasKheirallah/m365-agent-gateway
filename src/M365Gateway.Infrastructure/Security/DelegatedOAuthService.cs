@@ -139,6 +139,7 @@ public sealed class DelegatedOAuthService(
                 ActorId = agent.Id,
                 AgentId = agent.Id,
                 TenantId = connection.TenantId,
+                CorrelationId = CorrelationFor(request.Id),
                 AuthenticationMode = "delegated",
                 ReasonCode = "delegated_oauth_started",
                 Outcome = "pending",
@@ -189,6 +190,7 @@ public sealed class DelegatedOAuthService(
         }
         if (!IsPlausibleState(state))
         {
+            await AuditUnknownCallbackFailureAsync("invalid_or_expired_state", cancellationToken);
             return IssuedFail("invalid_or_expired_state", "The delegated sign-in request is invalid or has expired. Start a new sign-in.");
         }
 
@@ -197,6 +199,7 @@ public sealed class DelegatedOAuthService(
             .FirstOrDefaultAsync(r => r.Id == requestId, cancellationToken);
         if (request is null)
         {
+            await AuditUnknownCallbackFailureAsync("invalid_or_expired_state", cancellationToken);
             return IssuedFail("invalid_or_expired_state", "The delegated sign-in request is invalid or has expired. Start a new sign-in.");
         }
 
@@ -208,6 +211,7 @@ public sealed class DelegatedOAuthService(
             .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.ConsumedAt, now), cancellationToken);
         if (consumed != 1)
         {
+            await AuditFailureAsync(request, "state_replayed_or_expired", cancellationToken);
             return IssuedFail("invalid_or_expired_state", "The delegated sign-in request is invalid or has expired. Start a new sign-in.");
         }
 
@@ -237,6 +241,7 @@ public sealed class DelegatedOAuthService(
         }
         catch (JsonException)
         {
+            await AuditFailureAsync(request, "delegated_request_invalid", cancellationToken);
             return IssuedFail("delegated_request_invalid", "The delegated sign-in request is invalid. Start a new sign-in.");
         }
         var currentPermissions = binding.Permissions!;
@@ -254,6 +259,7 @@ public sealed class DelegatedOAuthService(
         catch (CryptographicException)
         {
             logger.LogWarning("Delegated PKCE verifier could not be decrypted for request {RequestId}.", request.Id);
+            await AuditFailureAsync(request, "delegated_request_invalid", cancellationToken);
             return IssuedFail("delegated_request_invalid", "The delegated sign-in request is invalid. Start a new sign-in.");
         }
 
@@ -344,6 +350,7 @@ public sealed class DelegatedOAuthService(
                 AgentId = binding.Agent.Id,
                 TenantId = actualTenant,
                 UserObjectId = actualUser,
+                CorrelationId = CorrelationFor(request.Id),
                 AuthenticationMode = "delegated",
                 ReasonCode = "delegated_session_issued",
                 Outcome = "issued",
@@ -415,12 +422,23 @@ public sealed class DelegatedOAuthService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
+            var summary = await db.DelegatedSessions.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+            if (summary is null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new DelegatedSessionOperationResult(false, "not_found", "Delegated session was not found.", null);
+            }
             var updated = await db.DelegatedSessions
                 .Where(s => s.Id == sessionId && s.RevokedAt == null && s.ExpiresAt > now)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(s => s.RevokedAt, now)
                     .SetProperty(s => s.RevokedBy, revokedBy)
-                    .SetProperty(s => s.RevokeReason, safeReason), cancellationToken);
+                    .SetProperty(s => s.RevokeReason, safeReason)
+                    // Revocation discards the encrypted Microsoft refresh/access cache immediately;
+                    // only redacted session metadata remains for lifecycle history/audit.
+                    .SetProperty(s => s.ProtectedTokenCache, string.Empty)
+                    .SetProperty(s => s.MsalAccountId, string.Empty), cancellationToken);
             if (updated != 1)
             {
                 var existing = await db.DelegatedSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
@@ -432,14 +450,20 @@ public sealed class DelegatedOAuthService(
             await audit.AppendAsync(new AuditDraft
             {
                 EventType = "delegated.session_revoked",
-                ActorType = "Admin",
+                ActorType = "Administrator",
                 ActorId = revokedBy,
+                AgentId = summary.AgentId,
+                TenantId = summary.TenantId,
+                UserObjectId = summary.UserObjectId,
+                CorrelationId = CorrelationFor($"session:{sessionId}"),
+                AuthenticationMode = "delegated",
                 ReasonCode = "admin_revoked_delegated_session",
                 Outcome = "revoked",
                 ErrorCategory = "delegated_session",
                 Metadata = new Dictionary<string, string>
                 {
                     ["sessionId"] = sessionId,
+                    ["connectionId"] = summary.ConnectionId,
                 },
             }, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -452,6 +476,50 @@ public sealed class DelegatedOAuthService(
         }
         var revoked = await db.DelegatedSessions.AsNoTracking().FirstAsync(s => s.Id == sessionId, cancellationToken);
         return new DelegatedSessionOperationResult(true, null, null, revoked);
+    }
+
+    public async Task<DelegatedSessionView?> GetViewAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        var session = await db.DelegatedSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+        if (session is null) return null;
+        var agentName = await db.Agents.AsNoTracking().Where(a => a.Id == session.AgentId)
+            .Select(a => a.Name).FirstOrDefaultAsync(cancellationToken);
+        var connectionName = await db.Connections.AsNoTracking().Where(c => c.Id == session.ConnectionId)
+            .Select(c => c.Name).FirstOrDefaultAsync(cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        return new DelegatedSessionView(
+            session.Id,
+            session.AgentId,
+            agentName,
+            session.ConnectionId,
+            connectionName,
+            session.TenantId,
+            session.UserObjectId,
+            session.UserPrincipalName,
+            session.UserDisplayName,
+            session.ClientAppId,
+            ParseScopes(session.ScopesJson),
+            session.CreatedAt,
+            session.ExpiresAt,
+            session.LastRefreshedAt,
+            session.RevokedAt,
+            session.RevokedBy,
+            session.RevokeReason,
+            session.RevokedAt is not null ? "revoked" : session.ExpiresAt <= now ? "expired" : "active");
+    }
+
+    /// <summary>
+    /// Removes encrypted upstream token caches and account identifiers from expired sessions.
+    /// Session metadata remains for lifecycle visibility/audit; credentials are never retained past expiry.
+    /// </summary>
+    public async Task<int> ScrubExpiredCredentialsAsync(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        return await db.DelegatedSessions
+            .Where(s => s.ExpiresAt <= now && (s.ProtectedTokenCache != "" || s.MsalAccountId != ""))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.ProtectedTokenCache, string.Empty)
+                .SetProperty(s => s.MsalAccountId, string.Empty), cancellationToken);
     }
 
     /// <summary>
@@ -480,6 +548,18 @@ public sealed class DelegatedOAuthService(
             if (!tool.SupportedAuthenticationModes.Contains(AuthenticationMode.Delegated)) continue;
             var required = tool.RequiredDelegatedPermissions;
             if (required.Count == 0 || required.Any(p => string.IsNullOrWhiteSpace(p) || p.Length > 200)) continue;
+            // A deny rule that matches this tool/mode/tenant and is unconstrained by user,
+            // resource, or time applies to every possible request, so never request its scopes.
+            var staticallyDenied = (document.Rules ?? []).Any(r =>
+                r.Effect == RuleEffect.Deny &&
+                ((r.Tools ?? []).Count == 0 || r.Tools!.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) &&
+                ((r.Operations ?? []).Count == 0 || r.Operations!.Contains(tool.Operation)) &&
+                ((r.AuthModes ?? []).Count == 0 || r.AuthModes!.Contains(AuthenticationMode.Delegated)) &&
+                ((r.RiskLevels ?? []).Count == 0 || r.RiskLevels!.Contains(tool.Risk)) &&
+                ((r.DataSensitivities ?? []).Count == 0 || r.DataSensitivities!.Contains(tool.DataSensitivity)) &&
+                ((r.Tenants ?? []).Count == 0 || r.Tenants!.Contains(connection.TenantId, StringComparer.Ordinal)) &&
+                (r.Users ?? []).Count == 0 && (r.ResourcePrefixes ?? []).Count == 0 && (r.TimeWindowsUtc ?? []).Count == 0);
+            if (staticallyDenied) continue;
             if (document.RateLimits is null || !document.RateLimits.TryGetValue(tool.RateLimitCategory, out var limit) || limit <= 0) continue;
             var hasPotentialAllowRule = (document.Rules ?? []).Any(r =>
                 r.Effect == RuleEffect.Allow &&
@@ -579,6 +659,7 @@ public sealed class DelegatedOAuthService(
                 ActorId = request.AgentId,
                 AgentId = request.AgentId,
                 TenantId = request.TenantId,
+                CorrelationId = CorrelationFor(request.Id),
                 AuthenticationMode = "delegated",
                 ReasonCode = SanitizeErrorCode(errorCode, "authorization_failed"),
                 Outcome = "failed",
@@ -594,6 +675,31 @@ public sealed class DelegatedOAuthService(
             logger.LogWarning("Could not write delegated authorization failure audit ({ErrorType}).", ex.GetType().Name);
         }
     }
+
+    private async Task AuditUnknownCallbackFailureAsync(string errorCode, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "delegated.authorization_failed",
+                ActorType = "Unknown",
+                ActorId = "unauthenticated",
+                CorrelationId = "delegated-callback-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
+                AuthenticationMode = "delegated",
+                ReasonCode = SanitizeErrorCode(errorCode, "authorization_failed"),
+                Outcome = "failed",
+                ErrorCategory = "delegated_oauth",
+            }, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Could not write unknown delegated callback audit ({ErrorType}).", ex.GetType().Name);
+        }
+    }
+
+    private static string CorrelationFor(string value) =>
+        "delegated-" + value[..Math.Min(16, value.Length)];
 
     private static bool IsPlausibleState(string? state) =>
         !string.IsNullOrWhiteSpace(state) && state.Length is >= 32 and <= 128 &&

@@ -19,8 +19,10 @@ playwright-report/
 test-results/
 blob-report/
 
-# Local runtime data and secrets
-data/
+# Local runtime data and secrets. Anchor these patterns so source directories such as
+# src/M365Gateway.Infrastructure/Data are never ignored (critical on case-insensitive filesystems).
+/data/
+src/M365Gateway.Server/data/
 .env
 .env.*
 !.env.example

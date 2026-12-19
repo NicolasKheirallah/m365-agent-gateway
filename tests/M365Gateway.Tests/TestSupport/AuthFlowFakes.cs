@@ -161,6 +161,7 @@ public sealed class RecordingDelegatedOAuthClient(TimeProvider timeProvider) : I
             ExpiresOn = timeProvider.GetUtcNow().AddMinutes(20),
             GrantedScopes = permissions.ToHashSet(StringComparer.OrdinalIgnoreCase),
             ProtectedTokenCache = FixtureRotatedCache,
+            ObjectId = DefaultUserId,
         };
 }
 

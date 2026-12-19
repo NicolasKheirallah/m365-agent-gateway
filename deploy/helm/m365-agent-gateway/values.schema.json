@@ -50,6 +50,16 @@
         "authorizationRequestTtlMinutes": { "type": "integer", "minimum": 1, "maximum": 30 }
       }
     },
+    "http": {
+      "type": "object",
+      "properties": {
+        "trustedProxies": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        }
+      }
+    },
     "persistence": {
       "type": "object",
       "properties": {

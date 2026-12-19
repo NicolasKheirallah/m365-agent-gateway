@@ -8,8 +8,10 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Dropdown,
   MessageBar,
   MessageBarBody,
+  Option,
   Textarea,
 } from '@fluentui/react-components';
 import { ShieldCheckmark24Regular } from '@fluentui/react-icons';
@@ -17,7 +19,7 @@ import { EmptyPanel, ErrorPanel, LoadingPanel, NoticeBar, PageIntro, PermissionC
 import { apiGet, apiPost, errorMessage } from '../lib/api';
 import { authModeLabel, formatDateTime, formatTime, riskTone, sentenceCase, severityTone } from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
-import type { AuditVerification, DelegatedSessionView, SecurityOverview } from '../lib/types';
+import type { AgentView, AuditVerification, DelegatedSessionView, SecurityOverview } from '../lib/types';
 
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -28,10 +30,20 @@ export function SecurityPage() {
   const [verifyError, setVerifyError] = useState<string | undefined>(undefined);
   const [verifiedAt, setVerifiedAt] = useState<string | undefined>(undefined);
   const sessions = useAsync<DelegatedSessionView[]>((signal) => apiGet('/api/admin/delegated-sessions', signal), []);
+  const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
   const [revokeTarget, setRevokeTarget] = useState<DelegatedSessionView | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | undefined>(undefined);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [linkCopyError, setLinkCopyError] = useState<string | undefined>(undefined);
+  const delegatedAgents = (agents.data ?? []).filter((agent) => agent.status === 'active' && agent.authenticationMode === 'delegated');
+  const selectedAgent = delegatedAgents.find((agent) => agent.id === selectedAgentId);
+  const signInLink = selectedAgentId
+    ? `${window.location.origin}/oauth/delegated/authorize?agentId=${encodeURIComponent(selectedAgentId)}`
+    : '';
 
   const verify = useCallback(async () => {
     setVerifying(true);
@@ -50,9 +62,10 @@ export function SecurityPage() {
   const refresh = useCallback(() => {
     security.reload();
     sessions.reload();
+    agents.reload();
     setVerification(null);
     setVerifyError(undefined);
-  }, [security, sessions]);
+  }, [security, sessions, agents]);
   useRefreshEvent(refresh);
 
   const openRevoke = useCallback((session: DelegatedSessionView) => {
@@ -78,6 +91,24 @@ export function SecurityPage() {
       setRevoking(false);
     }
   }, [revokeReason, revokeTarget, security, sessions]);
+
+  const openLinkDialog = useCallback(() => {
+    setSelectedAgentId(delegatedAgents[0]?.id ?? '');
+    setLinkCopied(false);
+    setLinkCopyError(undefined);
+    setLinkOpen(true);
+  }, [delegatedAgents]);
+
+  const copySignInLink = useCallback(async () => {
+    setLinkCopyError(undefined);
+    try {
+      await navigator.clipboard.writeText(signInLink);
+      setLinkCopied(true);
+    } catch {
+      setLinkCopied(false);
+      setLinkCopyError('Clipboard access is unavailable in this browser context. Select the URL and copy it manually.');
+    }
+  }, [signInLink]);
 
   if (security.loading && !security.data) {
     return (
@@ -323,11 +354,22 @@ export function SecurityPage() {
               Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list.
             </p>
           </div>
-          {sessions.data && (
-            <Badge appearance="tint" color={sessions.data.some((session) => session.status === 'active') ? 'success' : 'subtle'}>
-              {sessions.data.filter((session) => session.status === 'active').length} active
-            </Badge>
-          )}
+          <div className="panel-actions">
+            {sessions.data && (
+              <Badge appearance="tint" color={sessions.data.some((session) => session.status === 'active') ? 'success' : 'subtle'}>
+                {sessions.data.filter((session) => session.status === 'active').length} active
+              </Badge>
+            )}
+            <Button
+              appearance="secondary"
+              size="small"
+              onClick={openLinkDialog}
+              disabled={delegatedAgents.length === 0}
+              title={delegatedAgents.length === 0 ? 'Create an active agent on a Delegated Graph connection first.' : undefined}
+            >
+              Get sign-in link
+            </Button>
+          </div>
         </div>
         {sessions.loading && !sessions.data && <LoadingPanel label="Loading delegated sessions…" />}
         {sessions.error && !sessions.data && <ErrorPanel message={sessions.error} onRetry={sessions.reload} />}
@@ -441,6 +483,67 @@ export function SecurityPage() {
               </Button>
               <Button appearance="secondary" className="danger-button" onClick={() => void confirmRevoke()} disabled={revoking}>
                 {revoking ? 'Revoking session…' : 'Revoke session'}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <Dialog open={linkOpen} onOpenChange={(_, data) => !data.open && setLinkOpen(false)}>
+        <DialogSurface className="form-dialog" aria-label="Delegated sign-in link">
+          <DialogBody>
+            <DialogTitle>Delegated sign-in link</DialogTitle>
+            <DialogContent>
+              <p className="dialog-lede">
+                Send this link only to the intended user. They sign in to Microsoft Entra as themselves and receive a one-time gateway session credential after consent. The URL contains only the agent identifier, never an API key or secret.
+              </p>
+              {delegatedAgents.length > 1 ? (
+                <div className="form-row">
+                  <label className="field-label" htmlFor="delegated-signin-agent">
+                    Delegated agent
+                  </label>
+                  <Dropdown
+                    id="delegated-signin-agent"
+                    value={selectedAgent?.name ?? 'Select an agent'}
+                    selectedOptions={[selectedAgentId]}
+                    onOptionSelect={(_, data) => {
+                      setSelectedAgentId(data.optionValue ?? '');
+                      setLinkCopied(false);
+                      setLinkCopyError(undefined);
+                    }}
+                  >
+                    {delegatedAgents.map((agent) => (
+                      <Option key={agent.id} value={agent.id} text={agent.name}>
+                        {agent.name} · {agent.id}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                </div>
+              ) : (
+                <p className="field-help">
+                  Agent: <strong>{selectedAgent?.name ?? selectedAgentId}</strong> <code>{selectedAgentId}</code>
+                </p>
+              )}
+              <div className="form-row">
+                <label className="field-label" htmlFor="delegated-signin-link">
+                  Sign-in URL
+                </label>
+                <Textarea id="delegated-signin-link" readOnly value={signInLink} rows={2} resize="none" />
+              </div>
+              {linkCopyError && (
+                <MessageBar intent="error" layout="multiline">
+                  <MessageBarBody role="alert">{linkCopyError}</MessageBarBody>
+                </MessageBar>
+              )}
+              <p className="field-help">
+                Requires <code>Gateway:DelegatedOAuth:Enabled=true</code> with a safe redirect URI on the server. If disabled, the link returns a safe error page and no session is issued.
+              </p>
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" onClick={() => setLinkOpen(false)}>
+                Close
+              </Button>
+              <Button appearance="primary" onClick={() => void copySignInLink()}>
+                {linkCopied ? 'Copied' : 'Copy link'}
               </Button>
             </DialogActions>
           </DialogBody>

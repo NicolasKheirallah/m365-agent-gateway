@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using Azure.Core;
 using Azure.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -43,11 +44,11 @@ public sealed class MsalConnectionTokenService(
     GatewayDbContext db,
     TimeProvider timeProvider,
     IDelegatedOAuthClient delegatedOAuthClient,
+    DelegatedSessionRefreshLock sessionRefreshLock,
     ILogger<MsalConnectionTokenService> logger) : IOnBehalfOfTokenProvider, IApplicationTokenProvider, IDelegatedTokenProvider
 {
     public const string GraphScopePrefix = "https://graph.microsoft.com/";
     private readonly ConcurrentDictionary<string, IConfidentialClientApplication> _apps = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _sessionGates = new(StringComparer.Ordinal);
 
     public async Task<TokenAcquisitionResult> ExchangeAsync(
         string connectionId,
@@ -201,8 +202,7 @@ public sealed class MsalConnectionTokenService(
             return Fail("auth_mode_mismatch", "This connection is not configured for interactive delegated sessions.");
         }
 
-        var gate = _sessionGates.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken);
+        using var sessionLease = await sessionRefreshLock.AcquireAsync(sessionId, cancellationToken);
         try
         {
             var now = timeProvider.GetUtcNow();
@@ -215,6 +215,22 @@ public sealed class MsalConnectionTokenService(
             {
                 return Fail("session_invalid", "The delegated session is expired, revoked, or not active for this connection.");
             }
+            var sessionScopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var scope in JsonSerializer.Deserialize<string[]>(session.ScopesJson) ?? [])
+                {
+                    if (!string.IsNullOrWhiteSpace(scope)) sessionScopes.Add(NormalizePermission(scope));
+                }
+            }
+            catch (JsonException)
+            {
+                return Fail("session_invalid", "The delegated session permission snapshot is invalid. Start a new delegated sign-in.");
+            }
+            if (graphPermissions.Any(p => !sessionScopes.Contains(NormalizePermission(p))))
+            {
+                return Fail("session_scope_not_granted", "The delegated session was not issued for a permission required by this tool. Start a new delegated sign-in.");
+            }
 
             var result = await delegatedOAuthClient.AcquireTokenSilentlyAsync(
                 connection, session.ProtectedTokenCache, session.MsalAccountId, graphPermissions, cancellationToken);
@@ -225,6 +241,11 @@ public sealed class MsalConnectionTokenService(
                     ? "A delegated Microsoft Graph token could not be acquired."
                     : result.SafeMessage;
                 return Fail(errorCode, safeMessage);
+            }
+            var expectedUser = Guid.TryParse(session.UserObjectId, out var sessionUser) ? sessionUser.ToString() : null;
+            if (expectedUser is null || !string.Equals(result.ObjectId, expectedUser, StringComparison.OrdinalIgnoreCase))
+            {
+                return Fail("identity_mismatch", "The delegated token identity no longer matches the session user. Start a new delegated sign-in.");
             }
 
             if (!string.IsNullOrWhiteSpace(result.ProtectedTokenCache))
@@ -259,11 +280,12 @@ public sealed class MsalConnectionTokenService(
             logger.LogWarning("Delegated token acquisition failed for connection {ConnectionId} ({ErrorType}).", connectionId, ex.GetType().Name);
             return Fail("token_acquisition_failed", "A delegated Microsoft Graph token could not be acquired.");
         }
-        finally
-        {
-            gate.Release();
-        }
     }
+
+    private static string NormalizePermission(string permission) =>
+        permission.StartsWith(GraphScopePrefix, StringComparison.OrdinalIgnoreCase)
+            ? permission[GraphScopePrefix.Length..]
+            : permission;
 
     private IConfidentialClientApplication GetOrBuildApp(ConnectionEntity connection)
     {

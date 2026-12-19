@@ -35,11 +35,20 @@ schemas, and behavior may change. This is **not** a production release.
   events, admin list/revoke APIs, and a confirmed Security console revoke dialog with a Vitest
   component test. Five offline fixture tests (`DelegatedOAuthModeATests`) cover issue/replay,
   wrong tenant/partial consent/denial/state expiry, read + approved write, cache rotation,
-  revoke/expiry/disabled agent, and safety of disabled/unsafe configuration. Live Entra consent
-  and refresh remain unverified.
+  revoke/expiry/disabled agent, encrypted-cache scrubbing on revocation and expired-session
+  maintenance, and safety of disabled/unsafe configuration. The Security console can also generate
+  and copy a delegated agent sign-in link. Live Entra consent and refresh remain unverified.
 - EF Core migration `AddDelegatedOAuthSessions` adds the encrypted cache/account/revocation columns,
   unique session token hash index, and `DelegatedOAuthRequests` table. Helm `delegatedOAuth.*`
   values/schema (HTTPS-only callback), schema guard test, Compose/.env/Production examples.
+- Independent Mode A review fixes: tracked `src/M365Gateway.Infrastructure/Data/*.cs` (the prior
+  unanchored `data/` ignore rule had excluded required source from clean checkout); singleton
+  process-wide keyed refresh lock shared across scopes; stored session-scope snapshot enforced on
+  delegated token acquisition; unconditional deny rules excluded from consent scope planning;
+  trusted-proxy/CIDR-aware client IP resolution for OAuth rate-limit buckets (Helm
+  `http.trustedProxies`); correlated lifecycle audit and attributed revocation; revoked session
+  view returned directly by revoke API; MSAL account/object ID cross-checks; tests now 68 backend /
+  31 Security.
 
 ### Fixed / hardened
 

@@ -151,7 +151,10 @@ Environment variables use double underscores for configuration sections. See
   `Gateway__ConnectionCredentials__<connectionId>__*` (managed identity is rejected for user
   sign-in). Add ingress rate limits for `/oauth/delegated/*` in addition to the gateway's
   in-process 30/minute/IP limiter. Helm exposes these as `delegatedOAuth.*`; the schema rejects
-  non-HTTPS callbacks. See [AUTHENTICATION.md](AUTHENTICATION.md#mode-a-interactive-delegated-oauth-opt-in).
+  non-HTTPS callbacks. Behind ingress, set `Gateway__Http__TrustedProxies__0...` (IPs/CIDRs; Helm
+  `http.trustedProxies`) to the ingress peer range so X-Forwarded-For client attribution works;
+  leave empty when clients connect directly. See
+  [AUTHENTICATION.md](AUTHENTICATION.md#mode-a-interactive-delegated-oauth-opt-in).
 - **Agent keys:** generated via admin API and shown once; deliver to MCP clients over a secure
   channel. There is no bulk agent provisioning CLI yet.
 - **Telemetry:** optional `Gateway__Telemetry__OtlpEndpoint`; logs are JSON console.

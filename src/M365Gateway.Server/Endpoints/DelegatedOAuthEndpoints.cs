@@ -28,10 +28,11 @@ public static class DelegatedOAuthEndpoints
         HttpContext http,
         DelegatedOAuthService oauth,
         IRateLimiter rateLimiter,
+        ClientIpResolver clientIpResolver,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        if (!AllowRequest(http, rateLimiter, timeProvider, "delegated-authorize", AuthorizeRateLimitPerMinute))
+        if (!AllowRequest(http, rateLimiter, clientIpResolver, timeProvider, "delegated-authorize", AuthorizeRateLimitPerMinute))
         {
             return RateLimitedPage();
         }
@@ -56,10 +57,11 @@ public static class DelegatedOAuthEndpoints
         HttpContext http,
         DelegatedOAuthService oauth,
         IRateLimiter rateLimiter,
+        ClientIpResolver clientIpResolver,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        if (!AllowRequest(http, rateLimiter, timeProvider, "delegated-callback", CallbackRateLimitPerMinute))
+        if (!AllowRequest(http, rateLimiter, clientIpResolver, timeProvider, "delegated-callback", CallbackRateLimitPerMinute))
         {
             return RateLimitedPage();
         }
@@ -131,11 +133,12 @@ public static class DelegatedOAuthEndpoints
     private static bool AllowRequest(
         HttpContext http,
         IRateLimiter rateLimiter,
+        ClientIpResolver clientIpResolver,
         TimeProvider timeProvider,
         string bucket,
         int limitPerMinute)
     {
-        var address = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var address = clientIpResolver.Resolve(http);
         var decision = rateLimiter.Acquire($"{bucket}:{address}", limitPerMinute, timeProvider.GetUtcNow());
         if (decision.Allowed) return true;
         http.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);

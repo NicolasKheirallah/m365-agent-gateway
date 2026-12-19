@@ -1,0 +1,167 @@
+using M365Gateway.Core.Auth;
+
+namespace M365Gateway.Infrastructure.Data;
+
+public sealed class ConnectionEntity
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public string Description { get; set; } = string.Empty;
+    /// <summary>"mock" or "graph".</summary>
+    public required string Provider { get; set; }
+    public required string TenantId { get; set; }
+    public string TenantName { get; set; } = string.Empty;
+    public required string ClientId { get; set; }
+    public required AuthenticationMode AuthenticationMode { get; set; }
+    /// <summary>Non-secret reference to a server-side configuration section holding credentials.</summary>
+    public string CredentialReference { get; set; } = string.Empty;
+    public string GraphBaseUrl { get; set; } = "https://graph.microsoft.com/v1.0";
+    public string SimulatedDelegatedPermissionsJson { get; set; } = "[]";
+    public ConnectionStatus Status { get; set; } = ConnectionStatus.Active;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class AgentEntity
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public string Owner { get; set; } = string.Empty;
+    public string ClientType { get; set; } = "mcp-client";
+    public required string ConnectionId { get; set; }
+    public required string PolicyId { get; set; }
+    public string AllowedToolsJson { get; set; } = "[]";
+    public string AllowedTenantsJson { get; set; } = "[]";
+    public string? EntraClientId { get; set; }
+    public required string KeyHash { get; set; }
+    public required string KeyPrefix { get; set; }
+    public AgentStatus Status { get; set; } = AgentStatus.Active;
+    public bool EnhancedAudit { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? LastUsedAt { get; set; }
+    public DateTimeOffset? KeyRotatedAt { get; set; }
+}
+
+public sealed class PolicyEntity
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public int Version { get; set; } = 1;
+    public required string DocumentJson { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTimeOffset CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = string.Empty;
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = string.Empty;
+}
+
+public sealed class PolicyRevisionEntity
+{
+    public long Id { get; set; }
+    public required string PolicyId { get; set; }
+    public int Version { get; set; }
+    public required string DocumentJson { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public required string CreatedBy { get; set; }
+    public string ChangeNote { get; set; } = string.Empty;
+}
+
+public sealed class ApprovalEntity
+{
+    public required string Id { get; set; }
+    public required string AgentId { get; set; }
+    public required string PolicyId { get; set; }
+    public int PolicyVersion { get; set; }
+    public required string ConnectionId { get; set; }
+    public required string TenantId { get; set; }
+    public required string UserObjectId { get; set; }
+    public string? UserPrincipalName { get; set; }
+    public required string ClientAppId { get; set; }
+    public required AuthenticationMode AuthenticationMode { get; set; }
+    public required string ToolName { get; set; }
+    public required string ToolVersion { get; set; }
+    public required string ArgumentsHash { get; set; }
+    /// <summary>Data-Protection ciphertext of the exact canonical arguments. Never plaintext.</summary>
+    public required string ProtectedArguments { get; set; }
+    public ApprovalStatus Status { get; set; } = ApprovalStatus.Pending;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public string? DecidedBy { get; set; }
+    public string? DecisionComment { get; set; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
+    public string? FailureCode { get; set; }
+}
+
+public sealed class AuditEventEntity
+{
+    public long Id { get; set; }
+    public DateTimeOffset Timestamp { get; set; }
+    public required string CorrelationId { get; set; }
+    public string? RequestId { get; set; }
+    public required string EventType { get; set; }
+    public required string ActorType { get; set; }
+    public string ActorId { get; set; } = string.Empty;
+    public string? AgentId { get; set; }
+    public string? TenantId { get; set; }
+    public string? UserObjectId { get; set; }
+    public string? ToolName { get; set; }
+    public string? Operation { get; set; }
+    public string? AuthenticationMode { get; set; }
+    public string? PolicyId { get; set; }
+    public int? PolicyVersion { get; set; }
+    public string? PolicyDecision { get; set; }
+    public string? ReasonCode { get; set; }
+    public string? ApprovalId { get; set; }
+    public string? Outcome { get; set; }
+    public string? ErrorCategory { get; set; }
+    public long? LatencyMs { get; set; }
+    public string MetadataJson { get; set; } = "{}";
+    public required string PreviousHash { get; set; }
+    public required string EventHash { get; set; }
+}
+
+public sealed class DelegatedSessionEntity
+{
+    public required string Id { get; set; }
+    public required string TokenHash { get; set; }
+    public required string AgentId { get; set; }
+    public required string ConnectionId { get; set; }
+    public required string TenantId { get; set; }
+    public required string UserObjectId { get; set; }
+    public string? UserPrincipalName { get; set; }
+    public string? UserDisplayName { get; set; }
+    public required string ClientAppId { get; set; }
+    /// <summary>MSAL home account identifier (non-secret cache key) used for silent token refresh.</summary>
+    public string MsalAccountId { get; set; } = string.Empty;
+    public string ScopesJson { get; set; } = "[]";
+    /// <summary>Data-Protection ciphertext of the MSAL v3 user token cache. Never plaintext or logged.</summary>
+    public string ProtectedTokenCache { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? LastRefreshedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public string? RevokedBy { get; set; }
+    public string? RevokeReason { get; set; }
+}
+
+/// <summary>
+/// Short-lived, single-use OAuth authorization request (state hash as key, encrypted PKCE verifier).
+/// Survives only the Entra sign-in round trip; consumed atomically at callback.
+/// </summary>
+public sealed class DelegatedOAuthRequestEntity
+{
+    public required string Id { get; set; }
+    public required string AgentId { get; set; }
+    public required string ConnectionId { get; set; }
+    public required string TenantId { get; set; }
+    public required string RequestedPermissionsJson { get; set; }
+    public required string ProtectedPkceVerifier { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+}

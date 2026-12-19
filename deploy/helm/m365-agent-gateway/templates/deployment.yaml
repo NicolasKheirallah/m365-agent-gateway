@@ -66,6 +66,10 @@ spec:
             - name: Gateway__DelegatedOAuth__AuthorizationRequestTtlMinutes
               value: {{ .authorizationRequestTtlMinutes | quote }}
             {{- end }}
+            {{- range $index, $proxy := .Values.http.trustedProxies }}
+            - name: Gateway__Http__TrustedProxies__{{ $index }}
+              value: {{ $proxy | quote }}
+            {{- end }}
             - name: Gateway__DataDirectory
               value: /data
             {{- with .Values.extraEnv }}

@@ -25,8 +25,8 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
     **Application** connections with server-side credentials;
   - opt-in **Mode A interactive delegated OAuth** (authorization code + PKCE, `form_post` callback)
     issuing one-time opaque `m365dlg_` gateway sessions bound to user, agent, connection, tenant,
-    and permission scopes; upstream MSAL tokens stay encrypted server-side and revoke/expiry are
-    enforced on every request.
+    and permission scopes; upstream MSAL tokens stay encrypted server-side, revoke/expiry scrub
+    caches and are enforced on every request, and the console generates delegated sign-in links.
   There is **no fallback** between identities.
 - **Deny-by-default policy engine** with structural invariants, a strict versioned JSON policy
   document, per-agent/category rate limits, and two decision points: built-in C# and optional
@@ -50,9 +50,9 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 
 | Check | Result | Scope |
 |---|---|---|
-| Backend xUnit tests | **64 passed** | Unit + in-process gateway integration; categories MCP 10, Security 27, Policy 13, OPA 4; includes migrations/WAL, readiness, and Mode A OAuth tests |
+| Backend xUnit tests | **68 passed** | Unit + in-process gateway integration; categories MCP 10, Security 31, Policy 13, OPA 4; includes migrations/WAL, readiness, and Mode A OAuth tests |
 | MCP protocol | **10 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry/sweep, tools-list tenant consistency |
-| Entra/token/approval security | **27 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, and Mode A PKCE/state/scope/session/revoke/expiry/refresh tests |
+| Entra/token/approval security | **31 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, and Mode A PKCE/state/scope/session/revoke/expiry/refresh/concurrency/scope-snapshot/deny-rule/client-IP tests |
 | Policy / OPA | **13 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point |
 | Admin console unit tests | **18 passed** (Vitest) | Formatting, API client/session behavior, policy templates, login component, delegated-session revoke workflow |
 | Admin console E2E | **13 passed** (Playwright + Chrome) | Full UI workflows, approvals, policies, accessibility, mobile, screenshot capture, and stdio bridge round trip through the official TypeScript SDK |

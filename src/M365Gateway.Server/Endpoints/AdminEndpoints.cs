@@ -93,8 +93,7 @@ public static class AdminEndpoints
             };
             return Error(result.ErrorCode ?? "revocation_failed", result.SafeMessage ?? "The delegated session could not be revoked.", status);
         }
-        var sessions = await oauth.ListAsync(ct);
-        var view = sessions.FirstOrDefault(s => s.Id == result.Session.Id);
+        var view = await oauth.GetViewAsync(result.Session.Id, ct);
         return Results.Ok(new { success = true, session = view });
     }
 

@@ -69,10 +69,16 @@ been exercised in this environment.
   protect the key ring as you would Graph credentials. Active sessions (max 200 shown) and
   revocations are on the Security console page and `GET /api/admin/delegated-sessions`; revoke via
   `POST /api/admin/delegated-sessions/{id}/revoke` or the confirmed dialog. Revocation blocks the
-  gateway session on the next request and writes `delegated.session_revoked`, but does not sign the
-  user out of Microsoft Entra; revoke sessions/app consent there for offboarding. Disabling the
-  agent or connection, disabling `DelegatedOAuth`, or expiry also fails closed. OAuth endpoint
-  limits are in-process per observed IP; add ingress/proxy rate limits.
+  gateway session on the next request, clears the encrypted upstream cache/account identifier in
+  the same update, writes `delegated.session_revoked`, and leaves only redacted lifecycle metadata.
+  The 1-minute `DelegatedSessionMaintenanceWorker` clears caches/account identifiers from expired
+  sessions; expired sessions are rejected immediately regardless of sweep timing. Revocation does
+  not sign the user out of Microsoft Entra; revoke sessions/app consent there for offboarding.
+  Disabling the agent or connection, disabling `DelegatedOAuth`, or expiry also fails closed. OAuth endpoint
+  limits are in-process per resolved client IP; behind ingress set
+  `Gateway:Http:TrustedProxies` (`Gateway__Http__TrustedProxies__0`, Helm `http.trustedProxies`) to
+  the proxy peer IP/CIDR range, otherwise all users share one bucket. Untrusted clients cannot
+  spoof the header. Add ingress/proxy rate limits too.
 
 ## Change management
 

@@ -39,6 +39,7 @@ public sealed class DelegatedSilentTokenResult
     public DateTimeOffset ExpiresOn { get; init; }
     public IReadOnlySet<string> GrantedScopes { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public string? ProtectedTokenCache { get; init; }
+    public string? ObjectId { get; init; }
 
     public override string ToString() =>
         $"DelegatedSilentTokenResult(success={Success}, error={ErrorCode}, expiresOn={ExpiresOn:O})";
@@ -161,7 +162,11 @@ public sealed class MsalDelegatedOAuthClient(
                 return ExchangeFail("identity_claims_missing", "Microsoft Entra returned a token without the required user or tenant identity claims.");
             }
             var expectedTenant = NormalizeGuid(connection.TenantId);
-            if (expectedTenant is null || !string.Equals(claims.TenantId, expectedTenant, StringComparison.Ordinal))
+            var accountObjectId = NormalizeGuid(result.Account?.HomeAccountId?.ObjectId);
+            var resultTenant = NormalizeGuid(result.TenantId);
+            if (expectedTenant is null || !string.Equals(claims.TenantId, expectedTenant, StringComparison.Ordinal) ||
+                accountObjectId is null || !string.Equals(claims.ObjectId, accountObjectId, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(result.TenantId) && !string.Equals(claims.TenantId, resultTenant, StringComparison.Ordinal)))
             {
                 return ExchangeFail("identity_tenant_mismatch", "The signed-in Microsoft Entra tenant does not match the connection tenant.");
             }
@@ -245,7 +250,11 @@ public sealed class MsalDelegatedOAuthClient(
                 return SilentFail("identity_claims_missing", "Microsoft Entra returned a token without identity claims.");
             }
             var expectedTenant = NormalizeGuid(connection.TenantId);
+            var accountObjectId = NormalizeGuid(result.Account?.HomeAccountId?.ObjectId);
+            var resultTenant = NormalizeGuid(result.TenantId);
             if (expectedTenant is null || !string.Equals(claims.TenantId, expectedTenant, StringComparison.Ordinal) ||
+                !string.Equals(claims.ObjectId, accountObjectId, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(result.TenantId) && !string.Equals(claims.TenantId, resultTenant, StringComparison.Ordinal)) ||
                 string.IsNullOrWhiteSpace(result.AccessToken))
             {
                 return SilentFail("identity_tenant_mismatch", "The delegated token tenant does not match the connection tenant.");
@@ -262,6 +271,7 @@ public sealed class MsalDelegatedOAuthClient(
                 ExpiresOn = result.ExpiresOn,
                 GrantedScopes = NormalizeScopes(result.Scopes, claims.Scopes),
                 ProtectedTokenCache = protectedCache,
+                ObjectId = claims.ObjectId,
             };
         }
         catch (MsalUiRequiredException)

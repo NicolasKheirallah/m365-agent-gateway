@@ -255,7 +255,7 @@ public sealed class ToolExecutionPipeline(
             reasonCode = errorCode;
             var status = errorCode switch
             {
-                "consent_required" or "permission_denied" => ToolResultStatuses.PermissionDenied,
+                "consent_required" or "permission_denied" or "session_scope_not_granted" => ToolResultStatuses.PermissionDenied,
                 "token_timeout" => ToolResultStatuses.Timeout,
                 _ => ToolResultStatuses.AuthenticationError,
             };
