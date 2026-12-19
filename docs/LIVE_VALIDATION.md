@@ -510,3 +510,17 @@ or Work IQ write was sent; billing usage was not observed. The client app, grant
 principal were deleted (`204`; app lookup returned `404`), the callback tab closed at the prior
 Copilot tab, and temp token/data files removed. The gateway still has no Work IQ tools; this
 discovery only supplies verified input for a future provider design.
+
+### Follow-up: explicit live rejection of a real Entra v1 token
+
+On 2026-12-19 a fresh Azure CLI-issued Microsoft Graph access token was checked to carry
+`ver=1.0` (without persisting it), then sent to an isolated Release gateway on loopback `5095`
+configured with the token's tenant, CLI client, Graph audience and a Graph scope. Both
+`GET /api/admin/overview` and unauthenticated-schema `POST /mcp` returned `401` with plain
+`WWW-Authenticate: Bearer` and the generic authentication-required body. The temporary SQLite
+audit table contained one `auth.failure` row with `reasonCode=token_version_unsupported`,
+`outcome=rejected`, `errorCategory=entra-token`. Gateway log had no JWT marker and no
+`SecurityTokenInvalidSignatureException`. The gateway process was stopped and temporary data
+removed. No Microsoft tenant resource was changed. This confirms the local v1-version rejection
+path with a real Entra token; MFA/Conditional Access, genuine second-tenant and wrong-issuer v2
+tokens remain unverified.

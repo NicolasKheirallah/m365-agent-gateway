@@ -230,3 +230,14 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   `resource_metadata` challenge. No unhandled log error appeared.
 - **Limit:** local gateway smoke only; not live Microsoft OAuth validation. Process stopped, port
   closed and temporary data removed.
+
+### Live Entra v1 token rejection follow-up (2026-12-19)
+
+- **Evidence:** real Azure CLI Graph token had `ver=1.0`; isolated Release gateway configured for
+  its tenant/client/audience/scope returned `401` plain `WWW-Authenticate: Bearer` on admin overview
+  and `/mcp`.
+- **Audit:** persisted `auth.failure` row `reasonCode=token_version_unsupported`,
+  `outcome=rejected`, category `entra-token`; gateway log contained no JWT marker or signature
+  exception.
+- **Limit/cleanup:** temp process stopped and data removed; no tenant resource changed. This does
+  not replace MFA/Conditional Access denial or genuine second-tenant/wrong-issuer v2 validation.

@@ -31,7 +31,9 @@ metadata; issuer `{authority}/{tid}/v2.0` (v2 tokens only); audience equals
 set and matches the validated claims; subject from `oid`/`sub`; client from `azp`/`appid` in
 `AllowedClientIds`; required scope `ApiScope`. Admin role required only when requested. Tokens carrying `ver=1.0` are rejected
 before metadata or signature work with `token_version_unsupported`; request a v2.0 token for the
-gateway API audience (set `requestedAccessTokenVersion: 2` on the API app). `GatewayAudience` accepts the
+gateway API audience (set `requestedAccessTokenVersion: 2` on the API app). A real Azure CLI-issued Graph v1 token
+was rejected live on 2026-12-19 with an `auth.failure` audit reason `token_version_unsupported`
+and no metadata/signature work; see [LIVE_VALIDATION.md](../LIVE_VALIDATION.md). `GatewayAudience` accepts the
 primary exact `aud`; optional `GatewayAudienceAliases` accepts additional exact values such as both
 the API client-ID GUID and its `api://` App ID URI. Unlisted audiences remain rejected, and the
 single primary still drives protected-resource metadata scope construction.
