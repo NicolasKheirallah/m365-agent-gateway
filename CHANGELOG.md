@@ -177,6 +177,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Extended missing-certificate connection-test integration fixture to also fetch `/api/admin/security` and assert the configured active Graph connection surfaces a high `credential_file_unavailable` finding with the safe connection title, and that the missing file path is absent from the response. 82 backend tests pass.
 
+- Startup now evaluates file-backed credential health for active Graph connections once after database seeding and emits structured warnings (`CredentialHealthStartup`: severity/code/connection id/description) for configured certificate/assertion findings so operators see missing, unreadable or expired credentials even before opening the admin console. Check failure logs only error type and never fails startup. 82 backend tests pass (helper and API wiring covered; startup emission not directly asserted).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

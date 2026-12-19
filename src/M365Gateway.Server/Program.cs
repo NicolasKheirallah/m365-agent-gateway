@@ -91,6 +91,7 @@ var bootstrapAdmin = app.Services.GetRequiredService<BootstrapAdminProvider>();
 bootstrapAdmin.Initialize(app.Environment, app.Services.GetRequiredService<IOptions<GatewaySettings>>());
 await DevDataSeeder.EnsureDatabaseAsync(app.Services);
 await DevDataSeeder.SeedAsync(app.Services, app.Environment, app.Configuration);
+await LogCredentialHealthWarningsAsync(app);
 
 app.UseExceptionHandler(errorApp =>
 {
@@ -185,5 +186,36 @@ app.MapFallback("/admin/{*path:nonfile}", (string? path) =>
 });
 
 app.Run();
+
+static async Task LogCredentialHealthWarningsAsync(WebApplication app)
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("CredentialHealthStartup");
+        var connections = await db.Connections.AsNoTracking()
+            .Where(connection => connection.Provider == "graph" && connection.Status == ConnectionStatus.Active)
+            .ToListAsync();
+        foreach (var connection in connections)
+        {
+            var credential = configuration.GetSection($"Gateway:ConnectionCredentials:{connection.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings();
+            if (!credential.IsConfigured()) continue;
+            var finding = AdminEndpoints.BuildCredentialFileFinding(connection.Name, credential, now);
+            if (finding is not null)
+            {
+                logger.LogWarning("Credential health finding {Severity} {Code} on connection {ConnectionId}: {Description}",
+                    finding.Severity, finding.Code, connection.Id, finding.Description);
+            }
+        }
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CredentialHealthStartup")
+            .LogWarning("Credential health startup check unavailable ({ErrorType}).", ex.GetType().Name);
+    }
+}
 
 public partial class Program;
