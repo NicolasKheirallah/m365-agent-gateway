@@ -171,6 +171,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added approvals integration test covering new list query parameters: `status=pending` with `limit=1` and offsets 0/1/2 returns deterministic first/second/empty pages; after approval, `status=processed&agentId=…` returns only the approved request and excludes pending; offset beyond and wrong agent return empty; pending list then contains only the undecided request (82 backend / 43 Security / 10 MCP / 4 OPA / 14 Policy + 11 untagged total). Corrected README category count to 43 Security.
 
+- Added ApprovalsPage Vitest component test mocking `fetch`: asserts initial pending/history requests use `limit=50`, both Load more controls appear at 50 rows, clicking pending requests `limit=100` and updates badge to 51 pending with control hidden, clicking history requests `limit=100` and updates decision history subtitle to Latest 51 with control hidden. Stabilized SecurityPage sign-in-link test by waiting for a fresh enabled button then issuing a direct click (user-event pointer sequence intermittently swallowed the opening click in jsdom; repeated Vitest runs and full verify-ui pass). 23 Vitest tests across 6 files.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

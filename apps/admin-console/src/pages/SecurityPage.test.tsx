@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -126,10 +126,9 @@ describe('SecurityPage delegated sessions', () => {
     await waitFor(() => expect(sessionRequests.some((url) => url.includes('/api/admin/delegated-sessions?') && url.includes('agentId=agt_fixture'))).toBe(true));
     expect(await screen.findByText('No delegated sessions match these filters')).toBeInTheDocument();
 
-    const signInLinkButton = screen.getByRole('button', { name: 'Get sign-in link' });
-    await waitFor(() => expect(signInLinkButton).toBeEnabled());
-    await user.click(signInLinkButton);
-    const linkDialog = await screen.findByRole('dialog', { name: 'Delegated sign-in link' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Get sign-in link' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Get sign-in link' }));
+    const linkDialog = await screen.findByRole('dialog', { name: 'Delegated sign-in link' }, { timeout: 5000 });
     expect(linkDialog).toHaveTextContent('The URL contains only the agent identifier');
     expect(screen.getByLabelText('Sign-in URL')).toHaveValue(
       `${window.location.origin}/oauth/delegated/authorize?agentId=agt_fixture`,
