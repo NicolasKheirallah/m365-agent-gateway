@@ -59,9 +59,10 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Equal(2, applied.Length);
+                Assert.Equal(3, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
                 Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
+                Assert.EndsWith("_M1EmergencyControlsAndAgentCredentials", applied[2]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -72,7 +73,7 @@ public sealed class ReadinessAndMigrationTests
                     {
                         while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
                     }
-                    foreach (var table in new[] { "AuditEvents", "Connections", "DelegatedSessions", "DelegatedOAuthRequests", "Policies", "Agents", "PolicyRevisions", "Approvals", "__EFMigrationsHistory" })
+                    foreach (var table in new[] { "AuditEvents", "Connections", "DelegatedSessions", "DelegatedOAuthRequests", "Policies", "Agents", "PolicyRevisions", "Approvals", "GatewayControlState", "__EFMigrationsHistory" })
                     {
                         Assert.Contains(table, tables);
                     }

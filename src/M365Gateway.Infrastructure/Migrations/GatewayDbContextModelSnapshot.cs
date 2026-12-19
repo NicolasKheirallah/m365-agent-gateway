@@ -30,6 +30,13 @@ namespace M365Gateway.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AllowedUserObjectIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
                     b.Property<string>("ClientType")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -509,6 +516,41 @@ namespace M365Gateway.Infrastructure.Migrations
                     b.HasIndex("AgentId", "ExpiresAt");
 
                     b.ToTable("DelegatedSessions", (string)null);
+                });
+
+            modelBuilder.Entity("M365Gateway.Infrastructure.Data.GatewayControlStateEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DisabledToolsJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Frozen")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ReadOnly")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("GatewayControlState", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GatewayControlState_Singleton", "Id = 1");
+                        });
                 });
 
             modelBuilder.Entity("M365Gateway.Infrastructure.Data.PolicyEntity", b =>

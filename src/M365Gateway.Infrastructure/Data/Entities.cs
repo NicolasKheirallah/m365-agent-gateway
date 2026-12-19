@@ -33,6 +33,8 @@ public sealed class AgentEntity
     public required string PolicyId { get; set; }
     public string AllowedToolsJson { get; set; } = "[]";
     public string AllowedTenantsJson { get; set; } = "[]";
+    /// <summary>Optional Mode A allowlist of Entra user object IDs. Empty keeps the tenant-wide behaviour.</summary>
+    public string AllowedUserObjectIdsJson { get; set; } = "[]";
     public string? EntraClientId { get; set; }
     public required string KeyHash { get; set; }
     public required string KeyPrefix { get; set; }
@@ -147,6 +149,25 @@ public sealed class DelegatedSessionEntity
     public DateTimeOffset? RevokedAt { get; set; }
     public string? RevokedBy { get; set; }
     public string? RevokeReason { get; set; }
+}
+
+/// <summary>
+/// Gateway-wide emergency switches (AGW-AGT-009 freeze and read-only, AGW-POL-007 tool kill switch).
+/// Exactly one row exists; it is created by the first change and read through a cached service.
+/// </summary>
+public sealed class GatewayControlStateEntity
+{
+    public const int SingletonId = 1;
+
+    public int Id { get; set; } = SingletonId;
+    public bool Frozen { get; set; }
+    public bool ReadOnly { get; set; }
+    /// <summary>JSON array of tool names hidden from tools/list and refused on call.</summary>
+    public string DisabledToolsJson { get; set; } = "[]";
+    /// <summary>Starts at 1 on the first change and increases by one per change.</summary>
+    public int Version { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = string.Empty;
 }
 
 /// <summary>

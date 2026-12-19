@@ -13,9 +13,19 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     public DbSet<AuditEventEntity> AuditEvents => Set<AuditEventEntity>();
     public DbSet<DelegatedSessionEntity> DelegatedSessions => Set<DelegatedSessionEntity>();
     public DbSet<DelegatedOAuthRequestEntity> DelegatedOAuthRequests => Set<DelegatedOAuthRequestEntity>();
+    public DbSet<GatewayControlStateEntity> GatewayControlStates => Set<GatewayControlStateEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<GatewayControlStateEntity>(e =>
+        {
+            e.ToTable("GatewayControlState", t => t.HasCheckConstraint("CK_GatewayControlState_Singleton", "Id = 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.DisabledToolsJson).HasMaxLength(4000);
+            e.Property(x => x.UpdatedBy).HasMaxLength(128);
+        });
+
         modelBuilder.Entity<ConnectionEntity>(e =>
         {
             e.ToTable("Connections");
@@ -38,6 +48,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.Property(x => x.KeyHash).HasMaxLength(128);
             e.Property(x => x.KeyPrefix).HasMaxLength(40);
             e.Property(x => x.EntraClientId).HasMaxLength(128);
+            e.Property(x => x.AllowedUserObjectIdsJson).HasMaxLength(4000).HasDefaultValue("[]");
             e.HasIndex(x => x.KeyHash).IsUnique();
             // SQLite permits multiple NULLs in a unique index, so optional bindings stay optional
             // while concurrent registrations cannot claim the same application identity twice.
