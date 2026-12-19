@@ -1,7 +1,7 @@
 # Threat-to-test traceability matrix
 
 **Date:** 2026-12-19. Threats from [THREAT_MODEL.md](THREAT_MODEL.md). Existing tests are named by
-their xUnit method in `tests/M365Gateway.Tests/` (all 103 passed on 2026-12-19) or by E2E spec in
+their xUnit method in `tests/M365Gateway.Tests/` (all 111 passed on 2026-12-19) or by E2E spec in
 `apps/admin-console/e2e/`. "Missing" tests are acceptance criteria for the listed feature.
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
@@ -21,7 +21,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 103 passed on 2026-12-19) 
 | TT-13 | THR-13 | Policy parity: external recipient denied before approval creation in both engines | none | Missing | AGW-TOOL-003 |
 | TT-14 | THR-14 | Corpus test: fixtures with injection strings in subjects/names are returned inside the untrusted-content structure and never in envelope fields reserved for gateway text | `Response_sanitizer_strips_credentials_content_and_redacts_token_shaped_strings` (secrets only) | Missing | AGW-TOOL-004, AGW-SEC-010 |
 | TT-15 | THR-15 | Unit + E2E | `Valid_obo_user_token_exchanges_server_side_and_returns_no_tokens`; `Authorize_uses_pkce_form_post_and_callback_shows_gateway_session_once_without_upstream_tokens`; E2E token-absence checks in `admin-console.spec.ts` | Exists | Add log-capture test asserting no `eyJ` strings in logs (TD-016) |
-| TT-16 | THR-16 | Unit: non-allowlisted Graph host, non-HTTPS, redirect responses | Host checks exist in code; no dedicated test found | Missing | TD-016 |
+| TT-16 | THR-16 | Unit: non-allowlisted Graph host, non-HTTPS, malformed URLs, redirect responses | `Non_global_malformed_or_unapproved_base_urls_are_refused_before_network` (eight host/scheme/path/userinfo/query cases; redirects disabled statically, no HTTP redirect test) | Partial | TD-016 |
 | TT-17 | THR-17 | Load: 1,000 invalid tokens/s from one IP are limited before DB access | `Authentication_failure_audit_writes_are_bounded_per_client_and_globally_with_suppression_counts` (audit writes only) | Partial | AGW-SEC-012 |
 | TT-18 | THR-18 | Integration: 21st pending approval per agent refused | none | Missing | AGW-APR-003 |
 | TT-19 | THR-19 | Load: p95 tool latency with 50 concurrent agents and audit enabled | none | Missing | AGW-PERF-001, AGW-PERF-002 |
@@ -43,8 +43,8 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 103 passed on 2026-12-19) 
 | Status | Count |
 |---|---:|
 | Exists | 10 |
-| Partial | 9 |
-| Missing | 12 |
+| Partial | 10 |
+| Missing | 11 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or
 Phase 3 in [PHASES.md](../planning/PHASES.md).

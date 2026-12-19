@@ -31,12 +31,12 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
+    // Token acquisition currently requests only the global graph.microsoft.com resource scope.
+    // Refuse sovereign Graph hosts until their matching authority and token resource are
+    // configured and tested together; accepting them here would mismatch resource and token.
     private static readonly string[] AllowedGraphHosts =
     [
         "graph.microsoft.com",
-        "graph.microsoft.us",
-        "dod-graph.microsoft.us",
-        "microsoftgraph.chinacloudapi.cn",
     ];
 
     // Redirects are disabled so a bearer token is never forwarded to a redirect target.

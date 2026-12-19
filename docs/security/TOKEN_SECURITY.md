@@ -60,9 +60,11 @@ Tests: `EntraTokenValidationTests.cs` (17 signed-token/rollover cases).
   fix); Mode A requests the union of permissions for policy-allowed assigned tools, excluding
   unconditional deny rules.
 - **Effective-permission check** after acquisition compares `scp`/`roles` with the tool contract.
-- **Sovereign clouds are inconsistent:** `GraphScopePrefix` is hard-coded to the global endpoint
-  while Graph hosts for US Government and China are allowed (AGW-AUTH-011). Until fixed, the console
-  should refuse non-global Graph base URLs.
+- **Sovereign clouds disabled until consistent (AGW-AUTH-011):** `GraphScopePrefix` is hard-coded
+  to the global endpoint. `GraphMicrosoft365Provider` now accepts only `graph.microsoft.com`;
+  sovereign US Government/China Graph hosts, non-HTTPS, non-`/v1.0`, credential-bearing or query
+  URLs are refused before network access with `provider_configuration_error`. Re-enable a cloud only
+  with its matching authority and token resource plus live validation.
 
 ## Token cache isolation
 
