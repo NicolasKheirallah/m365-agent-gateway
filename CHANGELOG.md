@@ -12,14 +12,14 @@ schemas, and behavior may change. This is **not** a production release.
   `decision`/`outcome`/`since` filters as audit query) with `formatVersion`, `exportedAt`,
   `totalMatching`, `exported`, `truncated` and `items`. Downloads are not WORM; credentials and
   tool arguments remain excluded. Integration test covers attachment headers, metadata counts,
-  seeded event, and filter-to-zero (77 backend / 39 Security total). Activity console adds an Export JSON button using the current filters, authenticated blob download with server filename and status message.
+  seeded event, and filter-to-zero (77 backend / 39 Security total). Activity console adds an Export JSON button using the current filters, authenticated blob download with server filename and status message. API client Vitest covers bearer header, Content-Disposition filename, anchor download and object-URL cleanup plus signed-out 401 rejection (20 Vitest total).
 
 ### Added
 
 - Delegated Mode A sessions can be filtered server-side by `status` (`active`, `expired`,
   `revoked`, or `all`) and `agentId`, with bounded `limit` (1–200) / `offset`; the Security console
   adds a status filter and labels the active count as “in view”. Default unfiltered API behavior
-  remains a JSON array capped at 200 most recent sessions. The Security console also offers an agent filter backed by `agentId`. SecurityPage Vitest asserts selecting an agent requests `?agentId=…` and renders the filtered empty state. The console requests `limit=50` and offers “Load more sessions” in 50-row steps up to the 200 server cap. SecurityPage Vitest verifies the initial `limit=50`, button visibility at 50 rows, and the next request uses `limit=100` (19 Vitest total). Mode A integration test now asserts `status` active/expired/revoked/unknown, `agentId`, `limit`, and `offset` filtering against real SQLite.
+  remains a JSON array capped at 200 most recent sessions. The Security console also offers an agent filter backed by `agentId`. SecurityPage Vitest asserts selecting an agent requests `?agentId=…` and renders the filtered empty state. The console requests `limit=50` and offers “Load more sessions” in 50-row steps up to the 200 server cap. SecurityPage Vitest verifies the initial `limit=50`, button visibility at 50 rows, and the next request uses `limit=100` (20 Vitest total). Mode A integration test now asserts `status` active/expired/revoked/unknown, `agentId`, `limit`, and `offset` filtering against real SQLite.
 
 - Independent review fixes: managed-identity Graph tokens are accepted only when `tid` and
   `appid`/`azp` match the connection's configured tenant/client (otherwise

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_EXPIRED_EVENT, apiFetch, apiPost, ApiError, errorMessage, getAdminKey, setAdminKey } from './api';
+import { AUTH_EXPIRED_EVENT, apiDownload, apiFetch, apiPost, ApiError, errorMessage, getAdminKey, setAdminKey } from './api';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -95,5 +95,48 @@ describe('admin API client', () => {
     setAdminKey('m365adm_something');
     setAdminKey('');
     expect(getAdminKey()).toBe('');
+  });
+
+  it('downloads authenticated audit exports using the server filename and cleans up the object URL', async () => {
+    setAdminKey('m365adm_export-key');
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('{"formatVersion":1}', {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Disposition': 'attachment; filename="m365-audit-export-20261219T020000Z.json"',
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    const createObjectURL = vi.fn(() => 'blob:audit-export-fixture');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      await expect(apiDownload('/api/admin/audit/export?limit=50&outcome=denied', 'fallback.json')).resolves.toBe(
+        'm365-audit-export-20261219T020000Z.json',
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect((init.headers as Headers).get('Authorization')).toBe('Bearer m365adm_export-key');
+      expect(click).toHaveBeenCalledTimes(1);
+      const anchor = click.mock.instances[0] as unknown as HTMLAnchorElement;
+      expect(anchor.download).toBe('m365-audit-export-20261219T020000Z.json');
+      expect(anchor.getAttribute('href')).toBe('blob:audit-export-fixture');
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:audit-export-fixture');
+
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 401 })));
+      await expect(apiDownload('/api/admin/audit/export', 'fallback.json')).rejects.toMatchObject({ status: 401 });
+    } finally {
+      click.mockRestore();
+      if (originalCreate) Object.defineProperty(URL, 'createObjectURL', { value: originalCreate, configurable: true, writable: true });
+      else delete (URL as unknown as Record<string, unknown>).createObjectURL;
+      if (originalRevoke) Object.defineProperty(URL, 'revokeObjectURL', { value: originalRevoke, configurable: true, writable: true });
+      else delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+    }
   });
 });
