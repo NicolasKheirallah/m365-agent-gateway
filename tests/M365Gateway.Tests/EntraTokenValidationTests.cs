@@ -90,6 +90,35 @@ public sealed class EntraTokenValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task Configured_audience_alias_is_accepted_without_widening_to_unlisted_audiences()
+    {
+        const string primary = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+        const string alias = "api://m365-gateway-tests";
+        var settings = new GatewaySettings
+        {
+            Entra = new EntraSettings
+            {
+                AuthorityHost = "https://login.microsoftonline.com",
+                GatewayAudience = primary,
+                GatewayAudienceAliases = [$" {alias} ", primary, "", "   "],
+                ApiScope = "access_as_user",
+                AllowedClientIds = [Client],
+            },
+        };
+        var validator = new EntraTokenValidator(_configSource, Options.Create(settings), TimeProvider.System, NullLogger<EntraTokenValidator>.Instance);
+        var primaryResult = await validator.ValidateAsync(
+            _authority.CreateToken(TenantA, primary, Client), Tenants, Clients, false, CancellationToken.None);
+        var aliasResult = await validator.ValidateAsync(
+            _authority.CreateToken(TenantA, alias, Client), Tenants, Clients, false, CancellationToken.None);
+        var unrelatedResult = await validator.ValidateAsync(
+            _authority.CreateToken(TenantA, "api://different-api", Client), Tenants, Clients, false, CancellationToken.None);
+
+        Assert.True(primaryResult.Success, primaryResult.ErrorCode);
+        Assert.True(aliasResult.Success, aliasResult.ErrorCode);
+        Assert.Equal("invalid_token", unrelatedResult.ErrorCode);
+    }
+
+    [Fact]
     public async Task Unknown_signing_key_triggers_one_metadata_refresh_but_known_key_bad_signature_does_not()
     {
         using var rolloverAuthority = new TestSigningAuthority();

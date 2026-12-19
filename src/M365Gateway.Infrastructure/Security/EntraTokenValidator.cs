@@ -141,6 +141,13 @@ public sealed class EntraTokenValidator(
 
         var authority = entra.AuthorityHost.TrimEnd('/');
         var expectedIssuer = $"{authority}/{tid}/v2.0";
+        var validAudiences = new List<string> { entra.GatewayAudience.Trim() };
+        foreach (var alias in entra.GatewayAudienceAliases)
+        {
+            var trimmed = alias?.Trim();
+            if (!string.IsNullOrEmpty(trimmed) && !validAudiences.Contains(trimmed, StringComparer.Ordinal))
+                validAudiences.Add(trimmed);
+        }
         var validationParameters = new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
@@ -150,7 +157,7 @@ public sealed class EntraTokenValidator(
             ValidateIssuer = true,
             ValidIssuer = expectedIssuer,
             ValidateAudience = true,
-            ValidAudience = entra.GatewayAudience,
+            ValidAudiences = validAudiences,
             ValidateLifetime = true,
             RequireExpirationTime = true,
             LifetimeValidator = (notBefore, expires, _, parameters) =>

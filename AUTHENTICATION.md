@@ -81,6 +81,7 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
     "Entra": {
       "AuthorityHost": "https://login.microsoftonline.com",
       "GatewayAudience": "<exact-aud-issued-for-gateway-api>",
+      "GatewayAudienceAliases": ["api://<gateway-api-app-id>"],
       "ApiScope": "access_as_user",
       "AllowedClientIds": ["<calling-client-app-id>"],
       "AllowedTenants": ["<onboarding-tenant-guid>"],
@@ -92,11 +93,16 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
 }
 ```
 
-Environment form: `Gateway__Entra__GatewayAudience`, `Gateway__Entra__AllowedClientIds__0`,
+Environment form: `Gateway__Entra__GatewayAudience`,
+`Gateway__Entra__GatewayAudienceAliases__0` (optional), `Gateway__Entra__AllowedClientIds__0`,
 `Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
 `GatewayAudience` must equal the exact `aud` claim Entra issues. For a v2 API app (as exercised in
 the 2026-12-19 live run) this was the API app's **client-ID GUID**, not `api://<client-id>`; a
-v1/custom API audience can differ. Decode a test access token and configure the observed `aud`.
+v1/custom API audience can differ. Decode a test access token and configure the observed `aud` as
+`GatewayAudience`. If tokens for the same API appear with both its client-ID GUID and its
+`api://` App ID URI, keep the primary in `GatewayAudience` and list additional exact values in
+`GatewayAudienceAliases`; unlisted audiences remain rejected. Decode a test access token instead
+of assuming a format. Discovery metadata uses `GatewayAudience` to derive the advertised scope.
 
 ### Validation performed
 

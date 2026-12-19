@@ -135,7 +135,7 @@ Environment variables use double underscores for configuration sections. See
   baselined; do not point an old database at a new build without review.
 - **Policy:** `Gateway__Policy__Engine=BuiltIn` (no external dependency) or `Opa` with
   `Gateway__Policy__OpaBaseUrl`, `OpaDecisionPath`, `OpaTimeoutMilliseconds`. OPA failure denies.
-- **Entra:** `Gateway__Entra__GatewayAudience`, `Gateway__Entra__AllowedClientIds__0...`,
+- **Entra:** `Gateway__Entra__GatewayAudience` (optional exact `Gateway__Entra__GatewayAudienceAliases__0...`), `Gateway__Entra__AllowedClientIds__0...`,
   `Gateway__Entra__AllowedTenants__0...` (onboarding only), `Gateway__Entra__ApiScope` (default
   `access_as_user`), `AuthorityHost` (HTTPS in production).
 - **MCP OAuth protected-resource metadata (optional, disabled by default):**

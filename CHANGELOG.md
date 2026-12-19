@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added optional `Gateway:Entra:GatewayAudienceAliases` exact-audience allowlist to support the same Entra API presenting both client-ID GUID and `api://` App ID URI audiences. Validator still requires primary `GatewayAudience` and rejects unlisted audiences; duplicates/whitespace normalized. Security test covers primary, alias and unrelated rejection. Backend 101 tests (60 Security); close token-security single-audience gap and update auth/deployment docs, counts and changelog.
+
 - Added explicit fail-closed Entra v1 token rejection: `ver=1.0` returns `token_version_unsupported` with v2 guidance before any metadata fetch or signature validation. Added Security regression asserting no metadata call. Backend suite now 100 tests (59 Security); update counts/evidence, authentication guidance and changelog.
 
 - Updated docs/API.md with opt-in RFC 9728 metadata contract, configuration gates, MCP-only challenge behavior, no-store discovery headers and explicit unimplemented resource-indicator/DPoP/client-flow gaps. Corrected stale Entra token live-validation statement to distinguish what was and was not live-validated.

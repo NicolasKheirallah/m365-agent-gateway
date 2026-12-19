@@ -52,6 +52,8 @@ public sealed class EntraSettings
 {
     public string AuthorityHost { get; set; } = "https://login.microsoftonline.com";
     public string? GatewayAudience { get; set; }
+    /// <summary>Optional additional exact `aud` values for the same gateway API (for example its api:// App ID URI when tokens use the client-ID GUID).</summary>
+    public string[] GatewayAudienceAliases { get; set; } = [];
     public string ApiScope { get; set; } = "access_as_user";
     public string[] AllowedClientIds { get; set; } = [];
     /// <summary>
