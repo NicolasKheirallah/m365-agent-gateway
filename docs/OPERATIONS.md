@@ -124,7 +124,8 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    `Gateway__Email__AllowedRecipientDomains__0`, `__1`, etc. When nonempty, `m365_send_email`
    recipients outside the list are denied (`recipient_domain_not_allowed`, category `policy`)
    before approval creation and before consuming a rate-limit slot. Subdomains must be listed
-   separately; matching is exact/case-insensitive on the recipient domain. This global guard is
+   separately; matching is exact/case-insensitive on the recipient domain. A preexisting pending or
+   approved binding for a now-disallowed recipient is also denied and remains unconsumed. This global guard is
    not part of BuiltIn/OPA policy parity and covers only the email send tool.
 7. **Restrict interactive delegated users if required.** For Mode A deployments set
    `Gateway__DelegatedOAuth__AllowedUserObjectIds__0`, `__1`, etc. to normalized GUID user object

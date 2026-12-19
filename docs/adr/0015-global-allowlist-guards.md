@@ -27,8 +27,10 @@ fail-closed controls while the policy model remains stable.
    Recipients are parsed fail-closed (missing/non-string/empty arrays, whitespace/control, multiple
    `@`, empty local/domain, domain dots at edges rejected); domains match configured entries exactly
    and case-insensitively. Disallowed calls return `denied` / `recipient_domain_not_allowed`
-   (category `policy`) with no approval row and persist a `tool.invocation` deny audit. Subdomains
-   require explicit entries. This guard is outside BuiltIn/OPA schemas and covers only this tool.
+   (category `policy`) with no approval row and persist a `tool.invocation` deny audit. Because the
+   check precedes approval lookup, a previously pending/approved binding for a now-disallowed
+   recipient cannot execute or be consumed. Subdomains require explicit entries. This guard is
+   outside BuiltIn/OPA schemas and covers only this tool.
 2. Add `Gateway:DelegatedOAuth:AllowedUserObjectIds` (GUID entries; default empty allows any
    validated user in the connected tenant). Invalid GUIDs fail startup. Mode A callback validates
    tenant/user identity after code exchange, then checks the normalized allowlist before consent

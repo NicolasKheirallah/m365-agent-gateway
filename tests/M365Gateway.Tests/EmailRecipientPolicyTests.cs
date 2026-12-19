@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Security;
 using M365Gateway.Tests.TestSupport;
@@ -79,6 +80,36 @@ public sealed class EmailRecipientPolicyTests
         {
             var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
             Assert.Equal(1, await db.Approvals.AsNoTracking().CountAsync());
+        }
+
+        // Even a preexisting approved binding for a now-disallowed recipient cannot execute through the guard.
+        var externalArgs = EmailArgs("recipient@external.example");
+        var canonical = ApprovalCanonicalizer.Canonicalize(JsonSerializer.SerializeToElement(externalArgs));
+        string approvedExternalId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+            var template = await db.Approvals.AsNoTracking().SingleAsync();
+            var pending = await approvals.CreatePendingAsync(new ApprovalBinding(
+                template.AgentId, template.PolicyId, template.PolicyVersion, template.ConnectionId,
+                template.TenantId, template.UserObjectId, template.ClientAppId, template.AuthenticationMode,
+                template.ToolName, template.ToolVersion, canonical.Hash), canonical.Json, 15,
+                "email-guard-fixture", CancellationToken.None);
+            var approved = await approvals.ApproveAsync(pending.Id, "different-fixture-approver",
+                "Seed approval for guard regression", "email-guard-fixture", CancellationToken.None);
+            Assert.True(approved.Success);
+            approvedExternalId = pending.Id;
+        }
+        var guardedRaw = await client.CallToolAsync("m365_send_email", externalArgs);
+        Assert.True(guardedRaw.IsError);
+        Assert.Equal("recipient_domain_not_allowed", Envelope(guardedRaw).Error?.Code);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var held = await db.Approvals.AsNoTracking().SingleAsync(a => a.Id == approvedExternalId);
+            Assert.Equal(ApprovalStatus.Approved, held.Status);
+            Assert.Null(held.ConsumedAt);
         }
     }
 

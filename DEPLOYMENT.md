@@ -159,6 +159,8 @@ Environment variables use double underscores for configuration sections. See
   domain is not an exact case-insensitive match (subdomains must be listed separately). This is a
   global gateway guard for the email send tool only; it is not part of the BuiltIn/OPA policy
   document or parity matrix and does not inspect any other future tool that could send externally.
+  The check runs before approval lookup, so a pending or already-approved binding for a disallowed
+  recipient cannot execute or be consumed and remains unchanged.
   Malformed recipient values (missing/non-string/empty arrays, whitespace/control characters, multiple
   `@`, empty local/domain, leading or trailing domain dot) fail closed when the allowlist is active.
 - **Rate-limit retry metadata:** per-agent/per-category fixed-window limits are configured in
