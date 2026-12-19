@@ -84,7 +84,7 @@
 - The market is **not missing generic MCP proxies**. It lacks a productized, self-hostable, **Entra-native M365 policy and delegation layer** that works across multiple servers/clients, with per-agent tool policy, argument-bound approvals, and correlated audit.
 - The **strongest direct competitor is Microsoft itself**: Agent 365 for governed Microsoft surfaces/clients and its BYO Preview for custom remote servers. The gap is real but time-bounded: BYO maturity, client coverage, self-hosting, and detailed Entra OBO/delegated Graph policy are where a specialist can add value before Microsoft expands.
 - **Auth0 Token Vault** is the strongest adjacent commercial alternative for delegated Graph-like access; it competes at the token-broker layer while adding an external IdP plane. A self-hosted Entra-native broker is a credible design alternative for Entra-standardized customers.
-- **Microsoft MCP Gateway + OPA** could supply much of the generic data-plane/decision-engine plumbing. The remaining hard work is the M365 identity/token model, approvals, tool-integrity workflow, and admin experience—not another JSON-RPC router.
+- **Microsoft MCP Gateway + OPA** could supply much of the generic data-plane/decision-engine plumbing. The remaining work is the M365 identity/token model, approvals, tool-integrity workflow, and admin experience; another JSON-RPC router does not close that gap.
 
 ## 6. Where this project can be differentiated
 
@@ -163,5 +163,4 @@
 - **Repository metrics are volatile and not quality scores.** Docker MCP Gateway archive status may reflect a reorganisation not inspected; its relationship to the invite-only Docker AI Governance offering and any successor repo was not established.
 - **Entra OBO feasibility depends on project inputs not researched here:** app registration/consent model, multitenant vs single-tenant, CAE, conditional access, Graph permissions, agent identity design, and whether clients can present user tokens to the gateway. Validate with a security architect before committing architecture.
 - **Search tooling limitation:** `web_search` returned HTTP 402 (insufficient balance) for both attempts. Primary sources were fetched directly via official documentation sites, sitemaps/search endpoints, GitHub raw files/API, and `web_fetch`/curl; there may be relevant products not surfaced without general web search.
-
 

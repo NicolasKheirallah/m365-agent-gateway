@@ -9,12 +9,12 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.2: All nine Phase 0 research deliverables exist, cite primary sources, and classify capability status.
   CHECK: `node scripts/verify-research.mjs`
   EXPECT: research verification passed
-  EVIDENCE (2026-12-18): passed — 9 briefs, each 23–62 KB with 18–70 primary-source URLs and status taxonomy.
+  EVIDENCE (2026-12-18): passed: 9 briefs, each 23–62 KB with 18–70 primary-source URLs and status taxonomy.
 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 213 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed: 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 213 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
@@ -24,7 +24,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.2: MCP Streamable HTTP protocol tests pass end to end with a real SDK client: initialize, list filtered tools, call read tool, deny, validate, rate limit, approval round trip.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=MCP --logger "console;verbosity=minimal"`
   EXPECT: Passed!
-  EVIDENCE (2026-12-19): 10 passed / 0 failed using the official C# MCP SDK client against the in-process stateless gateway; includes expiry worker sweep (pending and approved-unconsumed), tools-list policy tenant-bound consistency, approval replay, and hoisting root `$defs` in published output schemas. E2E additionally uses the official TypeScript MCP client for pending-write creation, bridge stdio tools/call with official output-schema validation, and validates root schema references.
+  EVIDENCE (2026-12-19): 10 passed / 0 failed using the official C# MCP SDK client against the in-process stateless gateway; includes expiry worker sweep (pending and approved-unconsumed), tools-list policy tenant-bound consistency, approval replay, and hoisting root `$defs` in published output schemas. E2E also uses the official TypeScript MCP client for pending-write creation, bridge stdio tools/call with official output-schema validation, and validates root schema references.
 
 - [x] G1.3: Security gates pass: forged/invalid tokens, tenant isolation, no token passthrough/fallback, approval replay/argument substitution/expiry/policy change, audit chain integrity.
   CHECK: `dotnet test tests/M365Gateway.Tests/M365Gateway.Tests.csproj -c Release --no-build --filter Category=Security --logger "console;verbosity=minimal"`
@@ -34,37 +34,37 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G1.4: OPA/Rego and in-process policy engines pass shared policy cases plus Rego unit tests.
   CHECK: `node scripts/verify-policies.mjs`
   EXPECT: policy verification passed
-  EVIDENCE (2026-12-19): passed — OPA 1.23.3 `check --strict` clean, 16/16 Rego tests PASS, 19 C# Policy/OPA tests passed (15 built-in/validator + 4 OPA fail-closed/parity), shared 27 parity cases, plus a dedicated culture regression for invariant `nowTimeUtc`.
+  EVIDENCE (2026-12-19): passed: OPA 1.23.3 `check --strict` clean, 16/16 Rego tests PASS, 19 C# Policy/OPA tests passed (15 built-in/validator + 4 OPA fail-closed/parity), shared 27 parity cases, plus a dedicated culture regression for invariant `nowTimeUtc`.
 
 - [x] G1.5: Admin console typechecks, unit tests, builds, and passes Playwright E2E in light, dark, mobile, and keyboard-accessible flows with screenshots captured.
   CHECK: `node scripts/verify-ui.mjs`
   EXPECT: admin console verification passed
-  EVIDENCE (2026-12-19): passed — 3 stdio bridge unit checks (`node:test`), TypeScript strict clean, 25 Vitest passed (incl. ApprovalsPage pending/history load-more, SecurityPage delegated-session revoke dialog + sign-in link generator), Vite production build emitted to ignored `Server/wwwroot/admin` (asset budgets passed: JS 789.7 KiB total / 232.9 KiB gzip / largest 548.1 KiB, CSS 42.8 KiB), Server Release build, 13 Playwright tests passed against the migrated/WAL startup (11 admin specs incl. Axe WCAG A/AA 0 violations on 6 surfaces, Security Mode A empty-state/session panel, connections form delegated option, Diagnostics updated matrix, MCP approval round trip, real Activity audit-export browser download parsed for attachment filename and metadata counts + 1 stdio bridge spec via official TypeScript `StdioClientTransport`), 13 valid PNG screenshots. Axe surface check repeated 4×, 4 passed. Automated accessibility testing is not a manual WCAG audit.
+  EVIDENCE (2026-12-19): passed: 3 stdio bridge unit checks (`node:test`), TypeScript strict clean, 25 Vitest passed (incl. ApprovalsPage pending/history load-more, SecurityPage delegated-session revoke dialog + sign-in link generator), Vite production build emitted to ignored `Server/wwwroot/admin` (asset budgets passed: JS 789.7 KiB total / 232.9 KiB gzip / largest 548.1 KiB, CSS 42.8 KiB), Server Release build, 13 Playwright tests passed against the migrated/WAL startup (11 admin specs incl. Axe WCAG A/AA 0 violations on 6 surfaces, Security Mode A empty-state/session panel, connections form delegated option, Diagnostics updated matrix, MCP approval round trip, real Activity audit-export browser download parsed for attachment filename and metadata counts + 1 stdio bridge spec via official TypeScript `StdioClientTransport`), 13 valid PNG screenshots. Axe surface check repeated 4×, 4 passed. Automated accessibility testing is not a manual WCAG audit.
 
 - [x] G1.6: Deployment assets validate syntactically (Dockerfiles, Compose, Helm, GitHub Actions) without claiming a container/Kubernetes cluster was run.
   CHECK: `node scripts/verify-deploy.mjs`
   EXPECT: deployment asset verification passed
-  EVIDENCE (2026-12-19): passed — 274 checks across Dockerfile, .dockerignore, Compose (gateway+OPA), Helm chart (9 templates/helpers/policy byte-equality), rendered manifests, 2 workflows, Dependabot, env/appsettings/client/bridge/policy examples. Helm 3.19.0 `lint --strict` and default/alternate `template` renders pass offline; `values.schema.json` rejects multiple replicas, `:latest`, and non-HTTPS Mode A callbacks; rendered probes, single replica, policy URL/engine coupling, Mode A delegatedOAuth env default-disabled/HTTPS-variant, trusted-proxy default-empty/indexed variant, envFrom secret, existing claim, and ingress/network policy are asserted. OPA/Helm bootstrap downloads are vendor-SHA-256 verified. **Runtime was NOT exercised:** Docker image build, Compose up, Kubernetes cluster install, and GitHub Actions execution were not run.
+  EVIDENCE (2026-12-19): passed: 274 checks across Dockerfile, .dockerignore, Compose (gateway+OPA), Helm chart (9 templates/helpers/policy byte-equality), rendered manifests, 2 workflows, Dependabot, env/appsettings/client/bridge/policy examples. Helm 3.19.0 `lint --strict` and default/alternate `template` renders pass offline; `values.schema.json` rejects multiple replicas, `:latest`, and non-HTTPS Mode A callbacks; rendered probes, single replica, policy URL/engine coupling, Mode A delegatedOAuth env default-disabled/HTTPS-variant, trusted-proxy default-empty/indexed variant, envFrom secret, existing claim, and ingress/network policy are asserted. OPA/Helm bootstrap downloads are vendor-SHA-256 verified. **Runtime was NOT exercised:** Docker image build, Compose up, Kubernetes cluster install, and GitHub Actions execution were not run.
 
 - [x] G1.7: Installed real MCP client CLIs accept the documented remote gateway configuration and connect to an isolated gateway without touching user CLI profiles or invoking a model.
   CHECK: `node scripts/verify-clients.mjs`
   EXPECT: Client compatibility smoke verification passed
-  EVIDENCE (2026-12-19): passed — 3 CLI(s) exercised, 1 skipped/not run. Claude Code v2.1.310 HTTP MCP `add` accepted and `mcp list`/`get` reported Connected; a second server registered as stdio via `node apps/mcp-stdio-bridge/bridge.mjs` also reported Connected in the combined health check; OpenCode v2.0.6 remote config accepted and `mcp list` reported connected after its daemon initialized; Codex 0.154.0 `mcp add --url --bearer-token-env-var` accepted and `mcp list --json` confirmed enabled `streamable_http` with env-var credential reference (CLI exposes no health-check). Hermes Agent was not isolated/live-run (would modify user Hermes install); config syntax remains docs-checked. Script starts an isolated Development mock gateway, uses temporary config/home directories, prints no key, and removes temp files/stops the gateway.
+  EVIDENCE (2026-12-19): passed: 3 CLI(s) exercised, 1 skipped/not run. Claude Code v2.1.310 HTTP MCP `add` accepted and `mcp list`/`get` reported Connected; a second server registered as stdio via `node apps/mcp-stdio-bridge/bridge.mjs` also reported Connected in the combined health check; OpenCode v2.0.6 remote config accepted and `mcp list` reported connected after its daemon initialized; Codex 0.154.0 `mcp add --url --bearer-token-env-var` accepted and `mcp list --json` confirmed enabled `streamable_http` with env-var credential reference (CLI exposes no health-check). Hermes Agent was not isolated/live-run (would modify user Hermes install); config syntax remains docs-checked. Script starts an isolated Development mock gateway, uses temporary config/home directories, prints no key, and removes temp files/stops the gateway.
 
 - [x] G1.8: Dependency vulnerability audit completed against current registry advisory data for .NET and production JavaScript packages.
   CHECK: `dotnet list M365AgentGateway.sln package --vulnerable --include-transitive && pnpm --dir apps/admin-console audit --prod && pnpm --dir apps/mcp-stdio-bridge audit --prod`
   EXPECT: no vulnerable .NET packages and no known production JavaScript vulnerabilities
-  EVIDENCE (2026-12-19): passed — NuGet reports no vulnerable packages for Core, Infrastructure, Server or Tests (direct/transitive); pnpm audit reports "No known vulnerabilities found" for admin-console and stdio bridge production dependencies. Point-in-time registry lookup only; no SBOM signing, SLSA provenance or CI scanner run.
+  EVIDENCE (2026-12-19): passed: NuGet reports no vulnerable packages for Core, Infrastructure, Server or Tests (direct/transitive); pnpm audit reports "No known vulnerabilities found" for admin-console and stdio bridge production dependencies. Point-in-time registry lookup only; no SBOM signing, SLSA provenance or CI scanner run.
 
 - [x] G2.1: Critical self-review completed; findings fixed or recorded; quality scorecard and evidence audit regenerated from tested commit state.
   CHECK: `node scripts/verify-scorecard.mjs`
   EXPECT: scorecard verification passed
-  EVIDENCE (2026-12-19): passed — scorecard 11 scored areas with evidence/gaps, honest readiness levels (offline slice 8.6/10; live integration 3.0/10 reflecting one-tenant Mode A/B/C core validations; production readiness 3.0/10; **NOT production-ready**), critical/self-review findings recorded (incl. OPA serializer, expiry worker, indeterminate/cancelled writes, startup migrations/WAL, Entra-admin onboarding, Helm rendering/schema, checksum-verified tool downloads, FluentProvider overlay, policy tabs/Axe, axe transition stabilization, MCP output-schema `$defs`, opt-in Mode A sessions plus independent review fixes, ignored source Data directory, live-found application `.default`/MSAL cache fix, private-tenant live validation limits), 6 priority gaps. A second independent read-only review of core auth/token/policy/approval/admin/deployment code found six issues; fixed: ambient managed-identity tokens must match connection tenant/client claims; unauthenticated auth-failure audit flooding bounded via 5/client+60/global per-minute audit throttle with suppressed counts; diagnostics distinguishes upstream reference validation from this deployment; impossible Production bootstrap finding condition corrected; policy time-window input made culture-invariant; Graph profile `tenantId` populated from the validated identity. Three regression tests added; remaining live limits (managed-identity/certificate acquisition, CA/MFA denial, Teams write, multi-node runtime) stay unverified. This is internal review, not external audit.
+  EVIDENCE (2026-12-19): passed: scorecard 11 scored areas with evidence/gaps, honest readiness levels (offline slice 8.6/10; live integration 3.0/10 reflecting one-tenant Mode A/B/C core validations; production readiness 3.0/10; **NOT production-ready**), critical/self-review findings recorded (incl. OPA serializer, expiry worker, indeterminate/cancelled writes, startup migrations/WAL, Entra-admin onboarding, Helm rendering/schema, checksum-verified tool downloads, FluentProvider overlay, policy tabs/Axe, axe transition stabilization, MCP output-schema `$defs`, opt-in Mode A sessions plus independent review fixes, ignored source Data directory, live-found application `.default`/MSAL cache fix, private-tenant live validation limits), 6 priority gaps. A second independent read-only review of core auth/token/policy/approval/admin/deployment code found six issues; fixed: ambient managed-identity tokens must match connection tenant/client claims; unauthenticated auth-failure audit flooding bounded via 5/client+60/global per-minute audit throttle with suppressed counts; diagnostics distinguishes upstream reference validation from this deployment; impossible Production bootstrap finding condition corrected; policy time-window input made culture-invariant; Graph profile `tenantId` populated from the validated identity. Three regression tests added; remaining live limits (managed-identity/certificate acquisition, CA/MFA denial, Teams write, multi-node runtime) stay unverified. This is internal review, not external audit.
 
 - [x] G2.2: Working tree clean of secrets and generated artifacts that must not ship; git commit exists; final diff inspected.
   CHECK: `node scripts/verify-hygiene.mjs`
   EXPECT: repository hygiene verification passed
-  EVIDENCE (2026-12-19): verified after the Mode A delegated-session commit — see commit/run record. Final diff (`git show --stat`) inspected before reporting; .gitignore excludes local data, .env, .tools, nested node_modules, bin/obj, test output, generated Server/wwwroot/admin, and local SQLite WAL/SHM files. Known E2E/test fixture credentials are fixed non-functional test values and clearly labelled; local Development keys and any real OAuth tokens/caches are not in the commit.
+  EVIDENCE (2026-12-19): verified after the Mode A delegated-session commit. See the commit/run record. Final diff (`git show --stat`) inspected before reporting; .gitignore excludes local data, .env, .tools, nested node_modules, bin/obj, test output, generated Server/wwwroot/admin, and local SQLite WAL/SHM files. Known E2E/test fixture credentials are fixed non-functional test values and clearly labelled; local Development keys and any real OAuth tokens/caches are not in the commit.
 
 ## Evidence notes and limits of passing gates
 
@@ -75,11 +75,11 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   gate evidence were refreshed after the final test/E2E runs and committed together; no source
   changes follow the recorded runs except committing the evidence. If any source changes later,
   rerun the relevant gates and update counts/evidence.
-- Docker/Compose/CI assets pass static checks; Helm is additionally linted and rendered offline by
+- Docker/Compose/CI assets pass static checks; Helm is also linted and rendered offline by
   Helm 3.19.0 with schema guards. No image build, Compose up, cluster install, Kubernetes
   admission/NetworkPolicy run, or GitHub Actions execution is claimed.
 
-### Supplemental live validation — Mode A, B, and C core flows (2026-12-19)
+### Supplemental live validation: Mode A, B, and C core flows (2026-12-19)
 
 - **Authorization:** operator explicitly authorized live testing in their private test tenant; a
   dedicated ephemeral single-tenant app was created solely for this run and deleted afterward
@@ -101,9 +101,9 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   JWT/session/admin-key markers in delegated audit metadata.
 - **Evidence:** [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). This is a one-environment
   validation, not a production deployment or certification.
-- **Second run — Mode B/C:** dedicated ephemeral API + client apps (deleted after; zero residual
+- **Second run, Mode B/C:** dedicated ephemeral API + client apps (deleted after; zero residual
   apps/SPs) and local callback server obtained a real Entra user token (`scp=access_as_user`,
-  `aud` = API client-ID GUID — docs corrected from `api://...`). Real gateway JWT validation + OBO
+  `aud` = API client-ID GUID; docs corrected from `api://...`). Real gateway JWT validation + OBO
   mapping completed five delegated Graph reads and one approval-gated self-addressed email;
   valid user token to admin API returned `403`, tampered token `401`, audit chain valid with 31
   events. Application agent key first hit `invalid_scope`/`consent_required`: the live run exposed
@@ -112,7 +112,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   (70/33 total), then `list_sites` (5), `get_site`, and `list_drives` completed app-only. Both
   agents re-confirmed after cache refactor. Full sanitized record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Third run — remaining Graph reads:** dedicated ephemeral Mode A app with only `Files.Read` +
+- **Third run, remaining Graph reads:** dedicated ephemeral Mode A app with only `Files.Read` +
   `Mail.ReadBasic`; consent page listed only file/mail reads + profile/offline; one session with
   exactly those two scopes; official TypeScript SDK listed the four restricted read tools;
   `m365_search_files` (count 5) led to completed `m365_get_file_metadata`; `m365_list_mail_metadata`
@@ -120,7 +120,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   cache/account zeroed; audit chain valid (10 events), zero JWT markers; app deleted (`204`, zero
   residual app/SP). Ten of eleven tools are now live-exercised. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Fourth run — Mode C with client certificate:** dedicated ephemeral app with an uploaded
+- **Fourth run, Mode C with client certificate:** dedicated ephemeral app with an uploaded
   self-signed X.509 certificate and only `Sites.Read.All` app role (admin consent `True`, one Graph
   app-role assignment); isolated gateway connection `Kind=ClientCertificate`; official TypeScript
   SDK listed three assigned tools; `m365_list_sites` (count 5) and `m365_get_site` completed;
@@ -128,14 +128,14 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   for missing `Files.Read.All`; audit chain valid (7 events), zero JWT markers/persisted tokens;
   app deleted (`204`, zero residual app/SP), certificate/key/temp files removed. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Fifth run — Mode C with ClientAssertionFile:** dedicated ephemeral app with self-signed signing
+- **Fifth run, Mode C with ClientAssertionFile:** dedicated ephemeral app with self-signed signing
   cert, loopback reply, admin consent `True`, only `Sites.Read.All`; short-lived RS256 assertion
   (`aud` token endpoint, `iss`/`sub` app ID, `jti`, `nbf`, `exp` +540s, `x5t`) signed privately;
   isolated gateway connection `Kind=ClientAssertionFile`; official TypeScript SDK listed exactly
   `m365_list_sites` and `m365_get_site`; both completed (`list_sites` count 5); audit chain valid
   with 6 events, zero JWT markers/persisted tokens; app deleted (`204`, zero residual app/SP),
   assertion/key/cert/temp data removed. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Sixth run — approval-gated Teams channel write:** dedicated ephemeral Mode A app with only
+- **Sixth run, approval-gated Teams channel write:** dedicated ephemeral Mode A app with only
   delegated `ChannelMessage.Send` (+OIDC); agent/policy exposed only `m365_post_teams_message`
   requiring approval. Official TypeScript SDK listed exactly that tool; first call returned
   `approval_required`, admin approval `200`, exact retry `completed` (`accepted`, non-empty
@@ -145,14 +145,14 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   residual app/SP), temp secrets/data removed. Graph DELETE attempt returned `404 NotFound`; one
   synthetic message remains for operator cleanup. All eleven reviewed tools now live-exercised.
   Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Seventh run — live consent denial:** dedicated ephemeral Mode A app with only delegated
+- **Seventh run, live consent denial:** dedicated ephemeral Mode A app with only delegated
   `User.Read`; real Entra consent declined via Avbryt/Cancel; callback page reported Delegated
   sign-in failed / cancelled or denied / no session issued; admin session list empty; audit chain
   valid with 6 events including `delegated.authorization_requested` and
   `delegated.authorization_failed`; zero JWT markers; app deleted (`204`, zero residual app/SP),
   temp secrets/config/data removed. User consent denial is now live-validated. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Eighth run — live five-minute Mode A session expiry and cache scrub:** dedicated ephemeral app
+- **Eighth run, live five-minute Mode A session expiry and cache scrub:** dedicated ephemeral app
   with only delegated `User.Read`; session issued after real consent with encrypted cache/account
   id; `m365_user_profile` completed before expiry; at TTL expiry old session token rejected `401`
   and admin view reported `expired`; one-minute background maintenance scrubbed cache/account id
@@ -161,7 +161,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   `eyJ` markers; app deleted (`204`, zero residual app/SP), temp secrets/config/data removed.
   Five-minute session expiry/cache scrub is now live-validated. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Ninth run — live one-minute Mode A authorization-request expiry:** dedicated ephemeral app
+- **Ninth run, live one-minute Mode A authorization-request expiry:** dedicated ephemeral app
   with only delegated `User.Read`; real Entra consent accepted after the 60-second request TTL;
   callback rejected with Delegated sign-in failed / request invalid or expired; admin session
   list empty and zero session rows; request unconsumed with no exchange; audit chain valid with
@@ -169,21 +169,21 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   (`204`, zero residual app/SP), temp secrets/config/data removed. Authorization-request expiry
   rejection is now live-validated. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Tenth run — live expired authorization-request verifier scrub:** supplemental request-only run
+- **Tenth run, live expired authorization-request verifier scrub:** supplemental request-only run
   from a20ae57; ephemeral app/connection; one-minute authorization request stored protected PKCE
   verifier length 176; no browser/consent exchange; maintenance tick cleared verifier to empty
   within ~53 s after expiry while metadata stayed with `ConsumedAt=null`; zero sessions; audit
   chain valid with 5 events including authorization requested; zero `eyJ` markers; app deleted
   (`204`, zero residual app/SP), temp data removed. Verifier scrub maintenance is now
   live-validated. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Eleventh run — live atomic verifier scrub on consumed denied state:** supplemental
+- **Eleventh run, live atomic verifier scrub on consumed denied state:** supplemental
   request/callback-only run from 6809a0b; ephemeral app without SP/secret; real authorize state;
   direct POST callback with `error=access_denied` returned HTTP 400 cancellation/denied page;
   request row `ConsumedAt` non-null and `ProtectedPkceVerifier` length 0 in same consumption;
   zero sessions; audit chain valid 6 events including requested and failed; zero `eyJ` markers;
   app deleted (`204`, zero residual app), temp config/data removed. No browser consent/exchange
   or tenant side effect. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Twelfth run — live successful Mode A consent with atomic consumed-verifier scrub and revocation:**
+- **Twelfth run, live successful Mode A consent with atomic consumed-verifier scrub and revocation:**
   ephemeral app with delegated `User.Read` + client secret; real Entra consent accepted; one-time
   session issued; authorization request `ConsumedAt` non-null and `ProtectedPkceVerifier` length 0
   atomically with successful exchange; session encrypted cache 15,302 chars + account id 73;

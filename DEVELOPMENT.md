@@ -173,7 +173,7 @@ environment mutation in parallel tests.
 Run the gates in [GATES.md](GATES.md). `scripts/verify-ui.mjs` runs install/typecheck/Vitest/build,
 rebuilds Server Release, runs Playwright, and checks screenshot output. `scripts/verify-policies.mjs`
 uses `.tools/opa` (or `OPA_BINARY`). `scripts/verify-deploy.mjs` needs the admin console's installed
-`yaml` devDependency. Scripts exit non-zero with actionable errors; no secret values are printed.
+`yaml` devDependency. Scripts exit non-zero with errors that say what to fix; no secret values are printed.
 
 ## Contributing workflow
 
@@ -194,7 +194,7 @@ honest: synthetic-only, offline-verified, live-unverified, not implemented, stat
 - **Helm chart check fails with Helm not found:** run `bash scripts/bootstrap-tools.sh` or set
   `HELM_BINARY`. Chart schema validation requires Helm 3.19.x; no Kubernetes cluster is required.
 - **OPA parity timeouts:** ensure loopback port binding is allowed and `OPA_BINARY` runs directly;
-  the test harness starts `opa run --server --addr 127.0.0.1:<free port>` and waits for the policy
+  the test fixture starts `opa run --server --addr 127.0.0.1:<free port>` and waits for the policy
   to load.
 - **Stale backend binary after changes:** rebuild with `dotnet build ... --no-incremental` and stop
   any old process on port 5080 before restarting.

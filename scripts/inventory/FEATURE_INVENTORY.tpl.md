@@ -58,7 +58,7 @@ Scores rank work **within** a MoSCoW class. They never move a security Must down
 The records below carry the full evaluation model. Scores restate the inputs used in the tables
 (Security / User / Strategic / Feasibility / Reliability / Differentiation).
 
-### AGW-AUTH-001 — Pin administrator tokens to a home tenant
+### AGW-AUTH-001: Pin administrator tokens to a home tenant
 
 - **Category:** Authentication and identity · **Primary users:** security teams, platform admins
 - **Description:** Accept the `Gateway.Administrator` role only from a configured home tenant
@@ -96,7 +96,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Evidence:** `src/M365Gateway.Server/Authentication/GatewayAuthenticationHandler.cs`,
   `src/M365Gateway.Server/Endpoints/AdminEndpoints.cs`, `AUTHENTICATION.md`.
 
-### AGW-AUTH-002 — Encrypt the Data Protection key ring
+### AGW-AUTH-002: Encrypt the Data Protection key ring
 
 - **Category:** Authentication and identity · **Primary users:** operators, security teams
 - **Description:** Protect Data Protection keys with a certificate or Azure Key Vault key and store
@@ -121,7 +121,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **UI/UX:** Security Center finding "Key ring not protected" (High) until configured.
 - **Dependencies:** AGW-FND-001.
 - **Acceptance criteria:** with protection configured, keys on disk contain no plaintext
-  `<masterKey>`; without it, Production startup fails with an actionable message.
+  `<masterKey>`; without it, Production startup fails with a message that explains how to fix it.
 - **Testing:** integration test inspects the persisted XML; restart test proves decryptability.
 - **Complexity:** 5 · **Effort:** M · **Scores:** 10 / 4 / 8 / 8 / 7 / 3 · **Confidence:** High
 - **MoSCoW:** Must · **Target:** M1
@@ -129,7 +129,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Evidence:** `src/M365Gateway.Infrastructure/DependencyInjection.cs`,
   `src/M365Gateway.Infrastructure/Security/PayloadProtector.cs`.
 
-### AGW-AUTH-003 — MCP Protected Resource Metadata and challenges
+### AGW-AUTH-003: MCP Protected Resource Metadata and challenges
 
 - **Category:** MCP / identity · **Primary users:** developers integrating MCP clients
 - **Description:** Serve `/.well-known/oauth-protected-resource` (RFC 9728) naming Entra as the
@@ -156,7 +156,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **MoSCoW:** Must · **Target:** M1
 - **Evidence:** `docs/research/MCP_SECURITY.md` §3, `FEATURES.md` interface table.
 
-### AGW-AUTH-007 — Mode A agent assignment
+### AGW-AUTH-007: Mode A agent assignment
 
 - **Category:** Authentication · **Primary users:** tenant admins
 - **Description:** Each Mode A agent lists the users or Entra groups allowed to start a delegated
@@ -181,7 +181,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Evidence:** `src/M365Gateway.Server/Endpoints/DelegatedOAuthEndpoints.cs`,
   `src/M365Gateway.Infrastructure/Security/DelegatedOAuthService.cs` (`StartAsync`).
 
-### AGW-SEC-001 — Administrative RBAC
+### AGW-SEC-001: Administrative RBAC
 
 - **Category:** Security · **Primary users:** security teams, auditors, approvers
 - **Description:** Four roles: `Gateway.Administrator` (configuration), `Gateway.Approver`
@@ -198,7 +198,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **MoSCoW:** Must · **Target:** M1
 - **Evidence:** `src/M365Gateway.Server/Program.cs`, `src/M365Gateway.Core/Auth/AuthenticationModels.cs`.
 
-### AGW-AGT-009 — Emergency stop
+### AGW-AGT-009: Emergency stop
 
 - **Category:** Agents · **Primary users:** security operations
 - **Description:** Gateway-wide switch with three levels: `writes-frozen` (all write tools denied,
@@ -214,7 +214,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **MoSCoW:** Must · **Target:** M1
 - **Evidence:** no such control in `ToolExecutionPipeline.cs` or `AdminEndpoints.cs`.
 
-### AGW-TOOL-003 — Policy argument constraints
+### AGW-TOOL-003: Policy argument constraints
 
 - **Category:** Tool routing / policy · **Primary users:** security teams
 - **Description:** Typed, per-tool constraints declared in the catalogue and set in policy:
@@ -233,7 +233,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Evidence:** `src/M365Gateway.Infrastructure/Tools/ToolCatalog.cs` (`m365_send_email`),
   `src/M365Gateway.Core/Policy/PolicyModels.cs`.
 
-### AGW-APR-002 and AGW-APR-003 — Separation of duties and queue caps
+### AGW-APR-002 and AGW-APR-003: Separation of duties and queue caps
 
 - **Description:** Refuse approval when the approver’s `oid` equals the approval’s `UserObjectId`
   (configurable only off in Development); cap pending approvals per agent (default 20) and per user
@@ -245,7 +245,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Complexity:** 2 · **Effort:** XS each · **Scores:** APR-002 9 / 4 / 7 / 10 / 4 / 5;
   APR-003 8 / 4 / 6 / 10 / 7 / 3 · **Confidence:** High · **MoSCoW:** Must · **Target:** M1
 
-### AGW-APR-005 — Requester self-confirmation for low-risk delegated writes
+### AGW-APR-005: Requester self-confirmation for low-risk delegated writes
 
 - **Category:** Approvals · **Primary users:** end users of delegated agents
 - **Description:** Policy can mark a write as `confirmBy: requester` (for example drafts, self-email,
@@ -262,7 +262,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Complexity:** 6 · **Effort:** M · **Scores:** 6 / 9 / 8 / 6 / 4 / 8 · **Confidence:** Medium
 - **MoSCoW:** Should · **Target:** M6
 
-### AGW-POL-003 — Policy rules that require approval
+### AGW-POL-003: Policy rules that require approval
 
 - **Description:** Add `effect: requireApproval` (and `confirmBy`) to rules so reads or specific
   resources can be gated; the pipeline already handles the outcome type.
@@ -273,7 +273,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
   creates a pending approval; parity across engines.
 - **Complexity:** 5 · **Effort:** M · **Scores:** 8 / 6 / 7 / 7 / 4 / 6 · **MoSCoW:** Should · **Target:** M3
 
-### AGW-SPO-003 — Sites.Selected for application mode
+### AGW-SPO-003: Sites.Selected for application mode
 
 - **Description:** Support resource-specific application access: the connection lists approved
   site IDs; the gateway verifies `Sites.Selected` in the app token and denies other sites before
@@ -293,7 +293,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
   (per-site grant behaviour for drives and items must be verified live)
 - **MoSCoW:** Must · **Target:** M2
 
-### AGW-GRAPH-004 — Microsoft Search API for files
+### AGW-GRAPH-004: Microsoft Search API for files
 
 - **Description:** Replace or complement `/me/drive/root/search` with `POST /search/query`
   (`driveItem` entity type) so results include SharePoint sites the user can access.
@@ -306,7 +306,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Acceptance criteria:** live test returns a SharePoint document; tool version increments.
 - **Complexity:** 5 · **Effort:** M · **Scores:** 5 / 9 / 8 / 7 / 5 / 6 · **MoSCoW:** Should · **Target:** M2
 
-### AGW-WIQ-001 — Work IQ as an upstream provider
+### AGW-WIQ-001: Work IQ as an upstream provider
 
 - **Description:** A `workiq` provider that calls the Work IQ remote MCP server with an OBO or
   Mode A token for the signed-in user, exposing only reviewed Work IQ tools (`ask`, entity reads)
@@ -324,7 +324,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
   (no tenant access to Work IQ in this audit)
 - **MoSCoW:** Should · **Target:** M5
 
-### AGW-ADM-002 — Policy Studio rule builder
+### AGW-ADM-002: Policy Studio rule builder
 
 - **Description:** Structured editor: rule list with effect, tools, operations, users/groups,
   tenants, resources, constraints and time windows; inline validation; JSON tab for advanced users;
@@ -334,7 +334,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
   hours" without touching JSON; saving runs tests and shows a diff.
 - **Complexity:** 7 · **Effort:** L · **Scores:** 7 / 9 / 8 / 6 / 3 / 8 · **MoSCoW:** Should · **Target:** M4
 
-### AGW-ADM-004 — Authentication troubleshooter
+### AGW-ADM-004: Authentication troubleshooter
 
 - **Description:** Paste or capture (from a failed call’s correlation ID) the safe facts of a
   failure: identity mode, expected vs presented audience/issuer/tenant/client, scopes and roles
@@ -345,7 +345,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
   specific diagnosis in tests.
 - **Complexity:** 6 · **Effort:** M · **Scores:** 6 / 9 / 8 / 7 / 4 / 8 · **MoSCoW:** Should · **Target:** M4
 
-### AGW-AUTH-017 — Entra sign-in for the console
+### AGW-AUTH-017: Entra sign-in for the console
 
 - **Description:** MSAL.js authorization code + PKCE in the console for the gateway API scope;
   tokens held in memory; bootstrap key login only when enabled.
@@ -354,7 +354,7 @@ The records below carry the full evaluation model. Scores restate the inputs use
   already present.
 - **Complexity:** 5 · **Effort:** M · **Scores:** 8 / 8 / 8 / 7 / 4 / 4 · **MoSCoW:** Must · **Target:** M4
 
-### AGW-TOOL-004 — Untrusted-content marking
+### AGW-TOOL-004: Untrusted-content marking
 
 - **Description:** Add `meta.contentTrust: "untrusted-tenant-content"` and per-field provenance in
   the envelope; wrap free-text fields (subjects, names, descriptions) in a documented structure;

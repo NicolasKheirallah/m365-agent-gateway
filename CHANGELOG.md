@@ -245,6 +245,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added `scripts/verify-sbom.mjs`: builds deterministic path-free CycloneDX 1.5 JSON from resolved NuGet inventory (`dotnet list ... --format json`) and pnpm workspace license/version data, deduplicates 387 components (98 NuGet, 289 npm), asserts uniqueness/readback and writes ignored `artifacts/sbom.cdx.json` (deterministic SHA-256 `b82ee370…`). Local inventory only; not validated by a dedicated CycloneDX schema/signing tool. Update roadmap/scorecard.
 
+- Documentation style pass across tracked Markdown: normalized prose and heading em dashes, converted list leads to colons, replaced padded wording ("additionally", "actionable", "robust"-class terms where they carried no technical meaning), tightened the README readiness summary, and corrected stale test counts in README/FEATURES. Preserved tables, fenced code, commands, links, quoted gateway error text and historical validation records.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

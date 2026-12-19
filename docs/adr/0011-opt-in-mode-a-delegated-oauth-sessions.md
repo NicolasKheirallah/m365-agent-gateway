@@ -51,7 +51,7 @@ identity would silently elevate privilege.
 - Offline tests using recorded OAuth/Graph doubles cover PKCE/state/form_post, tenant and consent
   rejection, one-time session issuance, read + approval-gated write, cache rotation, revoke,
   expiry, disabled agent, audit redaction, and no fallback. On 2026-12-19 one private operator
-  tenant additionally validated real Entra consent, code exchange, encrypted cache/silent refresh,
+  tenant also validated real Entra consent, code exchange, encrypted cache/silent refresh,
   five Graph reads, one approval-gated self-email, concurrent calls, and immediate revoke/cache
   scrub ([report](../LIVE_VALIDATION.md)); the ephemeral app was deleted. MFA/Conditional Access
   denial, incomplete/cross-tenant consent, real-time expiry sweep, other tenants/tools, and

@@ -1,4 +1,4 @@
-# Quality scorecard — `0.1.0-alpha`
+# Quality scorecard: `0.1.0-alpha`
 
 **Date:** 2026-12-19 · **State:** hardened offline-verifiable slice, alpha/private preview · **Claim:
 NOT production-ready.**

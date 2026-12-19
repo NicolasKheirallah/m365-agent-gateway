@@ -201,5 +201,5 @@ Each screen is scored on the brief’s twelve points; "Hierarchy", "Navigation",
 ## Shell (`AppShell.tsx`)
 
 Navigation rail background ends part way down long pages (screenshots 02, 05, 07): AGW-UX-004 (XS).
-Header shows "Synthetic demo" pill, refresh, search, theme, identity — good; add a persistent
+Header shows the "Synthetic demo" pill, refresh, search, theme and identity. That works; add a persistent
 red "Gateway frozen / read-only" banner when emergency controls are active.

@@ -84,7 +84,7 @@ In multitenant parent/child organizations, the access token's `iss` must match t
 
 - The work IQ policy layer uses Rego/OPA for governance and is layered with Entra authentication, OAuth permissions, and the signed-in user's resource permissions. It cannot grant access beyond what the user already has. [W7]
 - In the initial release, admins can turn Work IQ MCP policy on or off for the whole tenant. Per-user, per-app, per-agent, and scenario-specific policy templates are **not part of the initial control surface**. [W7]
-- Mutation operations—create, update, delete, and actions such as sending mail—are **disallowed by default**. Admins can enable supported mutation scenarios through tenant policy. [W4][W7]
+- Mutation operations (create, update, delete, and actions such as sending mail) are **disallowed by default**. Admins can enable supported mutation scenarios through tenant policy. [W4][W7]
 - A policy change in the Microsoft 365 admin center can take **up to 24 hours** to apply across the tenant. [W7]
 - A policy-allowed request can still fail because the underlying resource rejects the signed-in user's access. Policy approval is not an access guarantee. [W7]
 - Effective allowed/blocked path lists are tenant-policy dependent; docs list default allowed prefixes `/me/`, `/users/`, `/sites/` and default blocked segments `/authentication/`, `/servicePrincipals/`. [W4]
@@ -173,27 +173,27 @@ These are not guessed defects in the live service; they are contradictions or co
 
 ## 10. Sources (all accessed 2026-12-18)
 
-- **W1** Work IQ overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/
-- **W2** Work IQ API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview
-- **W3** Work IQ MCP overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview
-- **W4** Work IQ MCP tool reference — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference
-- **W5** Use the retrieve tool in Work IQ MCP — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/retrieve
-- **W6** Migrate agentic retrieval workflows — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/migrate-retrieval-api
-- **W7** Policy governance for Work IQ MCP — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/policy-governance-mcp
-- **W8** Work IQ API permissions reference — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions
-- **W9** Enable your tenant for Work IQ — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq
-- **W10** Work IQ A2A overview and quickstart — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/overview and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/quickstart
-- **W11** Work IQ REST API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/overview
-- **W12** Work IQ REST create conversation — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotroot-post-conversations
-- **W13** Work IQ REST chat and streaming — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chat and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chatoverstream
-- **W14** Microsoft Work IQ CLI — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/cli
-- **W15** Official Work IQ samples — https://github.com/microsoft/work-iq-samples
-- **W16** Microsoft 365 Copilot APIs overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview
-- **W17** Copilot Retrieval API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/retrieval/overview
-- **W18** Copilot Chat API overview (preview) — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/overview
-- **W19** Usage-based billing and cost management for Copilot Credits — https://learn.microsoft.com/en-us/copilot/plan/usage-based-billing-overview-copilot-credits (redirected from the Work IQ-linked path)
-- **W20** Set up usage-based billing for Copilot Credits — https://learn.microsoft.com/en-us/copilot/implement/usage-based-billing-copilot-credits-setup (redirected from the Work IQ-linked path)
-- **W21** Work IQ API terms of use — https://learn.microsoft.com/en-us/legal/work-iq-apis/terms-of-use?context=/microsoft-365/copilot/extensibility/context
-- **W22** Connect GitHub Copilot CLI to the Work IQ MCP server — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/quickstart/github-copilot-cli
-- **W23** Microsoft 365 Copilot APIs client libraries (Preview) — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/sdks/api-libraries
-- **W24** NuGet `Microsoft.Agents.M365Copilot` 1.13.0 — https://www.nuget.org/packages/Microsoft.Agents.M365Copilot
+- **W1** Work IQ overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/
+- **W2** Work IQ API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview
+- **W3** Work IQ MCP overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview
+- **W4** Work IQ MCP tool reference: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference
+- **W5** Use the retrieve tool in Work IQ MCP: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/retrieve
+- **W6** Migrate agentic retrieval workflows: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/migrate-retrieval-api
+- **W7** Policy governance for Work IQ MCP: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/policy-governance-mcp
+- **W8** Work IQ API permissions reference: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions
+- **W9** Enable your tenant for Work IQ: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq
+- **W10** Work IQ A2A overview and quickstart: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/overview and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/quickstart
+- **W11** Work IQ REST API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/overview
+- **W12** Work IQ REST create conversation: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotroot-post-conversations
+- **W13** Work IQ REST chat and streaming: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chat and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chatoverstream
+- **W14** Microsoft Work IQ CLI: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/cli
+- **W15** Official Work IQ samples: https://github.com/microsoft/work-iq-samples
+- **W16** Microsoft 365 Copilot APIs overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview
+- **W17** Copilot Retrieval API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/retrieval/overview
+- **W18** Copilot Chat API overview (preview): https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/overview
+- **W19** Usage-based billing and cost management for Copilot Credits: https://learn.microsoft.com/en-us/copilot/plan/usage-based-billing-overview-copilot-credits (redirected from the Work IQ-linked path)
+- **W20** Set up usage-based billing for Copilot Credits: https://learn.microsoft.com/en-us/copilot/implement/usage-based-billing-copilot-credits-setup (redirected from the Work IQ-linked path)
+- **W21** Work IQ API terms of use: https://learn.microsoft.com/en-us/legal/work-iq-apis/terms-of-use?context=/microsoft-365/copilot/extensibility/context
+- **W22** Connect GitHub Copilot CLI to the Work IQ MCP server: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/quickstart/github-copilot-cli
+- **W23** Microsoft 365 Copilot APIs client libraries (Preview): https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/sdks/api-libraries
+- **W24** NuGet `Microsoft.Agents.M365Copilot` 1.13.0: https://www.nuget.org/packages/Microsoft.Agents.M365Copilot

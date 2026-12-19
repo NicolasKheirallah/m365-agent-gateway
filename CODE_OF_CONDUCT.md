@@ -53,12 +53,12 @@ conduct contact before broad public launch.
 Community leaders will follow the Contributor Covenant 2.1 Enforcement Guidelines in determining
 consequences for any action they deem in violation of this Code of Conduct:
 
-1. **Correction** — a private written warning and explanation for inappropriate language/behavior.
-2. **Warning** — a warning with consequences for continued behavior, including no interaction with
+1. **Correction**: a private written warning and explanation for inappropriate language/behavior.
+2. **Warning**: a warning with consequences for continued behavior, including no interaction with
    involved people for a specified period.
-3. **Temporary Ban** — a temporary ban from interaction with the community for serious or repeated
+3. **Temporary Ban**: a temporary ban from interaction with the community for serious or repeated
    violations.
-4. **Permanent Ban** — a permanent ban for demonstrating a pattern of violation or harassment, or
+4. **Permanent Ban**: a permanent ban for demonstrating a pattern of violation or harassment, or
    aggression toward/demeaning of individuals or groups.
 
 The full canonical Enforcement Guidelines are part of Contributor Covenant 2.1 at the URL above.

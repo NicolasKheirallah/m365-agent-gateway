@@ -33,13 +33,13 @@ been exercised in this environment.
 ## Data, backup, and recovery
 
 - Persistent state is the SQLite database (`<DataDirectory>/gateway.db`, default
-  `data/gateway.db`), the Data Protection key ring (`<DataDirectory>/keys`), and—on local
-  demo—generated convenience key files. Back up the database and key ring together; without the
+  `data/gateway.db`), the Data Protection key ring (`<DataDirectory>/keys`), and generated
+  convenience key files for local demo use. Back up the database and key ring together; without the
   key ring, encrypted approval arguments cannot be decrypted and must be rejected/re-requested.
 - Startup applies versioned EF Core migrations (`__EFMigrationsHistory`) and enables SQLite WAL.
   The generated connection uses a 30s busy timeout and foreign keys. Back up before upgrading and
   rehearse restore; no rollback automation exists. Pre-migration alpha databases created with
-  `EnsureCreated` have no migration history—recreate from configuration or manually baseline a
+  `EnsureCreated` have no migration history. Recreate from configuration or manually baseline a
   reviewed copy instead of pointing a new build at them.
 - Use SQLite's online backup or stop the single gateway before copying files to avoid a torn
   snapshot; include any `-wal`/`-shm` files if copying outside SQLite's backup API. Never copy

@@ -1,4 +1,4 @@
-# Threat Model — m365-agent-gateway (Prospective)
+# Threat Model: m365-agent-gateway (Prospective)
 
 **Status:** Research / prospective design artifact · **Date:** 2026-12-18 · **Owner:** Security research (m365-agent-gateway)
 **Scope note:** This models the *proposed* modular ASP.NET Core gateway. It does not inspect or certify any implementation; no control below is claimed to be implemented. “Control” means a required design property to verify in code and live tests.

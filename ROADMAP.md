@@ -4,7 +4,7 @@ This roadmap separates an **offline-verifiable private-preview slice** from live
 production hardening. Checked items are backed by evidence in [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md);
 unchecked items are not claimed. No dates are promised.
 
-## Phase 0 — Research and architecture (complete)
+## Phase 0: Research and architecture (complete)
 
 - [x] Nine dated research briefs with primary sources, status labels, and explicit unknowns
       ([docs/research/](docs/research/README.md)).
@@ -14,7 +14,7 @@ unchecked items are not claimed. No dates are promised.
       distinct from offline fixtures. (Mode A was excluded at Phase 0 and implemented later as an
       opt-in, offline-tested feature.)
 
-## Phase 1 — Offline-verifiable gateway slice (complete for alpha)
+## Phase 1: Offline-verifiable gateway slice (complete for alpha)
 
 - [x] Stateless MCP Streamable HTTP via official SDK with filtered tool list, structured results,
       input/output schema validation, output sanitization, per-agent rate limiting, and audit.
@@ -37,7 +37,7 @@ unchecked items are not claimed. No dates are promised.
       session tokens, silent refresh, admin list/revoke + Security console dialog); offline
       OAuth/Graph fixtures only, disabled by default.
 
-## Phase 2 — Live Microsoft 365 validation (next; requires operator tenant)
+## Phase 2: Live Microsoft 365 validation (next; requires operator tenant)
 
 - [ ] Create dedicated Entra app registrations for gateway API and calling client(s); configure
       `Gateway:Entra:GatewayAudience`, `AllowedClientIds`, `ApiScope`, and an admin role assignment.
@@ -63,7 +63,7 @@ Exit criteria: a reproducible, recorded tenant test covering each read tool and 
 least-privilege permissions, plus negative consent/role tests. Until then all Graph paths remain
 **live-unverified**.
 
-## Phase 3 — Identity and protocol hardening
+## Phase 3: Identity and protocol hardening
 
 - [x] Implement interactive delegated Mode A OAuth (authorization code + PKCE, one-time protected
       session issuance, encrypted single-node session cache, admin revoke/expiry; tested offline).
@@ -78,7 +78,7 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
 - [ ] Harden token validation configuration: explicit HTTPS-only authority hosts, key rotation/
       refresh tests, OpenID metadata failure behaviour, optional downstream proof-of-possession.
 
-## Phase 4 — Persistence and scale-out
+## Phase 4: Persistence and scale-out
 
 - [x] Initial versioned EF Core migration applied at startup with SQLite WAL and idempotence test.
 - [ ] Exercise upgrades from each historical schema, rollback/forward-fix procedures, and
@@ -91,7 +91,7 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
 - [ ] Validate Docker/Compose, Helm rendering/install, NetworkPolicy, PDB, backups on a real
       cluster. Do not claim Kubernetes support before then.
 
-## Phase 5 — Operations and compliance
+## Phase 5: Operations and compliance
 
 - [ ] External append-only/WORM audit sink or signed external anchor; database-level append
       protections; detect rollback and whole-chain rewrite; alerting.
@@ -105,7 +105,7 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       OPA/Helm downloads; image/action pinning remains pending.)
 - [ ] Backup/restore automation, retention, disaster recovery runbook and restore drill.
 
-## Phase 6 — Enterprise assurance
+## Phase 6: Enterprise assurance
 
 - [ ] Independent threat-model review and penetration test; remediate findings.
 - [ ] Manual WCAG 2.2 audit with screen readers and multiple browsers; localize admin console.
@@ -114,7 +114,7 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
 - [ ] Operator documentation for tenant consent, app-role assignment, conditional access, and
       incident response validated in a real deployment.
 
-## Phase 7 — GA readiness gate
+## Phase 7: GA readiness gate
 
 - [ ] All Phase 2 live validation recorded and reproducible.
 - [ ] Scale-out store and coordination validated if claiming HA.

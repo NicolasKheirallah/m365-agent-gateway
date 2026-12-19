@@ -61,7 +61,7 @@ Fields and semantics:
 - **allowedTenants**: explicit tenant IDs; `*` or blank entries are invalid. An agent can only be
   bound to one connection tenant and policy evaluation requires it to be allowed here.
 - **allowedAuthModes**: one or more of `mockDelegated`, `onBehalfOf`, `application`, `delegated`,
-  `workIqDelegated`; no mode — no access. Only mock, onBehalfOf and application can execute in this
+  `workIqDelegated`; no mode means no access. Only mock, onBehalfOf and application can execute in this
   slice.
 - **rules**: ordered list. Each rule can constrain `tools` (required, non-empty), `operations`
   (`read`/`write`), `authModes`, `riskLevels`, `dataSensitivities`, `tenants`, `users`,

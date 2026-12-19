@@ -48,7 +48,7 @@ access token, encrypted cache, mailbox content, or personal tenant identifier is
 | 11. Audit and secret-boundary checks | `GET /api/admin/audit/verify`; read-only DB checks | Chain `valid=true`; delegated events `authorization_requested`, `session_issued`, `session_revoked` all present with correlation IDs; no JWT/session/admin-key markers in delegated audit metadata; no plaintext upstream-token markers in session cache storage |
 | 12. Cleanup | Delete dedicated app via Microsoft Graph; stop gateway; remove temp files/window | App delete HTTP `204`; Graph query confirmed zero remaining app registrations and zero service principals for its client ID; zone-limited test gateway stopped and port closed; temp env/token/scripts/data removed; test browser window closed; gateway session already revoked. The one synthetic self-addressed email remains in the test mailbox and is safe to delete |
 
-## What this establishes — and what it does not
+## What this establishes: and what it does not
 
 **Live-validated on 2026-12-19:** Mode A authorization-code + PKCE + `form_post` browser flow;
 real Entra tenant/account consent with least-privilege requested scopes; one-time gateway session
@@ -69,7 +69,7 @@ for each deployment, tenant, and client before production use. Overall readiness
 **not production-ready**; see [QUALITY_SCORECARD.md](../QUALITY_SCORECARD.md) and
 [GATES.md](../GATES.md).
 
-## Second run — Mode B OBO and Mode C application permissions (2026-12-19, 00:18–00:26 UTC)
+## Second run: Mode B OBO and Mode C application permissions (2026-12-19, 00:18–00:26 UTC)
 
 ### Setup and isolation
 
@@ -106,7 +106,7 @@ for each deployment, tenant, and client before production use. Overall readiness
 | 10. Re-confirmation after cache refactor | Both agents rerun after restart on singleton-cache build | OBO five reads completed again; application `list_sites`/`get_site`/`list_drives` completed again. Before the final cache refactor, `/api/admin/audit/verify` was valid with 31 events, DB/data directory checks found no `eyJ` token-prefix marker, and no delegated sessions existed; the refactor reruns were read-only |
 | 11. Cleanup | Delete both ephemeral apps via Graph; stop gateway and callback server; remove temp files/data; restore Chrome page | Both app deletes `204`; zero remaining apps/service principals for either client ID; listeners on test ports closed; temp app env, secrets, user/app tokens, callback script, and isolated data directory deleted. **Two synthetic self-addressed emails total** remain in the admin mailbox (Mode A subject `M365 Agent Gateway live validation 2026-12-19`, OBO subject `M365 Agent Gateway OBO live validation 2026-12-19`); both are safe to delete |
 
-### What the second run establishes — and residual unverified areas
+### What the second run establishes: and residual unverified areas
 
 **Live-validated on 2026-12-19:** real Entra v2 user token validation (metadata, RS256 signature,
 issuer, exact audience, lifetime, tenant, client, API scope); OBO agent mapping and MSAL
@@ -123,7 +123,7 @@ multi-tenant/multi-node behavior; Work IQ; Docker/Compose/Kubernetes/CI; non-Ent
 client compatibility. (The third run below subsequently covered the two metadata reads; Teams
 write remains unverified.) Overall status remains **not production-ready**.
 
-## Third run — remaining Graph read tools via Mode A (2026-12-19, 00:40–00:43 UTC)
+## Third run: remaining Graph read tools via Mode A (2026-12-19, 00:40–00:43 UTC)
 
 ### Setup
 
@@ -162,7 +162,7 @@ credential kinds (ClientCertificate was subsequently covered by the fourth run b
 onboarding, other tenants, Work IQ, containers/cluster/CI runtime, and local-LLM host execution
 remain live-unverified. Overall status remains **not production-ready**.
 
-## Fourth run — Mode C application permissions with a client certificate (2026-12-19, 00:55–01:00 UTC)
+## Fourth run: Mode C application permissions with a client certificate (2026-12-19, 00:55–01:00 UTC)
 
 ### Setup
 
@@ -173,8 +173,8 @@ remain live-unverified. Overall status remains **not production-ready**.
   `/adminconsent` page returned `admin_consent=True` and the app's service principal had exactly
   one Graph app-role assignment (`Sites.Read.All`). The app was deleted afterward (`204`; zero
   remaining app/service principal). The first consent attempt returned `AADSTS500113` because the
-  test app had no reply address; a loopback reply address was added and consent then succeeded —
-  a test-setup correction, not a gateway defect.
+  test app had no reply address; a loopback reply address was added and consent then succeeded.
+  That change fixed the test setup; it was not a gateway defect.
 - **Gateway:** isolated local Release process from `fa51f14` on loopback port 5098, fresh `/tmp`
   SQLite data directory, built-in policy engine, one Application connection with
   `Kind=ClientCertificate` + `CertificatePath` (no client secret configured), and one
@@ -202,7 +202,7 @@ not fall back to secret or any other credential). Tool coverage remains ten of e
 Entra-role onboarding, Work IQ, local-LLM hosts, and containers/cluster runtime remain
 live-unverified. Overall status remains **not production-ready**.
 
-## Fifth run — Mode C with ClientAssertionFile (2026-12-19, 01:09–01:14 UTC)
+## Fifth run: Mode C with ClientAssertionFile (2026-12-19, 01:09–01:14 UTC)
 
 - **Setup:** dedicated ephemeral app with a locally generated self-signed X.509 signing
   certificate, loopback reply address, and required Graph application role `Sites.Read.All`.
@@ -224,7 +224,7 @@ live-unverified. Overall status remains **not production-ready**.
   eleven (only `m365_post_teams_message` unexercised). Overall **not production-ready**.
 
 
-## Sixth run — approval-gated Teams channel write via Mode A (2026-12-19, 01:27–01:35 UTC)
+## Sixth run: approval-gated Teams channel write via Mode A (2026-12-19, 01:27–01:35 UTC)
 
 - **Setup:** dedicated ephemeral single app with one loopback Mode A callback and only the
   delegated `ChannelMessage.Send` permission (plus OIDC scopes). Gateway ran isolated on loopback
@@ -256,7 +256,7 @@ live-unverified. Overall status remains **not production-ready**.
   deployment remain live-unverified. Overall status remains **not production-ready**.
 
 
-## Seventh run — live user consent denial via Mode A (2026-12-19, 01:41–01:45 UTC)
+## Seventh run: live user consent denial via Mode A (2026-12-19, 01:41–01:45 UTC)
 
 - **Setup:** dedicated ephemeral app with one loopback Mode A callback and only delegated
   `User.Read`; isolated gateway on loopback 5096 with fresh data, Mode A enabled, one agent/policy
@@ -277,7 +277,7 @@ live-unverified. Overall status remains **not production-ready**.
   remains **not production-ready**.
 
 
-## Eighth run — five-minute live Mode A session expiry and cache scrub (2026-12-19, 01:51–01:59 UTC)
+## Eighth run: five-minute live Mode A session expiry and cache scrub (2026-12-19, 01:51–01:59 UTC)
 
 - **Setup:** dedicated ephemeral app with loopback callback and only delegated `User.Read`;
   isolated gateway on loopback 5096 with fresh data, Mode A enabled, `SessionTtlMinutes=5`
@@ -303,7 +303,7 @@ live-unverified. Overall status remains **not production-ready**.
   remain live-unverified. Overall status remains **not production-ready**.
 
 
-## Ninth run — one-minute live Mode A authorization-request expiry (2026-12-19, 02:00–02:02 UTC)
+## Ninth run: one-minute live Mode A authorization-request expiry (2026-12-19, 02:00–02:02 UTC)
 
 - **Setup:** dedicated ephemeral app with loopback callback and only delegated `User.Read`;
   isolated gateway on loopback 5096 with fresh data, Mode A enabled,
@@ -329,7 +329,7 @@ live-unverified. Overall status remains **not production-ready**.
   runtime remain live-unverified. Overall status remains **not production-ready**.
 
 
-## Tenth run — live maintenance scrub of expired authorization-request PKCE verifier (2026-12-19, 02:05–02:08 UTC)
+## Tenth run: live maintenance scrub of expired authorization-request PKCE verifier (2026-12-19, 02:05–02:08 UTC)
 
 This supplemental run re-exercised the updated one-minute maintenance worker from the prior
 commit; it did not complete a browser/Entra consent exchange.
@@ -355,7 +355,7 @@ commit; it did not complete a browser/Entra consent exchange.
   live-unverified. Overall status remains **not production-ready**.
 
 
-## Eleventh run — live atomic PKCE verifier scrub on denied state consumption (2026-12-19, 02:09–02:11 UTC)
+## Eleventh run: live atomic PKCE verifier scrub on denied state consumption (2026-12-19, 02:09–02:11 UTC)
 
 Supplemental request/callback-only run validating the Round 42 consumption scrub; no browser,
 Entra consent page, authorization code, or token exchange was involved.
@@ -381,7 +381,7 @@ Entra consent page, authorization code, or token exchange was involved.
   live-unverified. Overall status remains **not production-ready**.
 
 
-## Twelfth run — live successful Mode A consent with atomic consumed-verifier scrub and revocation (2026-12-19, 02:27–02:30 UTC)
+## Twelfth run: live successful Mode A consent with atomic consumed-verifier scrub and revocation (2026-12-19, 02:27–02:30 UTC)
 
 - **Setup:** dedicated ephemeral app with loopback callback, delegated `User.Read` and a
   short-lived client secret; isolated gateway on loopback 5096 with fresh data, Mode A enabled,

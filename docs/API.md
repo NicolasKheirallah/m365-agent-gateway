@@ -2,8 +2,8 @@
 
 The server exposes two HTTP surfaces on the same origin:
 
-- **MCP endpoint:** `POST /mcp` — MCP Streamable HTTP, stateless. Requires an **agent** credential.
-- **Admin API:** `/api/admin/*` — JSON administration API. Requires an **administrator** credential.
+- **MCP endpoint:** `POST /mcp`. MCP Streamable HTTP, stateless. Requires an **agent** credential.
+- **Admin API:** `/api/admin/*`. JSON administration API. Requires an **administrator** credential.
 
 There is no OpenAPI document in this alpha. DTO shapes are defined in
 `src/M365Gateway.Server/Endpoints/AdminDtos.cs`; the Fluent console is the reference client.
@@ -168,7 +168,7 @@ credential in `sessionStorage` only (cleared when the tab closes).
 
 Unknown fields and invalid enum values are rejected. Rule order is significant; deny rules are
 checked before allow rules. Wildcards are allowed only in tool patterns (exact name, `*`, or a
-trailing `*` prefix) — never in tenants, users, or clients. See [POLICY_ENGINE.md](../POLICY_ENGINE.md).
+trailing `*` prefix), never in tenants, users, or clients. See [POLICY_ENGINE.md](../POLICY_ENGINE.md).
 
 ### Example: validation only (no execution)
 
@@ -185,8 +185,8 @@ Response includes `valid`, `error` (safe schema path, no secret values), `tool`,
 
 ## Health endpoints
 
-- `GET /health/live` — process liveness JSON.
-- `GET /health/ready` — database connectivity + policy engine health; returns `200` ready or `503`
+- `GET /health/live`: process liveness JSON.
+- `GET /health/ready`: database connectivity + policy engine health; returns `200` ready or `503`
   not ready. Not authentication-gated; do not expose tenant-specific details beyond these checks.
 
 ## Security headers

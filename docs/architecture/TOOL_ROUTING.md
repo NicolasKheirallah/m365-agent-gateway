@@ -24,9 +24,9 @@ The numbered comments in that file are the stages:
 | 10 | Provider call with per-tool timeout | `provider_*`, `indeterminate` | No retries |
 | 11 | Output validation + sanitisation + audit | `output_contract_violation` | Hash-chained audit append |
 
-Routing itself is trivial: `ProviderRegistry` maps the connection’s provider kind (`mock` or
-`graph`) to one `IMicrosoft365Provider`, and the provider switches on tool name. That simplicity is
-a strength — there is no dynamic dispatch an attacker can influence — and should be kept.
+Routing is simple: `ProviderRegistry` maps the connection’s provider kind (`mock` or
+`graph`) to one `IMicrosoft365Provider`, and the provider switches on tool name. That simplicity
+matters because no dynamic dispatch is exposed to attacker influence, so keep it that way.
 
 ## Problems
 
@@ -89,7 +89,7 @@ Each `ToolDefinition` gains (all static, reviewed in code):
 
 Work IQ (AGW-WIQ-001) is the first provider that is itself an MCP server. It must be routed as a
 **fixed, reviewed set of gateway tools** whose upstream call is an MCP `tools/call` to Work IQ with a
-delegated token — never by forwarding Work IQ’s own `tools/list` to the agent (AGW-WIQ-003,
+delegated token. Never forward Work IQ’s own `tools/list` to the agent (AGW-WIQ-003,
 AGW-WONT-002). The provider contract (`IMicrosoft365Provider`) should be split into one interface
 per provider with a shared result envelope before Work IQ lands; a public provider SDK
 (AGW-TOOL-009) waits until two in-tree providers prove the interface.

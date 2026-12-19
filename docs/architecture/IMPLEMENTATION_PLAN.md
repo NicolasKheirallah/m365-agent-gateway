@@ -11,7 +11,7 @@ Rules for every package:
 - Each package updates [FEATURES.md](../../FEATURES.md) and the inventory status only after its tests pass.
 - Live-tenant claims stay "live-unverified" until recorded in [LIVE_VALIDATION.md](../LIVE_VALIDATION.md).
 
-## M1 `0.2.0` — secure foundation
+## M1 `0.2.0`: secure foundation
 
 ### WP-1 Admin home tenant (AGW-AUTH-001)
 
@@ -110,7 +110,7 @@ See [QUICK_WINS.md](../planning/QUICK_WINS.md).
 SR-01 to SR-04 and SR-06 to SR-10 closed with tests (SR-05 closes in M3 with WP-10); `dotnet test`, console tests, Playwright and
 container smoke green in CI; [SECURITY_REVIEW.md](../security/SECURITY_REVIEW.md) updated.
 
-## M3 start — policy v2 core
+## M3 start: policy v2 core
 
 ### WP-10 Tool constraint descriptors (AGW-TOOL-003)
 

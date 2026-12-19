@@ -4,20 +4,20 @@ This document states the threats the code is intended to address, the controls a
 and residual risk. It complements the Phase 0 prospective brief in
 [docs/research/THREAT_MODEL.md](docs/research/THREAT_MODEL.md) and the trust-boundary diagrams in
 [docs/architecture/README.md](docs/architecture/README.md). Controls marked **offline-verified** are
-exercised with fixtures/tests; Mode A's core flow was additionally live-validated on 2026-12-19 in
+exercised with fixtures/tests; Mode A's core flow was also live-validated on 2026-12-19 in
 one private tenant ([LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md)), but OBO/application paths,
 denial paths, and other tools/tenants remain unverified, and no external penetration test or
 certification exists.
 
 ## Assets
 
-1. **Microsoft 365 tenant data and side effects** (mail, files, sites, calendars, Teams messages) —
-   highest impact if read or written without authority.
-2. **Credentials** — gateway agent keys, bootstrap admin key, Entra tokens/assertions, Graph
+1. **Microsoft 365 tenant data and side effects:** mail, files, sites, calendars, and Teams messages.
+   These carry the highest impact if read or written without authority.
+2. **Credentials:** gateway agent keys, bootstrap admin key, Entra tokens/assertions, Graph
    connection client secrets/certificates/assertions, Data Protection keys.
-3. **Policy, approval, and audit integrity** — versioned policies, human decisions bound to exact
+3. **Policy, approval, and audit integrity:** versioned policies, human decisions bound to exact
    calls, tamper-evident logs.
-4. **Availability** — gateway process, SQLite data, policy decision point.
+4. **Availability:** gateway process, SQLite data, and the policy decision point.
 
 ## Actors and trust assumptions
 

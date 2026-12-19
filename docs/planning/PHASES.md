@@ -13,7 +13,7 @@ during Phase 2.
 
 ---
 
-## Phase 0 — Research and audit (this document set)
+## Phase 0: Research and audit (this document set)
 
 | Field | Content |
 |---|---|
@@ -22,7 +22,7 @@ during Phase 2.
 | Exit criteria | Maintainer accepts or amends DEC-003, 004, 006, 009–012, 014–016, 018 |
 | Remaining gaps | Sources not re-fetched; no usability, load or live tests in this audit ([FEATURE_GAP_ANALYSIS.md](../product/FEATURE_GAP_ANALYSIS.md#research-gaps)) |
 
-## Phase 1 — Security and gateway foundation · M1 `0.2.0` · 51.5 (52) days
+## Phase 1: Security and gateway foundation · M1 `0.2.0` · 51.5 (52) days
 
 | Field | Content |
 |---|---|
@@ -37,7 +37,7 @@ during Phase 2.
 | Exit | SR-01–SR-04, SR-06–SR-10 closed; CI runs container smoke; security review updated |
 | Milestone | 0.2.0 |
 
-## Phase 2 — Microsoft Graph and core tools · M2 `0.3.0` · 94 (94.5) days
+## Phase 2: Microsoft Graph and core tools · M2 `0.3.0` · 94 (94.5) days
 
 | Field | Content |
 |---|---|
@@ -52,7 +52,7 @@ during Phase 2.
 | Exit | Live validation report v2 merged |
 | Milestone | 0.3.0 |
 
-## Phase 3 — Authorization and policy engine · M3 `0.4.0` · 57 (64.5) days
+## Phase 3: Authorization and policy engine · M3 `0.4.0` · 57 (64.5) days
 
 | Field | Content |
 |---|---|
@@ -67,7 +67,7 @@ during Phase 2.
 | Exit | SR-05 closed |
 | Milestone | 0.4.0 |
 
-## Phase 4 — Fluent administration console · M4 `0.5.0` · 96 (102.5) days
+## Phase 4: Fluent administration console · M4 `0.5.0` · 96 (102.5) days
 
 | Field | Content |
 |---|---|
@@ -82,7 +82,7 @@ during Phase 2.
 | Exit | Usability targets met |
 | Milestone | 0.5.0 |
 
-## Phase 5 — Work IQ and expanded Microsoft 365 · M5 · 81 (110) days · 1.x
+## Phase 5: Work IQ and expanded Microsoft 365 · M5 · 81 (110) days · 1.x
 
 | Field | Content |
 |---|---|
@@ -95,7 +95,7 @@ during Phase 2.
 | Risks | R-04 terms/billing; R-02 preview churn |
 | Exit | Work IQ validation recorded |
 
-## Phase 6 — Approvals and multi-agent operations · M6 · 35 (49) days · 1.x
+## Phase 6: Approvals and multi-agent operations · M6 · 35 (49) days · 1.x
 
 | Field | Content |
 |---|---|
@@ -107,7 +107,7 @@ during Phase 2.
 | Testing | Approval security suite incl. notification spoofing |
 | Exit | Approval security tests green |
 
-## Phase 7 — Enterprise deployment and observability · M7 · 105 (118) days · 1.x
+## Phase 7: Enterprise deployment and observability · M7 · 105 (118) days · 1.x
 
 | Field | Content |
 |---|---|
@@ -119,7 +119,7 @@ during Phase 2.
 | Testing | Load/soak, upgrade/rollback, restore |
 | Exit | Published SLOs and operations runbook |
 
-## Phase 8 — Advanced differentiation · M8 · (145) days, all Could · 1.x
+## Phase 8: Advanced differentiation · M8 · (145) days, all Could · 1.x
 
 | Field | Content |
 |---|---|
@@ -127,7 +127,7 @@ during Phase 2.
 | Candidates | INNO-001 graph, INNO-003 least privilege, DX-003 CLI, MCP-005..008, INNO-005/006/007, AUTH-016, APR-010, TOOL-009, AGT-006, TOOL-007, GRAPH-005, SPO-008, TMO-008, DX-006 |
 | Gate | Each item needs a user request or usability evidence before starting |
 
-## Phase 9 — Production hardening and release · M9 · 31 (61) days
+## Phase 9: Production hardening and release · M9 · 31 (61) days
 
 | Field | Content |
 |---|---|

@@ -41,7 +41,7 @@ Weighted: 0.20·6.5 + 0.15·7.0 + 0.12·7.5 + 0.12·5.5 + 0.10·7.5 + 0.10·7.5 
 
 ## Per metric
 
-### Security — 6.5 → 9.5
+### Security: 6.5 → 9.5
 
 - **Evidence:** single pipeline, deny by default, strict schemas, exact-binding approvals, no raw
   proxy, outbound allowlist, CSP, pinned actions and images, hash-chained audit.
@@ -49,7 +49,7 @@ Weighted: 0.20·6.5 + 0.15·7.0 + 0.12·7.5 + 0.12·5.5 + 0.10·7.5 + 0.10·7.5 
 - **Required:** M1 work packages ([IMPLEMENTATION_PLAN.md](../architecture/IMPLEMENTATION_PLAN.md)), TOOL-003, pen test.
 - **Verify:** threat tests TT-01..TT-30 all "Exists" ([THREAT_TEST_MATRIX.md](../security/THREAT_TEST_MATRIX.md)); pen test report.
 
-### Identity correctness — 7.0 → 9.5
+### Identity correctness: 7.0 → 9.5
 
 - **Evidence:** explicit modes, no fallback (tested), local JWT validation, OBO, Mode A PKCE; core
   flows live-validated in one private tenant ([LIVE_VALIDATION.md](../LIVE_VALIDATION.md)).
@@ -57,27 +57,27 @@ Weighted: 0.20·6.5 + 0.15·7.0 + 0.12·7.5 + 0.12·5.5 + 0.10·7.5 + 0.10·7.5 
   CAE (AUTH-004); no PRM (AUTH-003); negative paths live-unverified.
 - **Verify:** AUTH-018 report; conformance suite (MCP-003).
 
-### Functional correctness — 7.5 → 9.5
+### Functional correctness: 7.5 → 9.5
 
 - **Evidence:** 11 tools exercised live at least once; contract tests offline.
 - **Weaknesses:** search is OneDrive-only though named generally; no pagination; `requireApproval`
   defined but unused; `LastUsedAt` never written.
 - **Verify:** recorded-response contract tests (TOOL-008); tool readiness preflight in a tenant.
 
-### Reliability — 5.5 → 9.5 (unverified)
+### Reliability: 5.5 → 9.5 (unverified)
 
 - **Evidence:** fail-closed policy, per-tool timeouts, indeterminate writes handled, WAL.
 - **Weaknesses:** no Retry-After handling, no request deadline, in-memory limits, single node, no
   backup of key ring, no restore drill, global audit lock.
 - **Verify:** soak test 24 h with fault injection (DX-004, PERF-001); restore drill (FND-006).
 
-### Architecture — 7.5 → 9.0
+### Architecture: 7.5 → 9.0
 
 - **Evidence:** modular monolith with clear Core/Infrastructure/Server split; ADRs.
 - **Weaknesses:** AR-01..AR-12 ([ARCHITECTURE_REVIEW.md](../architecture/ARCHITECTURE_REVIEW.md)).
 - **Verify:** AR items closed; provider interface used by two providers.
 
-### Test quality — 7.5 → 9.0
+### Test quality: 7.5 → 9.0
 
 - **Evidence:** 90 backend tests including signed-JWT, approval replay and OPA parity; 25 console
   unit tests; Playwright with axe; Rego tests.
@@ -85,32 +85,32 @@ Weighted: 0.20·6.5 + 0.15·7.0 + 0.12·7.5 + 0.12·5.5 + 0.10·7.5 + 0.10·7.5 
   negative tests; container and Helm not executed in CI.
 - **Verify:** THREAT_TEST_MATRIX all covered; property tests for policy monotonicity.
 
-### API compatibility — 6.5 → 9.0
+### API compatibility: 6.5 → 9.0
 
 - **Evidence:** MCP 2026-07-28 via official SDK; stdio bridge; tested with official TS SDK.
 - **Weaknesses:** no PRM/challenges, no Origin check, no conformance suite, tool versions static,
   no admin API versioning or OpenAPI.
 - **Verify:** MCP-003 suite; MCP-011 real clients in CI; OSS-002 policy.
 
-### UI/UX — 6.5 → 9.5
+### UI/UX: 6.5 → 9.5
 
 - **Evidence:** Fluent v9, light/dark, command palette, honest evidence labelling.
 - **Weaknesses:** [UX_AUDIT.md](../design/UX_AUDIT.md) top 12.
 - **Verify:** three usability tasks; forced-colours baselines; manual AT audit.
 
-### Performance — 5.0 → 9.0 (unverified)
+### Performance: 5.0 → 9.0 (unverified)
 
 - **Evidence:** none measured. Static review shows a global audit semaphore per call and per-call
   policy parsing.
 - **Verify:** PERF-001 published p50/p95 gateway overhead and throughput per core.
 
-### Documentation — 8.0 → 9.0
+### Documentation: 8.0 → 9.0
 
 - **Evidence:** extensive, dated, honest docs; research with sources; ADRs.
 - **Weaknesses:** several overlapping status documents (TD-018); regex-based doc checks.
 - **Verify:** one status source; link checker passes.
 
-### Maintainability — 7.0 → 9.0
+### Maintainability: 7.0 → 9.0
 
 - **Evidence:** analysers as errors, central package management, small dependency set.
 - **Weaknesses:** 3,169-line global stylesheet; large page components (Policies 881 lines, Agents

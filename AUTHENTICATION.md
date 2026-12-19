@@ -4,7 +4,7 @@ This document describes the implemented authentication paths and how to configur
 substitute for Microsoft Entra documentation; see the dated research in
 [AUTHENTICATION_MODELS.md](docs/research/AUTHENTICATION_MODELS.md). Modes B (**On-Behalf-Of**), C
 (**Application**), and opt-in Mode A (**interactive delegated OAuth**, authorization code + PKCE)
-are implemented and fixture-tested offline. Core flows of all three modes were additionally
+are implemented and fixture-tested offline. Core flows of all three modes were also
 live-validated on 2026-12-19 in one private test tenant ([sanitized report](docs/LIVE_VALIDATION.md)):
 Mode A consent/code exchange/encrypted refresh/reads/self-email/revocation and restricted
 Files.Read+Mail.ReadBasic metadata reads; Mode B real Entra user-token validation, OBO exchange,
@@ -165,7 +165,7 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
     acquiring a token. Startup emits safe credential-health warnings for active Graph connections
     with file-backed credentials (code/severity/connection id/description, never paths, passwords
     or file contents); the Security page shows the full findings.
-  - `Kind=ManagedIdentity` (+ optional `ManagedIdentityClientId`) — Azure Managed Identity via
+  - `Kind=ManagedIdentity` (+ optional `ManagedIdentityClientId`): Azure Managed Identity via
     `Azure.Identity`, handled outside MSAL. Managed identities are ambient to the Azure host, so
     the acquired Graph JWT must carry the configured connection tenant (`tid`) and the managed
     identity application/client ID (`appid` or `azp`); set the connection's `ClientId` (and, for a
@@ -336,7 +336,8 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   a new Mode A sign-in. There is no fallback to OBO, application, mock, or user-token passthrough.
 - **Admin APIs:** `GET /api/admin/delegated-sessions` lists up to 200 recent sessions with status
   `active`/`expired`/`revoked`, user/display/UPN, bound agent/connection/client app, granted
-  permission names, timestamps, and revoke metadata — never token hash, cache, or raw credential.
+  permission names, timestamps, and revoke metadata. They never include token hashes, cached
+  tokens, or raw credentials.
   `POST /api/admin/delegated-sessions/{id}/revoke` with optional `{ "reason": "..." }` revokes an
   active session immediately (`409` if not active) and clears its encrypted upstream cache/account
   identifier in the same conditional update. The Security console page lists sessions, provides a

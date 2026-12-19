@@ -1,15 +1,19 @@
 # Microsoft 365 Agent Gateway
 
-**A self-hosted, local-first MCP gateway for reviewed Microsoft 365 tools — with explicit identity
+**A self-hosted, local-first MCP gateway for reviewed Microsoft 365 tools, with explicit identity
 modes, deny-by-default policy, human approval for writes, and a hash-chained audit trail.**
 
-> **Alpha / private-preview quality.** This repository is **not production-ready**. The
-> offline-verifiable slice is built and tested. Core Mode A (delegated OAuth), Mode B (Entra JWT +
-> OBO), and Mode C (application permissions, client secret, certificate and assertion credentials) paths were live-validated on 2026-12-19 in one private
-> tenant using ephemeral apps that were deleted afterward ([sanitized report](docs/LIVE_VALIDATION.md)).
-> All eleven reviewed tools are now live-exercised (including an approval-gated Teams channel message); broader Teams workflows, Work IQ, MFA/CA challenge-denial
-> and wrong-tenant paths and other tenants are unverified (authorization-request expiry, five-minute session expiry rejection and cache scrub were live-validated), and Docker/Compose/Helm/Kubernetes runtime was **not run**.
-> Read [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) before relying on it.
+> **Alpha / private-preview quality. This repository is not production-ready.**
+> The offline-tested slice is built. On 2026-12-19, core Mode A (delegated OAuth), Mode B (Entra
+> JWT + OBO), and Mode C (application permissions with a client secret, certificate or assertion)
+> paths were live-validated in one private tenant. The ephemeral apps were deleted afterward; see
+> the [sanitized report](docs/LIVE_VALIDATION.md). All eleven reviewed tools were exercised,
+> including one approval-gated Teams channel message.
+>
+> Broader Teams workflows, Work IQ, MFA/Conditional Access challenge denial, wrong-tenant paths
+> and other tenants remain unverified. Authorization-request expiry and five-minute session expiry
+> with cache scrub were validated live. Docker, Compose, Helm and Kubernetes were not run.
+> Read [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) before relying on the gateway.
 
 ## What is in this repository
 
@@ -19,10 +23,10 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
   not remote Streamable HTTP with custom headers (some local-LLM hosts). It forwards tools and
   cancellation to the gateway over HTTPS/loopback HTTP using an env-only agent key; policy,
   approvals, and execution stay in the gateway.
-- **Eleven reviewed tools** — nine read tools and two approval-gated writes (`m365_send_email`,
+- **Eleven reviewed tools**: nine read tools and two approval-gated writes (`m365_send_email`,
   `m365_post_teams_message`) with pinned JSON input/output schemas, least-privilege permission
   contracts, risk, sensitivity, and timeouts. No raw Graph request tool exists.
-- **Three authentication paths that execute today** (fixture-tested; Mode A core flow additionally live-validated):
+- **Three authentication paths that execute today** (fixture-tested; Mode A core flow also live-validated):
   - synthetic mock agent keys → labelled synthetic data (local demo/evaluation);
   - validated Entra user tokens bound to an **On-Behalf-Of** agent, or explicit agent keys for
     **Application** connections with server-side credentials;
@@ -40,12 +44,12 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
   marked `Indeterminate`, never auto-retried.
 - **Hash-chained append-only audit events** with verification, safe reason codes, no token or
   argument leakage, and a tamper-detection test.
-- **Versioned persistence with operations guardrails** — EF Core migrations applied at startup,
+- **Versioned persistence with operations guardrails**: EF Core migrations applied at startup,
   SQLite WAL mode, busy timeout, unique audit-predecessor and Entra-binding constraints.
 - **Fluent UI React v9 admin console** (light/dark, responsive, keyboard command palette, 10 views)
   for agent lifecycle, connections, reviewed tools/schemas, policy authoring/simulation/history,
   approvals, audit, security, diagnostics, and read-only settings.
-- **Deployment assets and CI** — multi-stage non-root Dockerfile, Docker Compose with OPA sidecar,
+- **Deployment assets and CI**: multi-stage non-root Dockerfile, Docker Compose with OPA sidecar,
   Helm chart, GitHub Actions workflows, Dependabot, and example configuration. These are
   statically validated and the Helm chart is linted/rendered offline; no container or cluster was run.
 
@@ -55,8 +59,8 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 |---|---|---|
 | Backend xUnit tests | **90 passed** | Unit + in-process gateway integration; categories MCP 10, Security 50, Policy 15, OPA 4; includes migrations/WAL, readiness, Mode A OAuth tests, application `.default` scope, singleton MSAL cache, managed-identity claim binding, bounded auth-failure audit and culture-invariant policy window tests |
 | MCP protocol | **10 passed** with official C# SDK client | initialize/discover, filtered list, read, schema error, denial, rate limit, approval/replay/policy change, expiry/sweep, tools-list tenant consistency |
-| Entra/token/approval security | **43 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, Mode A PKCE/state/scope/session/revoke/expiry/refresh/concurrency/scope-snapshot/deny-rule/client-IP tests, application `.default` scope/singleton MSAL cache tests, managed-identity tenant/client claim binding, bounded auth-failure audit persistence, and MSAL failed-build cache eviction/retry |
-| Policy / OPA | **14 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point, culture-invariant `HH:mm` window input regression |
+| Entra/token/approval security | **50 passed** | Signed JWT validation, tenant/client/scope/role, forged/expired tokens, OBO/application fixture flows, no fallback, approval replay/substitution/expiry/version, valid and cancelled writes, indeterminate output, Entra-admin onboarding, Mode A PKCE/state/scope/session/revoke/expiry/refresh/concurrency/scope-snapshot/deny-rule/client-IP tests, application `.default` scope/singleton MSAL cache tests, managed-identity tenant/client claim binding, bounded auth-failure audit persistence, and MSAL failed-build cache eviction/retry |
+| Policy / OPA | **15 built-in + 4 OPA tests**, **16/16 Rego tests**, `opa check --strict` | Shared 27-case parity table, OPA fail-closed paths, local OPA HTTP decision point, culture-invariant `HH:mm` window input regression |
 | Admin console unit tests | **25 passed** (Vitest) | Formatting, API client/session behavior and audit download auth/filename/cleanup, policy templates, login component, delegated-session revoke workflow, agent filter, approvals pending/history load-more, Activity relative-window anchor, load-more pagination and stale-row protection on failed filter loads |
 | Admin console E2E | **13 passed** (Playwright + Chrome) | Full UI workflows, approvals, policies, accessibility, mobile, screenshot capture, and stdio bridge round trip through the official TypeScript SDK |
 | Stdio bridge unit checks | **3 passed** (`node:test`) | No stdout diagnostics, no credential printing, HTTPS requirement for remote URLs |
@@ -64,7 +68,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 | Dependency vulnerability audit (2026-12-19) | **No known vulnerabilities found** | `dotnet list M365AgentGateway.sln package --vulnerable --include-transitive`: none across Core/Infrastructure/Server/Tests; `pnpm audit --prod`: none in admin-console or mcp-stdio-bridge |
 | Accessibility | **0 axe WCAG A/AA violations** on 6 core surfaces | Automated check only; not a manual audit |
 | Screenshots | **13 captured** | Light, dark, and mobile from the built UI ([index](docs/screenshots/README.md)) |
-| Live Microsoft 365 | **Core Modes A/B/C validated 2026-12-19; all 11 reviewed tools live-exercised** | Private operator-authorized tenant with ephemeral apps deleted afterward: Mode A real consent/code exchange/encrypted refresh/five reads/self-email/concurrency/revoke+cache scrub, plus a restricted Files.Read+Mail.ReadBasic run for search_files/get_file_metadata/list_mail_metadata/get_message_metadata; Mode B real Entra JWT validation, OBO exchange/five reads/self-email, user token `403` admin/`401` tampered; Mode C app-only `list_sites`/`get_site`/`list_drives` after live-found `.default` fix, plus client-certificate app-only `list_sites`/`get_site` with `list_drives` correctly denied for missing `Files.Read.All`, plus client-assertion-file app-only `list_sites`/`get_site`, plus an approval-gated Teams channel message using only delegated `ChannelMessage.Send` (one synthetic message remains in a private test channel). See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). MFA/CA denial, other tenants, Teams write, Work IQ, and runtime deployment remain unverified |
+| Live Microsoft 365 | **Core Modes A/B/C validated 2026-12-19; all 11 reviewed tools live-exercised** | Private operator-authorized tenant with ephemeral apps deleted afterward: Mode A real consent/code exchange/encrypted refresh/five reads/self-email/concurrency/revoke+cache scrub, plus a restricted Files.Read+Mail.ReadBasic run for search_files/get_file_metadata/list_mail_metadata/get_message_metadata; Mode B real Entra JWT validation, OBO exchange/five reads/self-email, user token `403` admin/`401` tampered; Mode C app-only `list_sites`/`get_site`/`list_drives` after live-found `.default` fix, plus client-certificate app-only `list_sites`/`get_site` with `list_drives` correctly denied for missing `Files.Read.All`, plus client-assertion-file app-only `list_sites`/`get_site`, plus an approval-gated Teams channel message using only delegated `ChannelMessage.Send` (one synthetic message remains in a private test channel). See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). MFA/CA denial, other tenants, broader Teams workflows, Work IQ, and runtime deployment remain unverified |
 | Containers / Kubernetes | **Not run** | Docker/Helm/K8s unavailable in the authoring environment; assets statically validated |
 | Helm chart | **Linted/rendered offline** with Helm 3.19.0 | Strict lint, default/alternate renders, schema guards; no Kubernetes cluster install |
 
@@ -130,7 +134,7 @@ The seeded **mock** connection returns deterministic Contoso data and makes no M
 call. Use the MCP endpoint at `http://localhost:5080/mcp` with `Authorization: Bearer <agent key>`
 (see [example client config](examples/mcp-client.http.example.json); schema varies by MCP client).
 
-For console HMR, run `pnpm --dir apps/admin-console dev` and open `http://localhost:5173/admin/`
+For console HMR, run `pnpm --dir apps/admin-console dev` and open `http://localhost:5173/admin/`.
 (Vite proxies `/api`, `/health`, `/mcp` to port 5080).
 
 On startup the gateway applies EF Core migrations and enables SQLite WAL. An early alpha database
@@ -191,5 +195,5 @@ Do not open a public issue for a suspected vulnerability. Follow [SECURITY.md](S
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components are listed
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components are listed
 in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The project is not affiliated with Microsoft.

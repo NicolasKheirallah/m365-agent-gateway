@@ -45,7 +45,7 @@
 5. **Outbound Work IQ MCP client.** Use the official SDK client over Streamable HTTP to `https://workiq.svc.cloud.microsoft/mcp` once live compatibility is confirmed. Obtain a Work IQ-audience token through the BFF's delegated token acquisition. Start with `WorkIQAgent.Ask` only; verify the live tool schema. [T2][T4][T6][T17]
 6. **Outbound Graph client.** Use a per-user Graph SDK client carrying only the delegated scopes needed by that tool (e.g. `User.Read`, `Files.Read.All`/`Sites.Read.All` only if file/site tools are in scope). Do not use a shared app-only Graph client for a delegated gateway. [T13][T24]
 7. **Policy sidecar and metadata store.** Run OPA as a co-located sidecar behind `IPolicyEngine`; store only audit metadata,user-to-session references, budgets, and cached non-sensitive catalog data in EF Core. Never store bearer tokens in plaintext. [T25][T30]
-8. **OpenTelemetry + separate audit stream.** Export OTLP traces/metrics/logs to a collector; emit a separate append-only audit record containing decision, tool, resource class, outcome, correlation ID, and usage—not full mail/file bodies. [T28]
+8. **OpenTelemetry + separate audit stream.** Export OTLP traces/metrics/logs to a collector; emit a separate append-only audit record containing decision, tool, resource class, outcome, correlation ID, and usage, but not full mail or file bodies. [T28]
 
 ## 4. Authentication and token-acquisition design
 
@@ -155,14 +155,14 @@ BFF —(Graph access token, user context)—> Microsoft Graph
 
 ## 11. Recommended Phase 0 / Phase 1 scope
 
-### Phase 0 — offline, no tenant credentials (thin vertical slice)
+### Phase 0: offline, no tenant credentials (thin vertical slice)
 
 - ASP.NET Core `net10.0` solution; React + Fluent UI v9 shell; strict BFF cookie auth behind a local OIDC test issuer.
 - One inbound MCP endpoint using pinned `ModelContextProtocol.AspNetCore`; two proposed read-only tools: one `retrieve`-shaped Work IQ adapter and one Graph profile adapter. No generic `fetch`/`do_action` passthrough; no writes.
 - Local fake Work IQ MCP server + Graph stub; policy sidecar with Rego unit tests and fail-closed tests; SQLite; OTel console/OTLP; correlation IDs; token/content redaction.
 - Exit: all offline tests pass, including concurrent-user DI isolation, wrong-audience token rejection, OPA deny, 429 handling, and no secret/content leakage in logs. No live-tenant claim yet.
 
-### Phase 1 — one-tenant, read-only pilot
+### Phase 1: one-tenant, read-only pilot
 
 - Tenant enablement, service principal, billing plan/spending policy with cap, delegated admin consent for the minimal Work IQ scope and specific Graph scopes.
 - Live Work IQ MCP `tools/list` and retrieve test; live Graph profile/site/file reads; OBO with a BFF confidential client; PostgreSQL and OPA sidecar in the deployment topology.
@@ -204,39 +204,39 @@ BFF —(Graph access token, user context)—> Microsoft Graph
 
 ## 14. Sources (all accessed 2026-12-18)
 
-- **T1** Work IQ API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview
-- **T2** Work IQ MCP overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview
-- **T3** Work IQ MCP tool reference — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference
-- **T4** Work IQ retrieve tool — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/retrieve
-- **T5** Work IQ MCP policy governance — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/policy-governance-mcp
-- **T6** Work IQ API permissions — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions
-- **T7** Work IQ A2A quickstart — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/quickstart
-- **T8** Work IQ migration guide — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/migrate-retrieval-api
-- **T9** Work IQ REST overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/overview
-- **T10** Microsoft 365 Copilot APIs overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview
-- **T11** Copilot Retrieval API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/retrieval/overview
-- **T12** Copilot Chat API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/overview
-- **T13** Graph SDK overview — https://learn.microsoft.com/en-us/graph/sdks/sdks-overview
-- **T14** Graph throttling and change-notification overviews — https://learn.microsoft.com/en-us/graph/throttling and https://learn.microsoft.com/en-us/graph/change-notifications-overview
-- **T15** NuGet `ModelContextProtocol` 2.5.0 and `ModelContextProtocol.AspNetCore` 2.5.0 — https://www.nuget.org/packages/ModelContextProtocol and https://www.nuget.org/packages/ModelContextProtocol.AspNetCore
-- **T16** MCP C# SDK getting started — https://csharp.sdk.modelcontextprotocol.io/v1/concepts/getting-started.html
-- **T17** MCP C# SDK transports — https://csharp.sdk.modelcontextprotocol.io/v1/concepts/transports/transports.html
-- **T18** MCP C# SDK tools — https://csharp.sdk.modelcontextprotocol.io/v1/concepts/tools/tools.html
-- **T19** MCP C# SDK filters — https://github.com/modelcontextprotocol/csharp-sdk/blob/main/docs/concepts/filters.md
-- **T20** MCP C# SDK protected-server and per-session samples — https://github.com/modelcontextprotocol/csharp-sdk/tree/main/samples/ProtectedMcpServer and https://github.com/modelcontextprotocol/csharp-sdk/tree/main/samples/AspNetCoreMcpPerSessionTools
-- **T21** NuGet `Microsoft.Identity.Client` 4.94.0 — https://www.nuget.org/packages/Microsoft.Identity.Client
-- **T22** Microsoft identity platform OBO flow — https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-on-behalf-of-flow
-- **T23** NuGet `Microsoft.Identity.Web` 4.19.0 — https://www.nuget.org/packages/Microsoft.Identity.Web
-- **T24** NuGet `Microsoft.Graph` 6.13.0 — https://www.nuget.org/packages/Microsoft.Graph
-- **T25** OPA REST API reference — https://www.openpolicyagent.org/docs/rest-api
-- **T26** OPA WebAssembly documentation — https://www.openpolicyagent.org/docs/wasm
-- **T27** NuGet `Rego` 1.5.1 — https://www.nuget.org/packages/Rego
-- **T28** OpenTelemetry .NET getting started — https://opentelemetry.io/docs/languages/dotnet/getting-started/
-- **T29** NuGet `OpenTelemetry` 1.22.0 (and instrumentation packages) — https://www.nuget.org/packages/OpenTelemetry
-- **T30** EF Core SQLite provider limitations — https://learn.microsoft.com/en-us/ef/core/providers/sqlite/limitations
-- **T31** NuGet version indexes — https://api.nuget.org/v3-flatcontainer/microsoft.entityframeworkcore.sqlite/index.json and https://api.nuget.org/v3-flatcontainer/npgsql.entityframeworkcore.postgresql/index.json
-- **T32** Fluent UI repository — https://github.com/microsoft/fluentui
-- **T33** npm packages `@fluentui/react-components` 9.75.3 and `react` 19.3.1 — https://www.npmjs.com/package/@fluentui/react-components and https://www.npmjs.com/package/react
-- **T34** .NET support policy — https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core
-- **T35** Microsoft 365 Copilot APIs client libraries (Preview) — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/sdks/api-libraries
-- **T36** NuGet `Microsoft.Agents.M365Copilot` 1.13.0 — https://www.nuget.org/packages/Microsoft.Agents.M365Copilot
+- **T1** Work IQ API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview
+- **T2** Work IQ MCP overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview
+- **T3** Work IQ MCP tool reference: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference
+- **T4** Work IQ retrieve tool: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/retrieve
+- **T5** Work IQ MCP policy governance: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/policy-governance-mcp
+- **T6** Work IQ API permissions: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions
+- **T7** Work IQ A2A quickstart: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/quickstart
+- **T8** Work IQ migration guide: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/migrate-retrieval-api
+- **T9** Work IQ REST overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/overview
+- **T10** Microsoft 365 Copilot APIs overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview
+- **T11** Copilot Retrieval API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/retrieval/overview
+- **T12** Copilot Chat API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/overview
+- **T13** Graph SDK overview: https://learn.microsoft.com/en-us/graph/sdks/sdks-overview
+- **T14** Graph throttling and change-notification overviews: https://learn.microsoft.com/en-us/graph/throttling and https://learn.microsoft.com/en-us/graph/change-notifications-overview
+- **T15** NuGet `ModelContextProtocol` 2.5.0 and `ModelContextProtocol.AspNetCore` 2.5.0: https://www.nuget.org/packages/ModelContextProtocol and https://www.nuget.org/packages/ModelContextProtocol.AspNetCore
+- **T16** MCP C# SDK getting started: https://csharp.sdk.modelcontextprotocol.io/v1/concepts/getting-started.html
+- **T17** MCP C# SDK transports: https://csharp.sdk.modelcontextprotocol.io/v1/concepts/transports/transports.html
+- **T18** MCP C# SDK tools: https://csharp.sdk.modelcontextprotocol.io/v1/concepts/tools/tools.html
+- **T19** MCP C# SDK filters: https://github.com/modelcontextprotocol/csharp-sdk/blob/main/docs/concepts/filters.md
+- **T20** MCP C# SDK protected-server and per-session samples: https://github.com/modelcontextprotocol/csharp-sdk/tree/main/samples/ProtectedMcpServer and https://github.com/modelcontextprotocol/csharp-sdk/tree/main/samples/AspNetCoreMcpPerSessionTools
+- **T21** NuGet `Microsoft.Identity.Client` 4.94.0: https://www.nuget.org/packages/Microsoft.Identity.Client
+- **T22** Microsoft identity platform OBO flow: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-on-behalf-of-flow
+- **T23** NuGet `Microsoft.Identity.Web` 4.19.0: https://www.nuget.org/packages/Microsoft.Identity.Web
+- **T24** NuGet `Microsoft.Graph` 6.13.0: https://www.nuget.org/packages/Microsoft.Graph
+- **T25** OPA REST API reference: https://www.openpolicyagent.org/docs/rest-api
+- **T26** OPA WebAssembly documentation: https://www.openpolicyagent.org/docs/wasm
+- **T27** NuGet `Rego` 1.5.1: https://www.nuget.org/packages/Rego
+- **T28** OpenTelemetry .NET getting started: https://opentelemetry.io/docs/languages/dotnet/getting-started/
+- **T29** NuGet `OpenTelemetry` 1.22.0 (and instrumentation packages): https://www.nuget.org/packages/OpenTelemetry
+- **T30** EF Core SQLite provider limitations: https://learn.microsoft.com/en-us/ef/core/providers/sqlite/limitations
+- **T31** NuGet version indexes: https://api.nuget.org/v3-flatcontainer/microsoft.entityframeworkcore.sqlite/index.json and https://api.nuget.org/v3-flatcontainer/npgsql.entityframeworkcore.postgresql/index.json
+- **T32** Fluent UI repository: https://github.com/microsoft/fluentui
+- **T33** npm packages `@fluentui/react-components` 9.75.3 and `react` 19.3.1: https://www.npmjs.com/package/@fluentui/react-components and https://www.npmjs.com/package/react
+- **T34** .NET support policy: https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core
+- **T35** Microsoft 365 Copilot APIs client libraries (Preview): https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/sdks/api-libraries
+- **T36** NuGet `Microsoft.Agents.M365Copilot` 1.13.0: https://www.nuget.org/packages/Microsoft.Agents.M365Copilot

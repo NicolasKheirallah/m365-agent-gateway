@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-19. **Source:** [docs/research/EXISTING_SOLUTIONS.md](../research/EXISTING_SOLUTIONS.md)
 (primary sources accessed 2026-12-18). Not re-verified for this audit; no product was installed or
-tested. Cells say "not documented" when the reviewed documentation did not show a capability — that
+tested. Cells say "not documented" when the reviewed documentation did not show a capability. That
 is not proof the capability is absent.
 
 ## Comparison
@@ -34,18 +34,18 @@ Legend: ● documented, ◐ partial / preview / generic, ○ not documented in r
 
 ## What it should exceed
 
-1. **Approval correctness** — exact binding, single use, self-approval block, requester
+1. **Approval correctness**: exact binding, single use, self-approval block, requester
    confirmation for low-risk writes (AGW-APR-002, AGW-APR-005). No reviewed product documents an
    argument-bound approval workflow.
-2. **Argument constraints for Microsoft 365 writes** — recipient domains, site and team allowlists
+2. **Argument constraints for Microsoft 365 writes**: recipient domains, site and team allowlists
    (AGW-TOOL-003).
-3. **Explainability** — effective access per agent, decision explanations, auth troubleshooter
+3. **Explainability**: effective access per agent, decision explanations, auth troubleshooter
    (AGW-ADM-004, AGW-ADM-005, AGW-POL-009).
 
 ## Unique capabilities worth building
 
 - Least-privilege **application-mode** agents with `Sites.Selected` (AGW-SPO-003) plus key expiry
-  and emergency stop — Work IQ cannot serve app-only agents at all.
+  and emergency stop. Work IQ cannot serve app-only agents at all.
 - **Work IQ behind gateway policy** (AGW-WIQ-001): Work IQ’s power with the organisation’s own
   per-agent allowlist, approval and audit.
 - **Tenant capability report** (AGW-INNO-004): what Graph and Work IQ features this tenant can use,

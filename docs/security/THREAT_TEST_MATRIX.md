@@ -56,4 +56,4 @@ Phase 3 in [PHASES.md](../planning/PHASES.md).
   duplicate keys).
 - **Mutation testing** of the policy evaluator (Stryker.NET) to prove the 27 parity cases are
   discriminating.
-- **Live negative tests** in a real tenant (CA block, MFA required, disabled user, guest) — AGW-AUTH-018.
+- **Live negative tests** in a real tenant (CA block, MFA required, disabled user, guest): AGW-AUTH-018.

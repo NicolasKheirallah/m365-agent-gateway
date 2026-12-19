@@ -43,7 +43,7 @@ committed tree; use it before finalizing a commit series.
   the repository; sanitized results only).
 - Security/compatibility bug fixes with regression tests.
 - Admin console accessibility, responsive layout, i18n, and UX improvements with automated tests.
-- Deployment runtime validation (Docker Compose, Helm) once tooling is available — include exact
+- Deployment runtime validation (Docker Compose, Helm) once tooling is available: include exact
   versions and sanitized command output.
 - Documentation improvements that preserve honest status labels.
 

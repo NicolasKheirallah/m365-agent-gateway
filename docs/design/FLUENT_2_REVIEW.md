@@ -32,8 +32,8 @@ Counts are from `grep` over `src/` on this date.
    `InfoLabel` next to the page title or a collapsible "About this page" (AGW-UX-006).
 4. **Detail panes as cards inside cards.** Approvals and Policies nest bordered regions three
    deep. Use one surface per pane (`tokens.colorNeutralBackground1`) and `Divider` between sections.
-5. **Overview KPI cards.** Six equal cards compete; Fluent dashboards favour a small number of
-   actionable cards plus lists (AGW-UX-005).
+5. **Overview KPI cards.** Six equal cards compete; Fluent dashboards favour a few cards that show
+   concrete actions, plus lists (AGW-UX-005).
 6. **Monospace GUIDs as primary labels.** Show the friendly name with the ID as `Caption1` and a
    copy button (`Button appearance="transparent" icon={<Copy16Regular/>}`), never only the GUID.
 

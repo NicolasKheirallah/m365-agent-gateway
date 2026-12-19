@@ -30,8 +30,9 @@ therefore pin one replica and `Recreate` strategy.
    `/data` owned by that user, `readOnlyRootFilesystem` support, `/tmp` tmpfs, healthcheck against
    `/health/ready` on port 8080, and `Gateway__DataDirectory=/data`.
 
-Base tags are major-version pinned (`node:22`, `dotnet:10.0`) for readability; pin by digest for
-reproducible production builds. The runtime adds `curl` in the image for the healthcheck. The
+Base images are pinned to multi-architecture registry digests (`node:22-bookworm-slim`,
+`dotnet/sdk:10.0`, `dotnet/aspnet:10.0`) for reproducible builds. The runtime adds `curl` for the
+healthcheck. The
 image contains no credentials, `.env`, source database, OPA binary, or admin-console node_modules.
 
 ## Docker Compose (local evaluation)

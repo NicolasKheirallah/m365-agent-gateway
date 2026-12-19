@@ -70,8 +70,8 @@ Rules:
    but self-approval (approver `oid` = requester `oid`) is always refused outside Development
    (AGW-APR-002).
 2. **Tenant scope** (AGW-AUTH-001): admin tokens are accepted only from the home tenant; an optional
-   mapping limits an admin group to specific connection tenants, applied as a filter in every
-   query, not only in the UI.
+   mapping limits an admin group to specific connection tenants, enforced as a filter in every
+   query; a UI-only filter is insufficient.
 3. **Bootstrap key = Administrator only**, disabled automatically after the first Entra
    administrator signs in when `Admin:RetireBootstrapAfterEntraAdmin=true` (default in the
    Enterprise profile).

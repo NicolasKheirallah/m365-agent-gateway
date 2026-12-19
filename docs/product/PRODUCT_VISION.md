@@ -6,8 +6,8 @@
 ## One sentence
 
 Microsoft 365 Agent Gateway is the **self-hosted, governed Microsoft 365 tool plane for agents that
-Microsoft’s own control plane does not govern** — local coding agents, self-hosted LLM agents and
-custom MCP clients — with Entra-native identity, deny-by-default policy, argument-bound human
+Microsoft’s own control plane does not govern**: local coding agents, self-hosted LLM agents and
+custom MCP clients, with Entra-native identity, deny-by-default policy, argument-bound human
 approval and a correlated audit trail.
 
 ## Why it should exist (and when it should not)
@@ -17,11 +17,11 @@ governance layer (Agent 365 Tooling Gateway, GA May 2026)
 ([EXISTING_SOLUTIONS.md](../research/EXISTING_SOLUTIONS.md)). The gateway is the better choice when
 an organisation needs one or more of:
 
-1. **Its own trust boundary** — execution, tokens and audit in its subscription, cluster or
+1. **Its own trust boundary**: execution, tokens and audit in its subscription, cluster or
    on-premises host.
-2. **Clients outside Agent 365** — Claude Code, Codex, OpenCode, Hermes, local models over stdio,
+2. **Clients outside Agent 365**: Claude Code, Codex, OpenCode, Hermes, local models over stdio,
    in-house MCP clients.
-3. **Finer control than server or tool toggles** — per-agent, per-user, per-argument policy
+3. **Finer control than server or tool toggles**: per-agent, per-user, per-argument policy
    (recipient domains, site allowlists) and approval bound to exact arguments.
 4. **Application-mode agents** that security teams can approve: least privilege
    (`Sites.Selected`), short-lived keys, emergency stop.

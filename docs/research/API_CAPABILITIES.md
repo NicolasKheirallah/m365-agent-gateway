@@ -6,11 +6,11 @@
 
 ## Status taxonomy
 
-- **Documented and supported** — stated without a preview warning in the cited current documentation.
-- **Preview** — explicitly marked preview, beta, or prerelease in the cited documentation.
-- **Tenant-dependent** — availability/consent/policy depends on the customer tenant.
-- **Unverified** — not confirmed by a primary source or not tested; no endpoint or scope is inferred.
-- **Unsupported** — explicitly stated as unsupported.
+- **Documented and supported**: stated without a preview warning in the cited current documentation.
+- **Preview**: explicitly marked preview, beta, or prerelease in the cited documentation.
+- **Tenant-dependent**: availability/consent/policy depends on the customer tenant.
+- **Unverified**: not confirmed by a primary source or not tested; no endpoint or scope is inferred.
+- **Unsupported**: explicitly stated as unsupported.
 
 ## Executive findings
 
@@ -153,57 +153,57 @@ All paths below are relative to `https://graph.microsoft.com/v1.0`; v1.0 is the 
 
 ## Sources (all accessed 2026-12-18)
 
-- **S1** Work IQ overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/
-- **S2** Work IQ API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview
-- **S3** Work IQ MCP overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview
-- **S4** Work IQ MCP tool reference — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference
-- **S5** Use the retrieve tool — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/retrieve
-- **S6** Policy governance for Work IQ MCP — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/policy-governance-mcp
-- **S7** Work IQ API permissions — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions
-- **S8** Enable your tenant for Work IQ — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq
-- **S9** Work IQ A2A overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/overview
-- **S10** Work IQ A2A quickstart — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/quickstart
-- **S11** Work IQ REST overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/overview
-- **S12** Work IQ REST create conversation — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotroot-post-conversations
-- **S13** Work IQ REST chat/streamed chat — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chat and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chatoverstream
-- **S14** Microsoft Work IQ CLI — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/cli
-- **S15** Microsoft 365 Copilot APIs overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview
-- **S16** Copilot Retrieval API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/retrieval/overview
-- **S17** Copilot Chat API overview — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/overview
-- **S18** Migrate agentic retrieval workflows — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/migrate-retrieval-api
-- **S19** Graph get user — https://learn.microsoft.com/en-us/graph/api/user-get?view=graph-rest-1.0
-- **S20** Graph get organization — https://learn.microsoft.com/en-us/graph/api/organization-get?view=graph-rest-1.0
-- **S21** Graph get site — https://learn.microsoft.com/en-us/graph/api/site-get?view=graph-rest-1.0
-- **S22** Graph search sites — https://learn.microsoft.com/en-us/graph/api/site-search?view=graph-rest-1.0
-- **S23** Graph list sites — https://learn.microsoft.com/en-us/graph/api/site-list?view=graph-rest-1.0
-- **S24** Graph list drives — https://learn.microsoft.com/en-us/graph/api/drive-list?view=graph-rest-1.0
-- **S25** Graph lists in a site — https://learn.microsoft.com/en-us/graph/api/list-list?view=graph-rest-1.0
-- **S26** Graph SharePoint resources — https://learn.microsoft.com/en-us/graph/api/resources/sharepoint?view=graph-rest-1.0
-- **S27** Graph search DriveItems — https://learn.microsoft.com/en-us/graph/api/driveitem-search?view=graph-rest-1.0
-- **S28** Graph get driveItem — https://learn.microsoft.com/en-us/graph/api/driveitem-get?view=graph-rest-1.0
-- **S29** Graph list calendar events — https://learn.microsoft.com/en-us/graph/api/calendar-list-events?view=graph-rest-1.0
-- **S30** Graph list calendarView — https://learn.microsoft.com/en-us/graph/api/calendar-list-calendarview?view=graph-rest-1.0
-- **S31** Graph list messages — https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0
-- **S32** Graph `$search` query parameter — https://learn.microsoft.com/en-us/graph/search-query-parameter
-- **S33** Graph searchEntity query — https://learn.microsoft.com/en-us/graph/api/search-query?view=graph-rest-1.0
-- **S34** Graph search SharePoint/OneDrive content — https://learn.microsoft.com/en-us/graph/search-concept-files
-- **S35** Graph Search API overview — https://learn.microsoft.com/en-us/graph/api/resources/search-api-overview?view=graph-rest-1.0
-- **S36** Graph searchRequest resource — https://learn.microsoft.com/en-us/graph/api/resources/searchrequest?view=graph-rest-1.0
-- **S37** Graph advanced queries — https://learn.microsoft.com/en-us/graph/aad-advanced-queries
-- **S38** Graph list joinedTeams — https://learn.microsoft.com/en-us/graph/api/user-list-joinedteams?view=graph-rest-1.0
-- **S39** Graph list channels — https://learn.microsoft.com/en-us/graph/api/channel-list?view=graph-rest-1.0
-- **S40** Graph list channel messages — https://learn.microsoft.com/en-us/graph/api/channel-list-messages?view=graph-rest-1.0
-- **S41** Graph list chats — https://learn.microsoft.com/en-us/graph/api/chat-list?view=graph-rest-1.0
-- **S42** Graph Planner user tasks — https://learn.microsoft.com/en-us/graph/api/planneruser-list-tasks?view=graph-rest-1.0
-- **S43** Graph Planner plan tasks — https://learn.microsoft.com/en-us/graph/api/plannerplan-list-tasks?view=graph-rest-1.0
-- **S44** Graph Planner plan buckets — https://learn.microsoft.com/en-us/graph/api/plannerplan-list-buckets?view=graph-rest-1.0
-- **S45** Graph Planner list plans — https://learn.microsoft.com/en-us/graph/api/planner-list-plans?view=graph-rest-1.0
-- **S46** Graph change notifications overview — https://learn.microsoft.com/en-us/graph/change-notifications-overview
-- **S47** Graph create subscription — https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions?view=graph-rest-1.0
-- **S48** Graph lifecycle notifications — https://learn.microsoft.com/en-us/graph/change-notifications-lifecycle-events
-- **S49** Graph service-specific throttling limits — https://learn.microsoft.com/en-us/graph/throttling-limits
-- **S50** Graph throttling guidance — https://learn.microsoft.com/en-us/graph/throttling
-- **S51** Graph permissions reference — https://learn.microsoft.com/en-us/graph/permissions-reference
-- **S52** Microsoft Graph v1.0 endpoint reference — https://learn.microsoft.com/en-us/graph/api/overview
-- **S53** Microsoft 365 Copilot APIs client libraries (Preview) — https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/sdks/api-libraries
-- **S54** NuGet `Microsoft.Agents.M365Copilot` 1.13.0 — https://www.nuget.org/packages/Microsoft.Agents.M365Copilot
+- **S1** Work IQ overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/
+- **S2** Work IQ API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview
+- **S3** Work IQ MCP overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview
+- **S4** Work IQ MCP tool reference: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference
+- **S5** Use the retrieve tool: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/retrieve
+- **S6** Policy governance for Work IQ MCP: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/policy-governance-mcp
+- **S7** Work IQ API permissions: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions
+- **S8** Enable your tenant for Work IQ: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq
+- **S9** Work IQ A2A overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/overview
+- **S10** Work IQ A2A quickstart: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/a2a/quickstart
+- **S11** Work IQ REST overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/overview
+- **S12** Work IQ REST create conversation: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotroot-post-conversations
+- **S13** Work IQ REST chat/streamed chat: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chat and https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/rest/copilotconversation-chatoverstream
+- **S14** Microsoft Work IQ CLI: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/cli
+- **S15** Microsoft 365 Copilot APIs overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-apis-overview
+- **S16** Copilot Retrieval API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/retrieval/overview
+- **S17** Copilot Chat API overview: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/overview
+- **S18** Migrate agentic retrieval workflows: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/migrate-retrieval-api
+- **S19** Graph get user: https://learn.microsoft.com/en-us/graph/api/user-get?view=graph-rest-1.0
+- **S20** Graph get organization: https://learn.microsoft.com/en-us/graph/api/organization-get?view=graph-rest-1.0
+- **S21** Graph get site: https://learn.microsoft.com/en-us/graph/api/site-get?view=graph-rest-1.0
+- **S22** Graph search sites: https://learn.microsoft.com/en-us/graph/api/site-search?view=graph-rest-1.0
+- **S23** Graph list sites: https://learn.microsoft.com/en-us/graph/api/site-list?view=graph-rest-1.0
+- **S24** Graph list drives: https://learn.microsoft.com/en-us/graph/api/drive-list?view=graph-rest-1.0
+- **S25** Graph lists in a site: https://learn.microsoft.com/en-us/graph/api/list-list?view=graph-rest-1.0
+- **S26** Graph SharePoint resources: https://learn.microsoft.com/en-us/graph/api/resources/sharepoint?view=graph-rest-1.0
+- **S27** Graph search DriveItems: https://learn.microsoft.com/en-us/graph/api/driveitem-search?view=graph-rest-1.0
+- **S28** Graph get driveItem: https://learn.microsoft.com/en-us/graph/api/driveitem-get?view=graph-rest-1.0
+- **S29** Graph list calendar events: https://learn.microsoft.com/en-us/graph/api/calendar-list-events?view=graph-rest-1.0
+- **S30** Graph list calendarView: https://learn.microsoft.com/en-us/graph/api/calendar-list-calendarview?view=graph-rest-1.0
+- **S31** Graph list messages: https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0
+- **S32** Graph `$search` query parameter: https://learn.microsoft.com/en-us/graph/search-query-parameter
+- **S33** Graph searchEntity query: https://learn.microsoft.com/en-us/graph/api/search-query?view=graph-rest-1.0
+- **S34** Graph search SharePoint/OneDrive content: https://learn.microsoft.com/en-us/graph/search-concept-files
+- **S35** Graph Search API overview: https://learn.microsoft.com/en-us/graph/api/resources/search-api-overview?view=graph-rest-1.0
+- **S36** Graph searchRequest resource: https://learn.microsoft.com/en-us/graph/api/resources/searchrequest?view=graph-rest-1.0
+- **S37** Graph advanced queries: https://learn.microsoft.com/en-us/graph/aad-advanced-queries
+- **S38** Graph list joinedTeams: https://learn.microsoft.com/en-us/graph/api/user-list-joinedteams?view=graph-rest-1.0
+- **S39** Graph list channels: https://learn.microsoft.com/en-us/graph/api/channel-list?view=graph-rest-1.0
+- **S40** Graph list channel messages: https://learn.microsoft.com/en-us/graph/api/channel-list-messages?view=graph-rest-1.0
+- **S41** Graph list chats: https://learn.microsoft.com/en-us/graph/api/chat-list?view=graph-rest-1.0
+- **S42** Graph Planner user tasks: https://learn.microsoft.com/en-us/graph/api/planneruser-list-tasks?view=graph-rest-1.0
+- **S43** Graph Planner plan tasks: https://learn.microsoft.com/en-us/graph/api/plannerplan-list-tasks?view=graph-rest-1.0
+- **S44** Graph Planner plan buckets: https://learn.microsoft.com/en-us/graph/api/plannerplan-list-buckets?view=graph-rest-1.0
+- **S45** Graph Planner list plans: https://learn.microsoft.com/en-us/graph/api/planner-list-plans?view=graph-rest-1.0
+- **S46** Graph change notifications overview: https://learn.microsoft.com/en-us/graph/change-notifications-overview
+- **S47** Graph create subscription: https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions?view=graph-rest-1.0
+- **S48** Graph lifecycle notifications: https://learn.microsoft.com/en-us/graph/change-notifications-lifecycle-events
+- **S49** Graph service-specific throttling limits: https://learn.microsoft.com/en-us/graph/throttling-limits
+- **S50** Graph throttling guidance: https://learn.microsoft.com/en-us/graph/throttling
+- **S51** Graph permissions reference: https://learn.microsoft.com/en-us/graph/permissions-reference
+- **S52** Microsoft Graph v1.0 endpoint reference: https://learn.microsoft.com/en-us/graph/api/overview
+- **S53** Microsoft 365 Copilot APIs client libraries (Preview): https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/sdks/api-libraries
+- **S54** NuGet `Microsoft.Agents.M365Copilot` 1.13.0: https://www.nuget.org/packages/Microsoft.Agents.M365Copilot

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-19. Proposals that answer the findings in [UX_AUDIT.md](UX_AUDIT.md) and
 [SCREEN_BY_SCREEN_REVIEW.md](SCREEN_BY_SCREEN_REVIEW.md). Direction: Fluent 2, quiet and precise,
-built for operators — no decorative gradients, glass or card mosaics.
+built for operators. No decorative gradients, glass or card mosaics.
 
 ## Design principles for this console
 
@@ -56,7 +56,7 @@ graph (AGW-INNO-001, see [IDENTITY_MODEL.md](../architecture/IDENTITY_MODEL.md#p
 ### Policy Studio (AGW-ADM-002)
 
 Three columns at ≥ 1280 px, stacked below:
-1. Rule list (drag to reorder only for readability — order does not change meaning; effects are
+1. Rule list (drag to reorder only for readability; order does not change meaning, because effects are
    ordered deny > approval > allow).
 2. Rule editor: effect segmented control; conditions as Fluent `TagPicker`s (tools, groups, tenants),
    constraint editors typed by tool declaration, time window picker.
@@ -75,7 +75,7 @@ displays tokens or secrets; never asks for a pasted token.
 ### Home (AGW-UX-005)
 
 1. **Needs attention** list (each row: icon, sentence, action button).
-2. **Last 24 hours**: calls, denials, approvals — one compact line chart, denial rate highlighted.
+2. **Last 24 hours**: calls, denials, and approvals on one compact line chart, with denial rate highlighted.
 3. **Posture**: checklist from the configuration validator and findings (pass/fail with link).
 
 ## Visual system
