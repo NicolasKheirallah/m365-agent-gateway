@@ -335,6 +335,20 @@ public sealed class AuditAndApprovalUnitTests
             approvals.CreatePendingAsync(Binding(string.Empty, AuthenticationMode.OnBehalfOf, "overflow"), "{}", 15, "no-user-overflow", CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1001")]
+    [Trait("Category", "Security")]
+    public void Per_user_pending_cap_outside_1_to_1000_refuses_startup(string value)
+    {
+        using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:Approvals:MaxPendingPerUser"] = value,
+        });
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("MaxPendingPerUser", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public async Task Per_user_pending_cap_is_configurable_under_gateway_approvals_settings()
