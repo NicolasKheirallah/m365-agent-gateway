@@ -119,7 +119,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             .ToArray();
         var (page, nextCursor) = Page(identity, args, matches, top);
         var results = page.Select(FileSummary).ToArray();
-        return ToElement(new { query, count = results.Length, results, nextCursor });
+        return ToElement(new { query, count = results.Length, results, nextCursor, hasMore = nextCursor is not null });
     }
 
     private static JsonElement GetFileMetadata(MockData.Dataset data, JsonElement args)
@@ -152,7 +152,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             .ToArray();
         var (page, nextCursor) = Page(identity, args, matches, top);
         var sites = page.Select(SiteSummary).ToArray();
-        return ToElement(new { query = string.IsNullOrWhiteSpace(query) ? null : query, count = sites.Length, sites, nextCursor });
+        return ToElement(new { query = string.IsNullOrWhiteSpace(query) ? null : query, count = sites.Length, sites, nextCursor, hasMore = nextCursor is not null });
     }
 
     private static JsonElement GetSite(MockData.Dataset data, JsonElement args)
@@ -173,7 +173,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             .ToArray();
         var (page, nextCursor) = Page(identity, args, matches, top);
         var drives = page.Select(d => new { id = d.Id, name = d.Name, driveType = d.DriveType, webUrl = d.WebUrl, owner = d.Owner }).ToArray();
-        return ToElement(new { siteId, count = drives.Length, drives, nextCursor });
+        return ToElement(new { siteId, count = drives.Length, drives, nextCursor, hasMore = nextCursor is not null });
     }
 
     private JsonElement ListCalendarEvents(MockData.Dataset data, IdentityContext identity, JsonElement args, DateTimeOffset now)
@@ -213,6 +213,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             count = events.Length,
             events,
             nextCursor,
+            hasMore = nextCursor is not null,
         });
     }
 
@@ -226,7 +227,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             .ToArray();
         var (page, nextCursor) = Page(identity, args, matches, top);
         var messages = page.Select(MailMetadata).ToArray();
-        return ToElement(new { count = messages.Length, messages, nextCursor });
+        return ToElement(new { count = messages.Length, messages, nextCursor, hasMore = nextCursor is not null });
     }
 
     private static JsonElement GetMessageMetadata(MockData.Dataset data, JsonElement args)

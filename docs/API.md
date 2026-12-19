@@ -139,7 +139,9 @@ skip token, is bound to the tool, the calling agent, tenant, user and the exact 
 another agent or expired is refused with `error.code` `invalid_cursor` or `cursor_expired` (status
 `validation_error`) and never reaches Graph. Clients cannot supply a Graph `nextLink`; the input schema
 rejects it. A Graph `@odata.nextLink` is followed only when it is HTTPS on the configured Graph host and is
-the collection the tool requested; otherwise the call fails with `invalid_provider_response`.
+the collection the tool requested. If Graph returns any other link, the page is still returned with
+`nextCursor: null` and `hasMore: true`: more items exist, but the gateway will not page to them. Narrow the
+query or raise `top`. Treat a result as complete only when `hasMore` is `false`.
 
 ## Interactive delegated OAuth endpoints (opt-in)
 
@@ -315,7 +317,7 @@ key (application-only and mock), because those calls carry no user identity.
 
 ### Pre-authentication rate limit
 
-Requests to `/mcp`, `/api/admin` and `/oauth/delegated/*` are counted per resolved client IP before
+Requests to `/mcp`, `/api/admin` and `/oauth/delegated/*` are counted per resolved client IP (per `/64` network for IPv6) before
 any credential is parsed (AGW-SEC-012). Above `Gateway:Http:PreAuthRequestsPerMinute` (default `600`,
 `0` disables, accepted `0..100000`) the gateway returns `429` with `Retry-After` (seconds, `1..60`),
 `Cache-Control: no-store` and `{"error":"rate_limited"}`; it is not a tool envelope. The client IP

@@ -158,7 +158,7 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    only to the per-agent cap. Identical requests reuse the existing pending approval and do not
    consume capacity.
 11. **Keep the pre-authentication limit on.** Requests to `/mcp`, `/api/admin` and
-   `/oauth/delegated/*` are limited per resolved client IP to `Gateway__Http__PreAuthRequestsPerMinute`
+   `/oauth/delegated/*` are limited per resolved client IP (per `/64` for IPv6) to `Gateway__Http__PreAuthRequestsPerMinute`
    requests per minute (default `600`; `0` disables) before any credential is checked. Excess requests
    return `429` with `Retry-After`, so an invalid-token flood no longer reaches the database or token
    validation for every request. Tracked clients are capped at 10,000; beyond that, new addresses share

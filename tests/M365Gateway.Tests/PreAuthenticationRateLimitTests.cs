@@ -119,6 +119,25 @@ public sealed class PreAuthenticationRateLimitTests
     }
 
     [Fact]
+    public async Task Ipv6_clients_are_limited_per_64_bit_network_because_one_client_controls_all_its_addresses()
+    {
+        var settings = Options.Create(new GatewaySettings { Http = new HttpSettings { PreAuthRequestsPerMinute = 2 } });
+        var resolver = new ClientIpResolver(settings);
+        var limiter = new PreAuthenticationRateLimiter(TimeProvider.System);
+        var middleware = new PreAuthenticationRateLimitMiddleware(_ => Task.CompletedTask);
+
+        var last = Context("2001:db8:1:1::3", "/mcp");
+        await middleware.InvokeAsync(Context("2001:db8:1:1::1", "/mcp"), settings, resolver, limiter);
+        await middleware.InvokeAsync(Context("2001:db8:1:1:ffff::2", "/mcp"), settings, resolver, limiter);
+        await middleware.InvokeAsync(last, settings, resolver, limiter);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, last.Response.StatusCode);
+
+        var otherNetwork = Context("2001:db8:1:2::1", "/mcp");
+        await middleware.InvokeAsync(otherNetwork, settings, resolver, limiter);
+        Assert.Equal(StatusCodes.Status200OK, otherNetwork.Response.StatusCode);
+    }
+
+    [Fact]
     public async Task Gateway_refuses_requests_over_the_pre_authentication_limit_on_protected_paths_only()
     {
         using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>

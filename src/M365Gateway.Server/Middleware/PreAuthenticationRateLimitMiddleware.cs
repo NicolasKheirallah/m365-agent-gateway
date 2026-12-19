@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using M365Gateway.Infrastructure.Configuration;
@@ -30,7 +32,7 @@ public sealed class PreAuthenticationRateLimitMiddleware(RequestDelegate next)
             return;
         }
 
-        var decision = limiter.Acquire(resolver.Resolve(context), limit);
+        var decision = limiter.Acquire(ClientKey(resolver.Resolve(context)), limit);
         if (decision.Allowed)
         {
             await next(context);
@@ -48,6 +50,15 @@ public sealed class PreAuthenticationRateLimitMiddleware(RequestDelegate next)
                 message = "Too many requests from this client. Wait for the Retry-After delay and try again.",
             }),
             context.RequestAborted);
+    }
+
+    /// <summary>One IPv6 client usually controls a whole /64, so a per-address key would be trivial to rotate past.</summary>
+    private static string ClientKey(string clientIp)
+    {
+        if (!IPAddress.TryParse(clientIp, out var address) || address.AddressFamily != AddressFamily.InterNetworkV6) return clientIp;
+        var bytes = address.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return $"{new IPAddress(bytes)}/64";
     }
 
     private static bool IsProtectedPath(PathString path) =>

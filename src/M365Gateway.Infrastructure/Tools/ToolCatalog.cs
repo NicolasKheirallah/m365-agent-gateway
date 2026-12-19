@@ -96,6 +96,7 @@ public static class ToolCatalog
                   "required": ["query", "count", "results"],
                   "properties": {
                     "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
                     "query": { "type": "string" },
                     "count": { "type": "integer", "minimum": 0 },
                     "results": {
@@ -202,6 +203,7 @@ public static class ToolCatalog
                   "required": ["count", "sites"],
                   "properties": {
                     "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
                     "query": { "type": ["string", "null"] },
                     "count": { "type": "integer", "minimum": 0 },
                     "sites": {
@@ -297,6 +299,7 @@ public static class ToolCatalog
                   "required": ["siteId", "count", "drives"],
                   "properties": {
                     "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
                     "siteId": { "type": "string" },
                     "count": { "type": "integer", "minimum": 0 },
                     "drives": {
@@ -353,6 +356,7 @@ public static class ToolCatalog
                   "required": ["start", "end", "count", "events"],
                   "properties": {
                     "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
                     "start": { "type": "string" },
                     "end": { "type": "string" },
                     "count": { "type": "integer", "minimum": 0 },
@@ -411,6 +415,7 @@ public static class ToolCatalog
                   "required": ["count", "messages"],
                   "properties": {
                     "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
                     "count": { "type": "integer", "minimum": 0 },
                     "messages": {
                       "type": "array",

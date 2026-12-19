@@ -107,7 +107,7 @@ public static class GraphPageLinks
 
     public static Uri Accept(string nextLink, Uri graphBase, string expectedPath)
     {
-        if (string.IsNullOrEmpty(nextLink) || nextLink.Length > MaxLength || nextLink.Contains('\\') || nextLink.Contains("%2e", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(nextLink) || nextLink.Length > MaxLength || nextLink.Contains('\\') || nextLink.Split('?')[0].Contains("%2e", StringComparison.OrdinalIgnoreCase))
         {
             throw Refused();
         }

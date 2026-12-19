@@ -66,17 +66,37 @@ public sealed class GraphPaginationTests
         Assert.Equal(JsonValueKind.Null, second.Data.GetProperty("nextCursor").ValueKind);
     }
 
-    [Fact]
-    public async Task A_next_link_to_another_host_is_refused_and_never_requested()
+    [Theory]
+    [InlineData("https://evil.example/v1.0/me/messages?$skiptoken=x")]
+    [InlineData("https://graph.microsoft.com/v1.0/users('user-1')/messages?$skiptoken=x")]
+    public async Task An_unexpected_next_link_is_never_followed_but_the_page_is_returned_and_marked_incomplete(string nextLink)
     {
-        var transport = new ScriptedGraphTransport(Step("""{"value":[],"@odata.nextLink":"https://evil.example/v1.0/me/messages?$skiptoken=x"}"""));
+        var transport = new ScriptedGraphTransport(Step($$"""{"value":[{"id":"m1","subject":"First"}],"@odata.nextLink":"{{nextLink}}"}"""));
 
-        var error = await Assert.ThrowsAsync<ProviderException>(() =>
-            Provider(transport).ExecuteAsync(Identity(Mail, "agent-a"), Json("""{"top":1}"""), Credential(), CancellationToken.None));
+        var result = await Provider(transport).ExecuteAsync(Identity(Mail, "agent-a"), Json("""{"top":1}"""), Credential(), CancellationToken.None);
 
-        Assert.Equal("invalid_provider_response", error.Code);
+        Assert.Equal("m1", result.Data.GetProperty("messages")[0].GetProperty("id").GetString());
+        Assert.Equal(JsonValueKind.Null, result.Data.GetProperty("nextCursor").ValueKind);
+        Assert.True(result.Data.GetProperty("hasMore").GetBoolean());
         Assert.Single(transport.Requests);
-        Assert.DoesNotContain(transport.Requests, request => request.Uri.Host == "evil.example");
+    }
+
+    [Fact]
+    public async Task Has_more_follows_the_presence_of_a_next_link()
+    {
+        var provider = Provider(new ScriptedGraphTransport(Step(FirstPage), Step(LastPage)));
+        var first = await provider.ExecuteAsync(Identity(Mail, "agent-a"), Json("""{"top":1}"""), Credential(), CancellationToken.None);
+        Assert.True(first.Data.GetProperty("hasMore").GetBoolean());
+        var last = await provider.ExecuteAsync(Identity(Mail, "agent-a"), Json("""{"top":1}"""), Credential(), CancellationToken.None);
+        Assert.False(last.Data.GetProperty("hasMore").GetBoolean());
+    }
+
+    [Fact]
+    public async Task An_encoded_dot_in_the_query_string_does_not_stop_paging()
+    {
+        var transport = new ScriptedGraphTransport(Step("""{"value":[],"@odata.nextLink":"https://graph.microsoft.com/v1.0/me/messages?$skiptoken=a%2Eb"}"""));
+        var result = await Provider(transport).ExecuteAsync(Identity(Mail, "agent-a"), Json("""{"top":1}"""), Credential(), CancellationToken.None);
+        Assert.False(string.IsNullOrEmpty(result.Data.GetProperty("nextCursor").GetString()));
     }
 
     [Fact]

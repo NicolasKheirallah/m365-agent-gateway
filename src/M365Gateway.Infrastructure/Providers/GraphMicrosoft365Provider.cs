@@ -186,7 +186,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         var response = await graph.RequestAdapter.SendAsync(PageRequest(url), DriveItemCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
         var files = response?.Value ?? [];
         var results = files.Select(FileSummary).ToArray();
-        return ToElement(new { query, count = results.Length, results, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath) });
+        return ToElement(new { query, count = results.Length, results, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath), hasMore = response?.OdataNextLink is not null });
     }
 
     private static async Task<JsonElement> GetFileMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
@@ -227,6 +227,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             count = sites.Length,
             sites,
             nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath),
+            hasMore = response?.OdataNextLink is not null,
         });
     }
 
@@ -260,7 +261,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             webUrl = d.WebUrl,
             owner = d.Owner?.User?.DisplayName,
         }).ToArray();
-        return ToElement(new { siteId, count = drives.Length, drives, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath) });
+        return ToElement(new { siteId, count = drives.Length, drives, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath), hasMore = response?.OdataNextLink is not null });
     }
 
     private async Task<JsonElement> ListCalendarEventsAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
@@ -303,6 +304,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             count = events.Length,
             events,
             nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath),
+            hasMore = response?.OdataNextLink is not null,
         });
     }
 
@@ -323,7 +325,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             }, ct)
             : await graph.RequestAdapter.SendAsync(PageRequest(continuation), MessageCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
         var messages = (response?.Value ?? []).Select(MailMetadata).ToArray();
-        return ToElement(new { count = messages.Length, messages, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath) });
+        return ToElement(new { count = messages.Length, messages, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath), hasMore = response?.OdataNextLink is not null });
     }
 
     private static async Task<JsonElement> GetMessageMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
@@ -439,12 +441,25 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         return continuation;
     }
 
-    /// <summary>Seals the validated next link of this page into a cursor. Null when Graph reports no further page.</summary>
+    /// <summary>
+    /// Seals the validated next link of this page into a cursor. Null when Graph reports no further page, and
+    /// also when its link is not one the gateway will follow: the page itself is still good, so it is returned
+    /// with hasMore=true instead of failing the call.
+    /// </summary>
     private string? CursorFor(IdentityContext identity, JsonElement args, string? nextLink, Uri graphBase, string expectedPath)
     {
         if (nextLink is null) return null;
-        _ = GraphPageLinks.Accept(nextLink, graphBase, expectedPath);
-        return cursors.Seal(PaginationBinding.For(identity, args), nextLink);
+        try
+        {
+            _ = GraphPageLinks.Accept(nextLink, graphBase, expectedPath);
+        }
+        catch (ProviderException)
+        {
+            logger.LogWarning("Microsoft Graph returned a paging link the gateway does not follow for operation {Operation}; returning this page without a cursor.", identity.Operation);
+            return null;
+        }
+        var cursor = cursors.Seal(PaginationBinding.For(identity, args), nextLink);
+        return cursor.Length <= PaginationCursorService.MaxCursorLength ? cursor : null;
     }
 
     private static RequestInformation PageRequest(string url, string? prefer = null)
