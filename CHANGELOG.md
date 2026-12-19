@@ -163,6 +163,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - One-time authorization-request consumption now clears `ProtectedPkceVerifier` atomically with `ConsumedAt` in the same conditional update, so verifiers are not retained until request TTL expiry after successful, denied, or exchange-failed callbacks. Unconsumed expired requests remain cleared by maintenance. Extended authorize fixture to assert the consumed row has empty verifier and no plaintext code verifier (81 backend tests pass; this immediate-consumption scrub is fixture-verified, worker scrub from Round 41 is live-verified).
 
+- Eleventh supplemental live validation (`docs/LIVE_VALIDATION.md`): request-only authorize state; direct POST callback with real state + `error=access_denied` returned HTTP 400 cancellation/denied page; request row `ConsumedAt` non-null and `ProtectedPkceVerifier` length 0 atomically; zero sessions; audit chain valid 6 events including authorization requested/failed; zero JWT markers; ephemeral app (no SP/secret) deleted (`204`, zero residual app), temp config/data removed. No browser consent/exchange or tenant side effect. Confirms Round 42 consumption-scrub change live for denied callbacks.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

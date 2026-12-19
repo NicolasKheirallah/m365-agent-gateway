@@ -370,7 +370,8 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   peers and the rightmost untrusted client is bucketed; without it all clients share the ingress
   bucket. Untrusted clients cannot spoof their bucket. Upstream proxy limits should also be applied.
   Consuming a one-time authorization state clears its protected PKCE verifier in the same
-  conditional update (including denied/failed callbacks after state consumption). The one-minute
+  conditional update (including denied/failed callbacks after state consumption; denied-callback
+  consumption live-confirmed in the eleventh validation run). The one-minute
   maintenance worker clears verifiers from unconsumed expired/abandoned requests as soon as it
   observes expiry (live-confirmed in the tenth validation run); non-secret request metadata remains
   for one-time state replay audit and is pruned after 24 hours beyond expiry opportunistically

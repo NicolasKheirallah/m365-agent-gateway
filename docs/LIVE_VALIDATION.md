@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Ten sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Eleven sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -351,5 +351,31 @@ commit; it did not complete a browser/Entra consent exchange.
 - **Coverage:** background clearing of expired authorization-request protected PKCE verifiers is
   now live-validated alongside the ninth-run expiry rejection and eighth-run session scrub. Real
   MFA/Conditional Access challenge/denial, wrong-tenant/issuer tokens, Gateway.Administrator
+  Entra-role tokens, managed identity, other tenants and multi-node runtime remain
+  live-unverified. Overall status remains **not production-ready**.
+
+
+## Eleventh run — live atomic PKCE verifier scrub on denied state consumption (2026-12-19, 02:09–02:11 UTC)
+
+Supplemental request/callback-only run validating the Round 42 consumption scrub; no browser,
+Entra consent page, authorization code, or token exchange was involved.
+
+- **Setup:** dedicated ephemeral app (no service principal or secret), isolated gateway on
+  loopback 5096 with fresh data, Mode A enabled, one read-only agent/policy. Real
+  `/oauth/delegated/authorize?agentId=…` request generated a hashed state row with a protected
+  PKCE verifier.
+- **Observed:** direct `POST /oauth/delegated/callback` with that real one-time state and
+  `error=access_denied` returned HTTP `400` with the gateway page stating sign-in was cancelled or
+  denied (no session issued). In SQLite the request row became `ConsumedAt` non-null and
+  `ProtectedPkceVerifier` length **0** in the same consumption; zero `DelegatedSessions` rows.
+  Audit chain verified **6 events**, including `delegated.authorization_requested` and
+  `delegated.authorization_failed`; zero `eyJ` markers in audit/data files.
+- **Cleanup:** ephemeral app deleted (`204`; no service principal was created; zero residual
+  app); gateway stopped; temp config/agent/data removed; listener closed; Chrome restored. No
+  session, token, email, Teams message or tenant side effect was created.
+- **Coverage:** atomic clearing of the protected PKCE verifier when a state is consumed on a
+  denied callback is now live-validated. Successful-code callback scrub is fixture-verified;
+  maintenance scrub for unconsumed expired requests was live-validated in the tenth run. Real
+  MFA/Conditional Access challenge-denial, wrong-tenant/issuer tokens, Gateway.Administrator
   Entra-role tokens, managed identity, other tenants and multi-node runtime remain
   live-unverified. Overall status remains **not production-ready**.

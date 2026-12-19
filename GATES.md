@@ -14,7 +14,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 209 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 211 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
@@ -176,6 +176,13 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   chain valid with 5 events including authorization requested; zero `eyJ` markers; app deleted
   (`204`, zero residual app/SP), temp data removed. Verifier scrub maintenance is now
   live-validated. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+- **Eleventh run — live atomic verifier scrub on consumed denied state:** supplemental
+  request/callback-only run from 6809a0b; ephemeral app without SP/secret; real authorize state;
+  direct POST callback with `error=access_denied` returned HTTP 400 cancellation/denied page;
+  request row `ConsumedAt` non-null and `ProtectedPkceVerifier` length 0 in same consumption;
+  zero sessions; audit chain valid 6 events including requested and failed; zero `eyJ` markers;
+  app deleted (`204`, zero residual app), temp config/data removed. No browser consent/exchange
+  or tenant side effect. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
 - **Still live-unverified:** broader Teams workflows (replies/attachments/edits/deletes);
   managed-identity credential kind (no Azure endpoint on this non-Azure host);
   Gateway.Administrator Entra-role onboarding; Conditional Access/MFA challenge/denial paths;
