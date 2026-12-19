@@ -72,8 +72,14 @@ public static class AdminEndpoints
         return app;
     }
 
-    private static async Task<IResult> ListDelegatedSessions(DelegatedOAuthService oauth, CancellationToken ct) =>
-        Results.Ok(await oauth.ListAsync(ct));
+    private static async Task<IResult> ListDelegatedSessions(
+        DelegatedOAuthService oauth,
+        CancellationToken ct,
+        string? status = null,
+        string? agentId = null,
+        int? limit = null,
+        int? offset = null) =>
+        Results.Ok(await oauth.ListAsync(ct, status, agentId, limit ?? 200, offset ?? 0));
 
     private static async Task<IResult> RevokeDelegatedSession(
         string id,

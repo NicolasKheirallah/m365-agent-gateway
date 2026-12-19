@@ -29,7 +29,11 @@ export function SecurityPage() {
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | undefined>(undefined);
   const [verifiedAt, setVerifiedAt] = useState<string | undefined>(undefined);
-  const sessions = useAsync<DelegatedSessionView[]>((signal) => apiGet('/api/admin/delegated-sessions', signal), []);
+  const [sessionStatus, setSessionStatus] = useState<'all' | 'active' | 'expired' | 'revoked'>('all');
+  const sessions = useAsync<DelegatedSessionView[]>(
+    (signal) => apiGet(sessionStatus === 'all' ? '/api/admin/delegated-sessions' : `/api/admin/delegated-sessions?status=${sessionStatus}`, signal),
+    [sessionStatus],
+  );
   const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
   const [revokeTarget, setRevokeTarget] = useState<DelegatedSessionView | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
@@ -351,13 +355,25 @@ export function SecurityPage() {
               Delegated sessions (Mode A)
             </h3>
             <p className="panel-subtitle">
-              Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list.
+              Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list. Shows up to the 200 most recent sessions matching the selected status.
             </p>
           </div>
           <div className="panel-actions">
+            <Dropdown
+              aria-label="Filter delegated sessions by status"
+              value={sessionStatus === 'all' ? 'All statuses' : sentenceCase(sessionStatus)}
+              selectedOptions={[sessionStatus]}
+              onOptionSelect={(_, data) => setSessionStatus((data.optionValue as 'all' | 'active' | 'expired' | 'revoked') ?? 'all')}
+              style={{ minWidth: '150px' }}
+            >
+              <Option value="all">All statuses</Option>
+              <Option value="active">Active</Option>
+              <Option value="expired">Expired</Option>
+              <Option value="revoked">Revoked</Option>
+            </Dropdown>
             {sessions.data && (
               <Badge appearance="tint" color={sessions.data.some((session) => session.status === 'active') ? 'success' : 'subtle'}>
-                {sessions.data.filter((session) => session.status === 'active').length} active
+                {sessions.data.filter((session) => session.status === 'active').length} active in view
               </Badge>
             )}
             <Button
@@ -378,8 +394,10 @@ export function SecurityPage() {
         )}
         {sessions.data && sessions.data.length === 0 ? (
           <EmptyPanel
-            title="No delegated sessions"
-            description="Interactive Mode A sign-in is opt-in. When enabled, a user who completes Entra consent receives a one-time gateway session credential; the session appears here until it expires or is revoked."
+            title={sessionStatus === 'all' ? 'No delegated sessions' : `No ${sessionStatus} delegated sessions`}
+            description={sessionStatus === 'all'
+              ? 'Interactive Mode A sign-in is opt-in. When enabled, a user who completes Entra consent receives a one-time gateway session credential; the session appears here until it expires or is revoked.'
+              : 'No sessions match the selected status. Choose “All statuses” to view other sessions.'}
           />
         ) : sessions.data ? (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Delegated sessions table">

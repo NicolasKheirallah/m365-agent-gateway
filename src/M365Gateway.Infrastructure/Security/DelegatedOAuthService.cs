@@ -373,12 +373,40 @@ public sealed class DelegatedOAuthService(
         return new DelegatedSessionIssuedResult(true, token, session, null, null);
     }
 
-    public async Task<IReadOnlyList<DelegatedSessionView>> ListAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DelegatedSessionView>> ListAsync(
+        CancellationToken cancellationToken,
+        string? status = null,
+        string? agentId = null,
+        int limit = 200,
+        int offset = 0)
     {
         var now = timeProvider.GetUtcNow();
-        var sessions = await db.DelegatedSessions.AsNoTracking()
+        var query = db.DelegatedSessions.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(agentId))
+        {
+            if (agentId.Length > 64) return [];
+            query = query.Where(s => s.AgentId == agentId);
+        }
+        switch (status?.Trim().ToLowerInvariant())
+        {
+            case null or "" or "all":
+                break;
+            case "active":
+                query = query.Where(s => s.RevokedAt == null && s.ExpiresAt > now);
+                break;
+            case "expired":
+                query = query.Where(s => s.RevokedAt == null && s.ExpiresAt <= now);
+                break;
+            case "revoked":
+                query = query.Where(s => s.RevokedAt != null);
+                break;
+            default:
+                return [];
+        }
+        var sessions = await query
             .OrderByDescending(s => s.CreatedAt)
-            .Take(200)
+            .Skip(Math.Max(offset, 0))
+            .Take(Math.Clamp(limit, 1, 200))
             .ToListAsync(cancellationToken);
         var agentIds = sessions.Select(s => s.AgentId).Distinct().ToArray();
         var connectionIds = sessions.Select(s => s.ConnectionId).Distinct().ToArray();

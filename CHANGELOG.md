@@ -8,6 +8,11 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Delegated Mode A sessions can be filtered server-side by `status` (`active`, `expired`,
+  `revoked`, or `all`) and `agentId`, with bounded `limit` (1–200) / `offset`; the Security console
+  adds a status filter and labels the active count as “in view”. Default unfiltered API behavior
+  remains a JSON array capped at 200 most recent sessions.
+
 - Independent review fixes: managed-identity Graph tokens are accepted only when `tid` and
   `appid`/`azp` match the connection's configured tenant/client (otherwise
   `token_identity_mismatch`); unauthenticated `auth.failure` durable audit writes are throttled to
