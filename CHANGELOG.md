@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added concurrency Security regression for approval queue cap: 30 parallel CreatePendingAsync calls using separate DI scopes/services against same SQLite DB yield exactly 20 created, 10 ApprovalCapacityExceededException, and exactly 20 persisted pending. Backend 118 tests (76 Security); update counts/evidence, TT-18 and changelog.
+
 - Extended Host-filtering Security integration to verify default IPv6 loopback `[::1]:5080` is accepted alongside localhost/127.0.0.1. No test-count change (117 passed / Security 75); update TT-26 evidence/changelog.
 
 - Bounded provider response property names: `MaxPropertyNameLength=512`, checked before key normalization/writing so oversized names fail `response_too_large` instead of buffering/writing unbounded JSON field names. Added 513-char key regression. 117 backend tests (75 Security); no count change.

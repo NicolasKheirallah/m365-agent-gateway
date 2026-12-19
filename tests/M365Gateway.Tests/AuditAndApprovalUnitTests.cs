@@ -142,6 +142,42 @@ public sealed class AuditAndApprovalUnitTests
             a.AgentId == otherAgent.Id && a.Id == otherPending.Id && a.Status == ApprovalStatus.Pending));
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Concurrent_pending_requests_across_dependency_scopes_cannot_exceed_twenty_per_agent()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        using (var lookupScope = factory.Services.CreateScope())
+        {
+            var lookup = lookupScope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var agent = await lookup.Agents.AsNoTracking().FirstAsync();
+            var tasks = Enumerable.Range(0, 30).Select(async index =>
+            {
+                using var scope = factory.Services.CreateScope();
+                var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+                try
+                {
+                    await approvals.CreatePendingAsync(new ApprovalBinding(
+                        agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-concurrent-queue",
+                        "concurrent-user", "concurrent-client", AuthenticationMode.OnBehalfOf,
+                        "m365_send_email", "1.0.0", $"concurrent-queue-hash-{index}"), "{}", 15,
+                        $"concurrent-{index}", CancellationToken.None);
+                    return true;
+                }
+                catch (ApprovalCapacityExceededException)
+                {
+                    return false;
+                }
+            }).ToArray();
+            var results = await Task.WhenAll(tasks);
+            Assert.Equal(ApprovalService.MaxPendingPerAgent, results.Count(created => created));
+            Assert.Equal(10, results.Count(created => !created));
+            Assert.Equal(ApprovalService.MaxPendingPerAgent, await lookup.Approvals.CountAsync(a =>
+                a.AgentId == agent.Id && a.Status == ApprovalStatus.Pending));
+        }
+    }
+
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
     {
         public bool Fail { get; set; }
