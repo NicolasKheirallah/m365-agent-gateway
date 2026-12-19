@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Extended approval-capacity persistence regression: after filling one agent to 20 and rejecting its 21st, a distinct second seeded agent can still create a pending request, proving capacity is per-agent. No count change (117 tests / Security 75); docs verifiers pass.
+
 - Added normalized `uniquebody` to response sanitizer content-key stripping and extended regression fixture to confirm Graph-style uniqueBody objects are removed. 117 backend tests (75 Security) pass; no count change.
 
 - Hardened response sanitizer content-key stripping with `bodytext` (covers bodyText/body_text), `htmlbody`, `textbody` and `rawcontent`. Extended sanitizer regression fixtures/assertions confirm each is removed while safe fields remain. No test-count change (117 passed / Security 75); update inventory and changelog.

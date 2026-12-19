@@ -131,6 +131,15 @@ public sealed class AuditAndApprovalUnitTests
             approvals.CreatePendingAsync(Binding(20), "{}", 15, "queue-overflow", CancellationToken.None));
         Assert.Equal(ApprovalService.MaxPendingPerAgent, await db.Approvals.CountAsync(a =>
             a.AgentId == agent.Id && a.Status == ApprovalStatus.Pending));
+
+        // Capacity is enforced per agent, not globally across the gateway.
+        var otherAgent = await db.Agents.AsNoTracking().SingleAsync(a => a.Id != agent.Id);
+        var otherPending = await approvals.CreatePendingAsync(new ApprovalBinding(
+            otherAgent.Id, otherAgent.PolicyId, 1, otherAgent.ConnectionId, "tenant-queue-other",
+            "other-user", "other-client", AuthenticationMode.OnBehalfOf,
+            "m365_send_email", "1.0.0", "other-agent-queue-hash"), "{}", 15, "queue-other", CancellationToken.None);
+        Assert.Equal(1, await db.Approvals.CountAsync(a =>
+            a.AgentId == otherAgent.Id && a.Id == otherPending.Id && a.Status == ApprovalStatus.Pending));
     }
 
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
