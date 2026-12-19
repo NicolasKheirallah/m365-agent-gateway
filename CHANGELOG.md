@@ -66,6 +66,12 @@ schemas, and behavior may change. This is **not** a production release.
   now map to safe `token_configuration_error`; MSAL confidential clients/token caches moved to
   singleton `MsalClientApplicationFactory` across scoped request services. Added 2 Security tests
   (70 backend / 33 Security total). Ephemeral API and client apps deleted after the run.
+- Repeatable real-CLI compatibility smoke verifier (`scripts/verify-clients.mjs`): starts an
+  isolated Development mock gateway, uses temporary HOME/config directories, prints no credential,
+  and cleans up. On 2026-12-19 Claude Code v2.1.310 connected via HTTP MCP (`mcp list`/`get`),
+  OpenCode v2.0.6 connected via isolated global remote config (`mcp list`), and Codex 0.154.0
+  accepted/listed the streamable HTTP bearer-env configuration (`mcp list --json`; no CLI health
+  check available). Hermes Agent live CLI was not isolated/run; documented syntax unchanged.
 
 ### Fixed / hardened
 

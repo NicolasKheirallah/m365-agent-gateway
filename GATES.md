@@ -46,6 +46,11 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   EXPECT: deployment asset verification passed
   EVIDENCE (2026-12-19): passed — 274 checks across Dockerfile, .dockerignore, Compose (gateway+OPA), Helm chart (9 templates/helpers/policy byte-equality), rendered manifests, 2 workflows, Dependabot, env/appsettings/client/bridge/policy examples. Helm 3.19.0 `lint --strict` and default/alternate `template` renders pass offline; `values.schema.json` rejects multiple replicas, `:latest`, and non-HTTPS Mode A callbacks; rendered probes, single replica, policy URL/engine coupling, Mode A delegatedOAuth env default-disabled/HTTPS-variant, trusted-proxy default-empty/indexed variant, envFrom secret, existing claim, and ingress/network policy are asserted. OPA/Helm bootstrap downloads are vendor-SHA-256 verified. **Runtime was NOT exercised:** Docker image build, Compose up, Kubernetes cluster install, and GitHub Actions execution were not run.
 
+- [x] G1.7: Installed real MCP client CLIs accept the documented remote gateway configuration and connect to an isolated gateway without touching user CLI profiles or invoking a model.
+  CHECK: `node scripts/verify-clients.mjs`
+  EXPECT: Client compatibility smoke verification passed
+  EVIDENCE (2026-12-19): passed — 3 CLI(s) exercised, 1 skipped/not run. Claude Code v2.1.310 HTTP MCP `add` accepted and `mcp list`/`get` reported Connected; OpenCode v2.0.6 remote config accepted and `mcp list` reported connected after its daemon initialized; Codex 0.154.0 `mcp add --url --bearer-token-env-var` accepted and `mcp list --json` confirmed enabled `streamable_http` with env-var credential reference (CLI exposes no health-check). Hermes Agent was not isolated/live-run (would modify user Hermes install); config syntax remains docs-checked. Script starts an isolated Development mock gateway, uses temporary config/home directories, prints no key, and removes temp files/stops the gateway.
+
 - [x] G2.1: Critical self-review completed; findings fixed or recorded; quality scorecard and evidence audit regenerated from tested commit state.
   CHECK: `node scripts/verify-scorecard.mjs`
   EXPECT: scorecard verification passed

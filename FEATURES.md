@@ -99,7 +99,7 @@ self-email, concurrency, revoke). Remaining unverified areas are listed in
 | Cost/billing metering | **Not implemented** | API/UI explicitly say `not_metered`; gateway counters are not billing |
 | Versioned schema migrations, SQLite WAL, busy timeout | Offline-verified | Initial EF Core migration applied at startup; migration test verifies tables/history/WAL/idempotence; runtime and integration tests use migrations |
 | Migration rollback automation, backup automation | **Not implemented** | No historical upgrade rehearsals or automated backup; manual backup runbook |
-| MCP client compatibility examples / matrix | Docs verified against official sources; **not executed in those CLIs** | Official C# and TypeScript SDK clients exercised; stdio bridge executed as stdio server via official SDK transport; Claude Code, Codex, OpenCode, Hermes configs documented in [CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) |
+| MCP client compatibility examples / matrix | Docs verified against official sources; **Claude Code, Codex CLI config, and OpenCode executed 2026-12-19; Hermes/local-LLM CLIs not executed** | Official C# and TypeScript SDK clients exercised; stdio bridge executed as stdio server via official SDK transport; `scripts/verify-clients.mjs` connected Claude Code v2.1.310 and OpenCode v2.0.6 to an isolated gateway and confirmed Codex 0.154.0 accepted its streamable HTTP bearer-env config; see [CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) |
 
 ## Admin console views
 
