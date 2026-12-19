@@ -46,6 +46,8 @@ public sealed class AgentKeyExpiryTests
         using var freshClient = factory.CreateAgentClient(freshKey);
         using var fresh = await freshClient.GetAsync("/api/admin/session");
         Assert.Equal(HttpStatusCode.Forbidden, fresh.StatusCode);
+        using var oldAfterRotation = await agentHttp.GetAsync("/api/admin/session");
+        Assert.Equal(HttpStatusCode.Unauthorized, oldAfterRotation.StatusCode);
     }
 
     [Fact]

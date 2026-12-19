@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Extended agent-key rotation test: after rotating an expired key, the replacement authenticates while the old credential remains 401. No count change (122 tests / Security 80); update TT-06/changelog.
+
 - Extended MCP Origin Security coverage to verify normalizing uppercase scheme/host with explicit default port `HTTPS://GATEWAY.EXAMPLE.TEST:443` matches configured origin and reaches auth. No count change (122 tests / Security 80); update TT-26/changelog.
 
 - Added agent-key lifetime boundary regression: `MaxAgeDays=0` keeps key usable after 3650-day clock advance (disabled), while -1 and 3651 fail startup citing MaxAgeDays. Added commented AgentKeys settings to .env.example. Backend 122 tests (80 Security); update counts/evidence/TT-06/changelog.
