@@ -1,19 +1,41 @@
 using System.Net;
 using System.Net.Http.Headers;
+using M365Gateway.Core.Providers;
 
 namespace M365Gateway.Infrastructure.Providers;
 
-/// <summary>What one provider call observed on the wire. Used for Retry-After reporting and attempt counts.</summary>
+/// <summary>
+/// What one provider call observed on the wire: the client-request-id sent on every attempt, the
+/// upstream request-id of the last response, attempt count and Retry-After. Holds no tokens or bodies.
+/// </summary>
 internal sealed class GraphCallTrace
 {
+    public const string ClientRequestIdHeader = "client-request-id";
+    public const string RequestIdHeader = "request-id";
+
+    public string ClientRequestId { get; } = Guid.NewGuid().ToString("D");
+    public string? RequestId { get; private set; }
     public int Attempts { get; private set; }
     public int? RetryAfterSeconds { get; private set; }
 
     internal void RecordAttempt(int attempt, HttpResponseMessage response, DateTimeOffset now)
     {
         Attempts = attempt;
+        RequestId = SafeIdentifier(response, RequestIdHeader);
         var retryAfter = GraphReadRetryHandler.RetryAfterOf(response, now);
         RetryAfterSeconds = retryAfter is { } wait ? (int)Math.Clamp(Math.Ceiling(wait.TotalSeconds), 0, int.MaxValue) : null;
+    }
+
+    public ProviderCallTrace Snapshot() => new(RequestId, ClientRequestId, Attempts);
+
+    /// <summary>Accepts only short letter/digit/hyphen identifiers so header text can never reach audit or logs verbatim.</summary>
+    private static string? SafeIdentifier(HttpResponseMessage response, string name)
+    {
+        if (!response.Headers.TryGetValues(name, out var values)) return null;
+        var value = values.FirstOrDefault();
+        return value is { Length: >= 1 and <= 64 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
+            ? value
+            : null;
     }
 }
 
@@ -32,6 +54,9 @@ internal sealed class GraphReadRetryHandler(
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        // One client-request-id per gateway call, identical on every attempt, so Microsoft support can correlate retries.
+        request.Headers.Remove(GraphCallTrace.ClientRequestIdHeader);
+        request.Headers.TryAddWithoutValidation(GraphCallTrace.ClientRequestIdHeader, trace.ClientRequestId);
         var retryable = request.Method == HttpMethod.Get && request.Content is null;
         var waited = TimeSpan.Zero;
         var attemptRequest = request;

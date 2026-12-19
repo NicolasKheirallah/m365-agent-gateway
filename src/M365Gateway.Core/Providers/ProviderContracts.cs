@@ -24,7 +24,15 @@ public sealed record ProviderResult(
     JsonElement Data,
     string DataSource,
     bool IsSynthetic,
-    string? ExternalId = null);
+    string? ExternalId = null,
+    ProviderCallTrace? CallTrace = null);
+
+/// <summary>
+/// Support identifiers for one provider exchange. Holds no tokens, headers or response content.
+/// <see cref="RequestId"/> is the upstream request-id; <see cref="ClientRequestId"/> is the
+/// client-request-id the gateway sent, which the upstream echoes in its own logs.
+/// </summary>
+public sealed record ProviderCallTrace(string? RequestId, string? ClientRequestId, int Attempts);
 
 public enum ProviderHealthStatus
 {
@@ -78,4 +86,6 @@ public sealed class ProviderException : Exception
 
     /// <summary>Seconds the upstream asked the caller to wait (Retry-After), when it sent one.</summary>
     public int? RetryAfterSeconds { get; init; }
+
+    public ProviderCallTrace? CallTrace { get; init; }
 }

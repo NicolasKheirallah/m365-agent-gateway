@@ -236,21 +236,85 @@ public sealed class GraphResilienceTests
         Assert.Empty(delays);
     }
 
-    private static ScriptedStep Step(HttpStatusCode status, string? body = null, string? retryAfter = null) =>
-        new(status, body, retryAfter);
+    [Fact]
+    public async Task Successful_read_reports_the_graph_request_id_and_the_client_request_id_it_sent()
+    {
+        var transport = new ScriptedGraphTransport(Step(HttpStatusCode.OK, ProfileBody, requestId: "3f1c9d2e-7a4b-4e8f-9c1d-2b3a4c5d6e7f"));
 
-    private sealed record ScriptedStep(HttpStatusCode Status, string? Body, string? RetryAfter);
+        var result = await Provider(transport, new List<TimeSpan>()).ExecuteAsync(
+            Identity("m365_user_profile"), JsonSerializer.SerializeToElement(new { }), Credential(), CancellationToken.None);
+
+        Assert.NotNull(result.CallTrace);
+        Assert.Equal("3f1c9d2e-7a4b-4e8f-9c1d-2b3a4c5d6e7f", result.CallTrace.RequestId);
+        Assert.True(Guid.TryParse(result.CallTrace.ClientRequestId, out _));
+        Assert.Equal(result.CallTrace.ClientRequestId, transport.Requests.Single().ClientRequestId);
+        Assert.Equal(1, result.CallTrace.Attempts);
+    }
+
+    [Fact]
+    public async Task Retried_read_sends_one_client_request_id_on_every_attempt_and_reports_the_final_request_id()
+    {
+        var transport = new ScriptedGraphTransport(
+            Step(HttpStatusCode.TooManyRequests, retryAfter: "1", requestId: "11111111-1111-4111-8111-111111111111"),
+            Step(HttpStatusCode.OK, ProfileBody, requestId: "22222222-2222-4222-8222-222222222222"));
+
+        var result = await Provider(transport, new List<TimeSpan>()).ExecuteAsync(
+            Identity("m365_user_profile"), JsonSerializer.SerializeToElement(new { }), Credential(), CancellationToken.None);
+
+        Assert.Equal(2, transport.Requests.Count);
+        Assert.Single(transport.Requests.Select(request => request.ClientRequestId).Distinct());
+        Assert.NotNull(result.CallTrace);
+        Assert.Equal(result.CallTrace.ClientRequestId, transport.Requests[0].ClientRequestId);
+        Assert.Equal("22222222-2222-4222-8222-222222222222", result.CallTrace.RequestId);
+        Assert.Equal(2, result.CallTrace.Attempts);
+    }
+
+    [Fact]
+    public async Task Failures_carry_the_request_id_but_never_the_response_body_or_the_token()
+    {
+        const string bodyMarker = "SECRET-BODY-MARKER-ffa1";
+        var transport = new ScriptedGraphTransport(Step(
+            HttpStatusCode.Forbidden,
+            "{\"error\":{\"code\":\"Forbidden\",\"message\":\"" + bodyMarker + "\"}}",
+            requestId: "33333333-3333-4333-8333-333333333333"));
+
+        var error = await Assert.ThrowsAsync<ProviderException>(() => Provider(transport, new List<TimeSpan>()).ExecuteAsync(
+            Identity("m365_user_profile"), JsonSerializer.SerializeToElement(new { }), Credential(), CancellationToken.None));
+
+        Assert.Equal("permission_denied", error.Code);
+        Assert.Equal("33333333-3333-4333-8333-333333333333", error.CallTrace?.RequestId);
+        Assert.DoesNotContain(bodyMarker, error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-access-token", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Malformed_request_id_headers_are_dropped_rather_than_copied_into_the_trace()
+    {
+        var transport = new ScriptedGraphTransport(Step(HttpStatusCode.OK, ProfileBody, requestId: "bad value <script>"));
+
+        var result = await Provider(transport, new List<TimeSpan>()).ExecuteAsync(
+            Identity("m365_user_profile"), JsonSerializer.SerializeToElement(new { }), Credential(), CancellationToken.None);
+
+        Assert.NotNull(result.CallTrace);
+        Assert.Null(result.CallTrace.RequestId);
+    }
+
+    private static ScriptedStep Step(HttpStatusCode status, string? body = null, string? retryAfter = null, string? requestId = null) =>
+        new(status, body, retryAfter, requestId);
+
+    private sealed record ScriptedStep(HttpStatusCode Status, string? Body, string? RetryAfter, string? RequestId);
 
     /// <summary>Replays scripted Graph responses in order and records every request that was sent.</summary>
     private sealed class ScriptedGraphTransport(params ScriptedStep[] script) : HttpMessageHandler
     {
         private int _next;
 
-        public List<(HttpMethod Method, Uri Uri)> Requests { get; } = [];
+        public List<(HttpMethod Method, Uri Uri, string? ClientRequestId)> Requests { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add((request.Method, request.RequestUri!));
+            var clientRequestId = request.Headers.TryGetValues("client-request-id", out var values) ? values.Single() : null;
+            Requests.Add((request.Method, request.RequestUri!, clientRequestId));
             var step = script[Math.Min(_next, script.Length - 1)];
             _next++;
             var response = new HttpResponseMessage(step.Status)
@@ -260,6 +324,10 @@ public sealed class GraphResilienceTests
             if (step.RetryAfter is not null)
             {
                 response.Headers.TryAddWithoutValidation("Retry-After", step.RetryAfter);
+            }
+            if (step.RequestId is not null)
+            {
+                response.Headers.TryAddWithoutValidation("request-id", step.RequestId);
             }
             return Task.FromResult(response);
         }

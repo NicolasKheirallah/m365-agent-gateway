@@ -229,6 +229,12 @@ on-behalf-of tokens.
 - Logs are JSON console logs. Safe codes are logged; tokens, assertions, raw credentials, and
   arguments are not logged. Audit is in the database, not the log stream.
 - No built-in cost metering: gateway request counts are local observations, not Microsoft billing.
+- **Microsoft support identifiers.** Each Graph exchange sends one `client-request-id` (a GUID) on
+  every attempt and records the upstream `request-id` of the last response. They appear as
+  `meta.providerRequestId` and `meta.providerClientRequestId` in the tool envelope, and as audit
+  metadata keys `providerRequestId`, `providerClientRequestId` and `providerAttempts` on the
+  `tool.invocation` event. Quote them when opening a Microsoft support case. Only short
+  letter/digit/hyphen values are kept; tokens, headers and response bodies are never recorded.
 
 ## Incident response (high level)
 

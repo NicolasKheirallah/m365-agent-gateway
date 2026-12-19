@@ -116,7 +116,9 @@ public sealed record ToolResultMeta(
     string? Provider,
     long DurationMs,
     string? CorrelationId = null,
-    string? AuditId = null);
+    string? AuditId = null,
+    string? ProviderRequestId = null,
+    string? ProviderClientRequestId = null);
 
 public sealed record ToolResultEnvelope
 {

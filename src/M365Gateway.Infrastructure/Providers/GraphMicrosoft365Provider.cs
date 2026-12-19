@@ -112,26 +112,27 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_post_teams_message" => await PostTeamsMessageAsync(graph, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
-            return new ProviderResult(data, DataSource, IsSynthetic: false);
+            return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
         }
-        catch (ProviderException)
+        catch (ProviderException ex)
         {
-            throw;
+            throw Failure(ex, trace);
         }
         catch (ApiException ex)
         {
-            logger.LogWarning("Microsoft Graph request failed with status {StatusCode} for operation {Operation}.", ex.ResponseStatusCode, identity.Operation);
-            throw WithRetryAfter(MapGraphError(ex.ResponseStatusCode), trace.RetryAfterSeconds);
+            logger.LogWarning("Microsoft Graph request failed with status {StatusCode} for operation {Operation} (Graph request-id {GraphRequestId}).",
+                ex.ResponseStatusCode, identity.Operation, trace.RequestId ?? "none");
+            throw Failure(MapGraphError(ex.ResponseStatusCode), trace);
         }
         catch (HttpRequestException ex)
         {
             logger.LogWarning("Microsoft Graph network failure ({ErrorType}) for operation {Operation}.", ex.GetType().Name, identity.Operation);
-            throw new ProviderException("provider_unavailable", "Microsoft Graph could not be reached.", transient: true);
+            throw Failure(new ProviderException("provider_unavailable", "Microsoft Graph could not be reached.", transient: true), trace);
         }
         catch (JsonException)
         {
             logger.LogWarning("Microsoft Graph returned a malformed response for operation {Operation}.", identity.Operation);
-            throw new ProviderException("invalid_provider_response", "Microsoft Graph returned an unexpected response.");
+            throw Failure(new ProviderException("invalid_provider_response", "Microsoft Graph returned an unexpected response."), trace);
         }
     }
 
@@ -405,10 +406,13 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         return (baseUrl, uri.Host);
     }
 
-    private static ProviderException WithRetryAfter(ProviderException error, int? retryAfterSeconds) =>
-        retryAfterSeconds is null
-            ? error
-            : new ProviderException(error.Code, error.SafeMessage, error.Transient) { RetryAfterSeconds = retryAfterSeconds };
+    /// <summary>Re-issues a failure with the call's support identifiers and Retry-After attached. Only the safe message is kept.</summary>
+    private static ProviderException Failure(ProviderException error, GraphCallTrace trace) =>
+        new(error.Code, error.SafeMessage, error.Transient)
+        {
+            RetryAfterSeconds = trace.RetryAfterSeconds,
+            CallTrace = trace.Snapshot(),
+        };
 
     private static ProviderException MapGraphError(int? statusCode) => statusCode switch
     {

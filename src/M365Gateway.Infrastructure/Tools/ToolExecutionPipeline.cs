@@ -155,6 +155,7 @@ public sealed class ToolExecutionPipeline(
         string? reasonCode = "not_evaluated";
         string? approvalId = null;
         string? matchedRule = null;
+        ProviderCallTrace? providerCall = null;
 
         ToolResultEnvelope BuildEnvelope(
             string status,
@@ -174,7 +175,16 @@ public sealed class ToolExecutionPipeline(
                 Data = data,
                 Error = error,
                 Approval = approval,
-                Meta = new ToolResultMeta(requestId, dataSource, isSynthetic, provider, elapsed, correlation, auditId?.ToString(CultureInfo.InvariantCulture)),
+                Meta = new ToolResultMeta(
+                    requestId,
+                    dataSource,
+                    isSynthetic,
+                    provider,
+                    elapsed,
+                    correlation,
+                    auditId?.ToString(CultureInfo.InvariantCulture),
+                    providerCall?.RequestId,
+                    providerCall?.ClientRequestId),
             };
         }
 
@@ -237,6 +247,9 @@ public sealed class ToolExecutionPipeline(
                         ["isSynthetic"] = isSynthetic ? "true" : "false",
                         ["provider"] = provider ?? "gateway",
                         ["matchedRule"] = matchedRule ?? string.Empty,
+                        ["providerRequestId"] = providerCall?.RequestId ?? string.Empty,
+                        ["providerClientRequestId"] = providerCall?.ClientRequestId ?? string.Empty,
+                        ["providerAttempts"] = providerCall is null ? string.Empty : providerCall.Attempts.ToString(CultureInfo.InvariantCulture),
                     },
                 }, auditToken);
                 auditId = entry.Id;
@@ -699,6 +712,7 @@ public sealed class ToolExecutionPipeline(
         }
         catch (ProviderException ex)
         {
+            providerCall = ex.CallTrace;
             logger.LogWarning("Provider {Provider} failed for tool {Tool}: {ErrorCode}", provider.ProviderId, tool.Name, ex.Code);
             var uncertain = tool.Operation == ToolOperation.Write && ex.Transient;
             await HandleExecutionFailureAsync(markIndeterminate: uncertain, ex.Code);
@@ -717,6 +731,7 @@ public sealed class ToolExecutionPipeline(
         }
 
         // 11. Output contract validation, defense-in-depth sanitization, then success commit.
+        providerCall = providerResult?.CallTrace;
         JsonElement sanitized;
         try
         {

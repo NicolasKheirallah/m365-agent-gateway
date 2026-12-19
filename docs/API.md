@@ -84,10 +84,16 @@ OAuth client flow are not implemented.
     "provider": "mock",
     "durationMs": 4,
     "correlationId": "req_…",
-    "auditId": "123"
+    "auditId": "123",
+    "providerRequestId": null,
+    "providerClientRequestId": null
   }
 }
 ```
+
+For Microsoft Graph calls, `providerRequestId` is the upstream `request-id` and
+`providerClientRequestId` is the `client-request-id` the gateway sent (quote both to Microsoft
+support). Both are `null` for mock and gateway-only results.
 
 | Status | Typically means | MCP `isError` |
 |---|---|---|
