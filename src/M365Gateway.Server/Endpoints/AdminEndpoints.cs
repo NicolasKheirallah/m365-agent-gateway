@@ -985,6 +985,13 @@ public static class AdminEndpoints
                 "Gateway:AgentKeys:MaxAgeDays is disabled. Agents using local m365agt_ API keys are not forced to rotate by this gateway, so a copied key remains usable until an administrator revokes or rotates it.",
                 "Set Gateway:AgentKeys:MaxAgeDays to a bounded rotation period (for example 90 days), configure AllowedSourceCidrs where practical, and plan administrator-driven key rotation."));
         }
+        if (environment.IsProduction() && !settings.Value.AgentKeys.AllowedSourceCidrs.Any(entry => !string.IsNullOrWhiteSpace(entry)))
+        {
+            findings.Add(new FindingView("low", "agent_key_source_restriction_disabled",
+                "Local agent API keys have no source CIDR allowlist",
+                "Gateway:AgentKeys:AllowedSourceCidrs is empty. A copied local agent key is accepted from any source address that can reach the gateway.",
+                "Where agents use stable egress addresses, configure AllowedSourceCidrs with exact IPv4/IPv6 addresses or CIDR prefixes and keep tokens short-lived."));
+        }
 
         foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))
         {

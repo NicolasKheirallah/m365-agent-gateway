@@ -103,7 +103,8 @@ entries fail startup; resolved source IP comes from the trusted-proxy-aware reso
 is fail-closed. An unmatched source returns generic `401` with audit reason
 `agent_source_not_allowed`. These are global policies, not per-agent expiry or per-agent CIDR.
 In Production, `/api/admin/security` reports medium `agent_key_lifetime_unbounded` while
-`MaxAgeDays=0`, including bounded-rotation remediation.
+`MaxAgeDays=0`, including bounded-rotation remediation. It also reports low
+`agent_key_source_restriction_disabled` while `AllowedSourceCidrs` is empty.
 
 Environment form: `Gateway__Entra__GatewayAudience`,
 `Gateway__Entra__GatewayAudienceAliases__0` (optional), `Gateway__Entra__AllowedClientIds__0`,

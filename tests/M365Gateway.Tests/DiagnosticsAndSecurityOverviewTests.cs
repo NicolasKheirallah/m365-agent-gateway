@@ -77,6 +77,10 @@ public sealed class DiagnosticsAndSecurityOverviewTests
             .SingleOrDefault(item => item.GetProperty("code").GetString() == "agent_key_lifetime_unbounded");
         Assert.Equal("medium", keyLifetimeFinding.GetProperty("severity").GetString());
         Assert.Contains("MaxAgeDays", keyLifetimeFinding.GetProperty("remediation").GetString(), StringComparison.Ordinal);
+        var keySourceFinding = document.RootElement.GetProperty("findings").EnumerateArray()
+            .SingleOrDefault(item => item.GetProperty("code").GetString() == "agent_key_source_restriction_disabled");
+        Assert.Equal("low", keySourceFinding.GetProperty("severity").GetString());
+        Assert.Contains("AllowedSourceCidrs", keySourceFinding.GetProperty("remediation").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

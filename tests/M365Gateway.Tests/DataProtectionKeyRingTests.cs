@@ -48,6 +48,7 @@ public sealed class DataProtectionKeyRingTests
             {
                 ["Gateway:Admin:AllowBootstrapKey"] = "true",
                 ["Gateway:AgentKeys:MaxAgeDays"] = "30",
+                ["Gateway:AgentKeys:AllowedSourceCidrs:0"] = "127.0.0.1/32",
                 ["Gateway:DataProtection:CertificatePath"] = certificatePath,
                 ["Gateway:DataProtection:CertificatePassword"] = password,
                 ["Gateway:DataProtection:RequireEncryptedKeyRing"] = "true",
@@ -72,6 +73,8 @@ public sealed class DataProtectionKeyRingTests
                 finding => finding.GetProperty("code").GetString() == "data_protection_unprotected_key_ring");
             Assert.DoesNotContain(securityJson.RootElement.GetProperty("findings").EnumerateArray(),
                 finding => finding.GetProperty("code").GetString() == "agent_key_lifetime_unbounded");
+            Assert.DoesNotContain(securityJson.RootElement.GetProperty("findings").EnumerateArray(),
+                finding => finding.GetProperty("code").GetString() == "agent_key_source_restriction_disabled");
 
             await using (var optionalFactory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
             {
