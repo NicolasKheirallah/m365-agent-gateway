@@ -192,9 +192,10 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   markers; app deleted (`204`, zero residual app/SP), temp secrets/config/data removed. Successful
   callback verifier scrub and revocation now live-validated. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+- **Thirteenth run, live Gateway.Administrator Entra-role onboarding and removal:** ephemeral API/public client apps with `access_as_user` scope and user role `Gateway.Administrator` assigned to the signed-in admin; Avarante Chrome profile completed loopback PKCE, decoded token claims had exact API client-ID `aud`, matching `tid`/`oid`/`azp`, `scp=access_as_user`, and role; gateway with bootstrap disabled accepted it for `/api/admin/overview` (`200`), connections list (`200`) and fixture connection create (`201`), while `/mcp` returned `403`. Removed role assignment; immediate refresh showed Entra propagation delay, next refreshed token had no role and both `/api/admin/overview` and `/mcp` returned `401`. Gateway stopped; grant/SPs/apps deleted (`204`, apps `404` after); temp tokens/data removed; no mail/Teams side effect. Administrator role onboarding and role-removal enforcement are now live-validated. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
 - **Still live-unverified:** broader Teams workflows (replies/attachments/edits/deletes);
   managed-identity credential kind (no Azure endpoint on this non-Azure host);
-  Gateway.Administrator Entra-role onboarding; Conditional Access/MFA challenge/denial paths;
+  Conditional Access/MFA challenge/denial paths;
   wrong-tenant rejection; other tenants/LLMs; multi-replica coordination/rate limiting;
   reverse-proxy trusted headers; Work IQ; and Docker/Compose/Kubernetes/CI execution.
 

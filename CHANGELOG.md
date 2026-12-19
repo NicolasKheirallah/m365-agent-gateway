@@ -247,6 +247,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Documentation style pass across tracked Markdown: normalized prose and heading em dashes, converted list leads to colons, replaced padded wording ("additionally", "actionable", "robust"-class terms where they carried no technical meaning), tightened the README readiness summary, and corrected stale test counts in README/FEATURES. Preserved tables, fenced code, commands, links, quoted gateway error text and historical validation records.
 
+- Live validation: thirteenth private-tenant run validated `Gateway.Administrator` Entra-role onboarding and role-removal enforcement using dedicated ephemeral apps in the Avarante Chrome profile. Role-bearing token passed live signature/issuer/audience/tenant/client/scope/role checks, accessed `/api/admin/overview` and connections (`200`), created a fixture connection (`201`), and was refused by `/mcp` (`403`). Removing the role assignment produced a token without `roles` after propagation; the same gateway returned `401` on admin and MCP endpoints. All temporary grants/apps/SPs and data were removed; no tenant write side effect remained. Updated live report, scorecard, gates, features and inventory.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

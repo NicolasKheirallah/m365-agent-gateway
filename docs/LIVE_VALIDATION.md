@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Twelve sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Thirteen sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -403,6 +403,42 @@ Entra consent page, authorization code, or token exchange was involved.
 - **Coverage:** successful-code callback atomic verifier scrub is now live-validated, alongside
   the eleventh-run denied-callback scrub, tenth-run expired-request maintenance scrub, and
   eighth-run session expiry scrub. Real MFA/Conditional Access challenge/denial,
-  wrong-tenant/issuer tokens, Gateway.Administrator Entra-role tokens, managed identity, other
+  wrong-tenant/issuer tokens, managed identity, other
   tenants and multi-node runtime remain live-unverified. Overall status remains
   **not production-ready**.
+
+## Thirteenth run: live Gateway.Administrator Entra-role onboarding and role removal (2026-12-19, 09:09–09:13 UTC)
+
+- **Setup:** dedicated ephemeral single-tenant API app and public client app, both deleted after
+  the run. The API app exposed delegated scope `access_as_user` and a user app role
+  `Gateway.Administrator`; Graph supplied a delegated permission grant and a role assignment to
+  the signed-in administrator. The public client used loopback port 5099 and PKCE S256 with no
+  client secret.
+- **Browser authorization:** the existing `Avarante` Chrome profile completed authorization for
+  the signed-in administrator without credentials entering the gateway. The one-time code was
+  redeemed at the live Entra token endpoint. Decoded claims confirmed:
+  `aud = <API-app-GUID>`, matching `tid`, `oid`, `azp`, `scp=access_as_user`, and
+  `roles=["Gateway.Administrator"]`, with a 3675-second lifetime.
+- **Gateway:** isolated local Release process on loopback 5097 with fresh `/tmp` SQLite data,
+  built-in policy engine, bootstrap disabled, `Gateway:Entra:GatewayAudience` set to the exact API
+  client-ID GUID, and the allowed tenant/client lists restricted to this ephemeral setup.
+- **Positive admin path:** the live role-bearing token returned HTTP `200` with JSON from
+  `GET /api/admin/overview` and `GET /api/admin/connections`; `POST /api/admin/connections`
+  returned `201` with a `conn_…` identifier for a fixture connection, and the following list
+  contained that fixture. Sending the same token to `/mcp` returned `403`, so administrator
+  role tokens did not become agent credentials.
+- **Role removal:** deleting the Entra app-role assignment returned `204`. One immediate refresh
+  still returned a new access token with the old role claim while Entra propagated the change.
+  After a short wait, a refreshed token had no `roles` claim. The same gateway process then
+  returned HTTP `401` with `WWW-Authenticate: Bearer` for that token on both
+  `/api/admin/overview` and `/mcp`, confirming that role enforcement used the validated token
+  claims rather than cached authorization state.
+- **Cleanup:** gateway stopped and port closed; delegated grant, both service principals and both
+  applications deleted (`204` each; subsequent application reads returned `404`); temporary
+  callback server, token/state/PKCE files and SQLite data removed; callback window closed. No
+  email, Teams message, or tenant configuration change remained.
+- **Coverage:** `Gateway.Administrator` Entra token validation, admin-role onboarding with
+  bootstrap disabled, administrator/agent surface separation, and role-removal denial are now
+  live-validated. MFA/Conditional Access challenge-denial, wrong-tenant/issuer tokens, managed
+  identity, other tenants, Work IQ, broader Teams workflows and runtime deployment remain
+  live-unverified. Overall status remains **not production-ready**.
