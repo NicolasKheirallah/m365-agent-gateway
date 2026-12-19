@@ -80,6 +80,51 @@ been exercised in this environment.
   the proxy peer IP/CIDR range, otherwise all users share one bucket. Untrusted clients cannot
   spoof the header. Add ingress/proxy rate limits too.
 
+## Production hardening checklist (opt-in controls)
+
+These controls are verified offline or in production-mode integration tests. They do not replace
+tenant-side Conditional Access, network policy, backups, monitoring or an independent review.
+
+1. **Review `/api/admin/security` findings.** In Production the gateway reports high
+   `bootstrap_admin_production` when a local bootstrap administrator is enabled, high
+   `data_protection_unprotected_key_ring` when no key-ring certificate path is set, medium
+   `data_protection_key_ring_requirement_not_enforced` when a certificate is set without startup
+   enforcement, medium `agent_key_lifetime_unbounded` when `AgentKeys:MaxAgeDays=0`, low
+   `agent_key_source_restriction_disabled` when `AllowedSourceCidrs` is empty, and low
+   `agent_concurrency_limit_disabled` when `Concurrency:MaxInFlightPerAgent=0`. Resolve or record
+   a time-bounded risk acceptance for each finding.
+2. **Protect the Data Protection key ring with a PKCS#12 certificate.** Mount a secret containing
+   an RSA private-key certificate and set `Gateway__DataProtection__CertificatePath` and
+   `Gateway__DataProtection__CertificatePassword`, then set
+   `Gateway__DataProtection__RequireEncryptedKeyRing=true`. Startup rejects missing, expired,
+   wrong-password or non-private-key certificate configurations without echoing the password.
+   Linux/Windows use ephemeral key-store flags; macOS uses its default key store. New key-ring
+   elements use `encryptedKey`; existing items are not automatically re-encrypted. Before retiring
+   an old key, expire/revoke protected token caches and plan re-encryption of any still-needed
+   protected values.
+3. **Verify data-directory permissions.** The gateway applies owner-only `0700` only when it
+   creates the Unix data directory. It never chmods a pre-existing or mounted directory; startup
+   warns when an existing Unix directory allows group/other access or cannot be inspected. Restrict
+   the directory, SQLite database, WAL/SHM files, keys and backups to the service account and
+   authorized backup operators. Windows ACLs are always operator-managed.
+4. **Bound local agent keys.** Set `Gateway__AgentKeys__MaxAgeDays` to a bounded rotation interval
+   (`0..3650`; default `0` disables expiry) and, where agents have stable egress, configure sorted
+   `Gateway__AgentKeys__AllowedSourceCidrs__0`, `__1`, etc. with exact IPv4/IPv6 addresses or CIDR
+   prefixes. Expired keys fail `agent_key_expired`; disallowed sources fail
+   `agent_source_not_allowed`; both return generic `401` and persist `auth.failure` audit events.
+   Rotate through the administrator API: replacement keys authenticate and old keys remain `401`.
+   These are global policies; per-agent lifetimes/CIDRs are not implemented.
+5. **Bound concurrent work per agent.** Set `Gateway__Concurrency__MaxInFlightPerAgent` to a small
+   positive value (accepted `0..1000`; default `0` disabled). Excess concurrent MCP requests fail
+   fast with `rate_limited` / `agent_concurrency_limited` and `retryAfterSeconds=1`; the lease is
+   released after completion, failure or cancellation. The limiter and policy rate limiter are
+   process-local, fixed-minute counters are not distributed, and Graph `Retry-After` backoff is not
+   automatic. Multi-replica deployments need a distributed limiter/front door.
+6. **Re-run verification after changes.** Restart in the target environment, inspect the findings
+   again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
+   not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,
+   multi-node coordination or production approval.
+
 ## Change management
 
 - Policies are versioned. Save a new version with a change note; old versions stay in history and

@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added operations runbook "Production hardening checklist (opt-in controls)" covering Production security findings, PKCS#12 key-ring encryption/clearance of existing items, data-directory ownership/warnings, global agent-key max age/source CIDRs/rotation audit, process-local per-agent concurrency bound, and re-verification limits. No test-count change (133 tests / Security 91); all docs verifiers pass.
+
 - Added non-mutating Unix data-directory permission inspection: existing configured directories with any group/other bits (or failed inspection) emit startup warning; owner-only 0700 does not. Helper `HasGroupOrOtherAccess` tested for 0700/0750-style/other-read. Backend 133 tests (91 Security); update counts/evidence/auth/deployment/ADR/inventory/changelog.
 
 - Production `/api/admin/security` now emits low `agent_concurrency_limit_disabled` when MaxInFlightPerAgent=0, recommending bounded value and distributed limiter for replicas. Extend Production overview test; verified encrypted Production host with MaxInFlight=4 omits finding. 132 backend tests (90 Security); update deployment/readme/threat/inventory/changelog; no count change.
