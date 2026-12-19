@@ -241,3 +241,13 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   exception.
 - **Limit/cleanup:** temp process stopped and data removed; no tenant resource changed. This does
   not replace MFA/Conditional Access denial or genuine second-tenant/wrong-issuer v2 validation.
+
+### Local Release Host and MCP Origin filtering smoke (2026-12-19)
+
+- **Result:** passed on an isolated Release Kestrel server (`127.0.0.1:5094`, Development, temp data,
+  server content root so strict `appsettings.json` applies).
+- **Observed:** `Host: attacker.example` → `400`; `Host: localhost` `/health/live` → `200`;
+  `/mcp` with foreign Origin → `403 forbidden_origin` and `no-store`; opaque `Origin: null` → `403`;
+  exact same request/Origin (`127.0.0.1:5094`) without token → `401`; no Origin → `401`. No
+  unhandled log error. Process stopped, port closed and temp data removed.
+- **Limit:** local Kestrel smoke; Docker/Helm runtime remains unverified.

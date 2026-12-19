@@ -117,6 +117,7 @@ app.UseExceptionHandler(errorApp =>
     });
 });
 
+app.UseHostFiltering();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<McpOriginValidationMiddleware>();
 app.UseDefaultFiles();
