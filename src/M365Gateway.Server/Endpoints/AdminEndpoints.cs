@@ -992,6 +992,13 @@ public static class AdminEndpoints
                 "Gateway:AgentKeys:AllowedSourceCidrs is empty. A copied local agent key is accepted from any source address that can reach the gateway.",
                 "Where agents use stable egress addresses, configure AllowedSourceCidrs with exact IPv4/IPv6 addresses or CIDR prefixes and keep tokens short-lived."));
         }
+        if (environment.IsProduction() && settings.Value.Concurrency.MaxInFlightPerAgent == 0)
+        {
+            findings.Add(new FindingView("low", "agent_concurrency_limit_disabled",
+                "No per-agent in-flight MCP concurrency limit is configured",
+                "Gateway:Concurrency:MaxInFlightPerAgent is zero (disabled). One authenticated agent can occupy an unbounded number of concurrent tool executions in this process, contending for database, provider and approval resources.",
+                "Set Gateway:Concurrency:MaxInFlightPerAgent to a bounded value (for example 4), monitor ledgers, and use a distributed gateway/limiter for multi-replica deployments."));
+        }
 
         foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))
         {

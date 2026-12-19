@@ -149,6 +149,8 @@ Environment variables use double underscores for configuration sections. See
   `rate_limited` / `agent_concurrency_limited` and error detail `retryAfterSeconds=1` (no HTTP
   header); distinct agents have independent gates. Both limiters are process-local and do not
   coordinate across replicas; automatic downstream Graph Retry-After backoff is not implemented.
+  In Production `/api/admin/security` reports low `agent_concurrency_limit_disabled` while
+  `MaxInFlightPerAgent=0`.
 
 - **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
   enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or

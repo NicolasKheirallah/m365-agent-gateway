@@ -184,7 +184,7 @@ do not imply live Microsoft verification.
   only and are never logged or returned.
 - **Admin console** uses `sessionStorage` (not `localStorage`) and bearer headers (no cookies).
   Responses are protected by strict security headers. Admin UI and API are not a substitute for
-  tenant-side security controls. Production `/api/admin/security` highlights enabled bootstrap keys, unencrypted/unenforced Data Protection key rings and unbounded local agent-key lifecycle settings.
+  tenant-side security controls. Production `/api/admin/security` highlights enabled bootstrap keys, unencrypted/unenforced Data Protection key rings, unbounded local agent-key lifecycle settings and disabled per-agent in-flight concurrency limits.
 - **Approvals** are human decisions bound to the exact call; replay/substitution/policy-version
   changes do not reuse an approved binding.
 - **At-rest protection**: approval arguments and encrypted token caches use ASP.NET Core Data Protection. An optional PKCS#12 certificate encrypts new key-ring elements (`ProtectKeysWithCertificate`), with optional startup enforcement and validity checks. Newly created Unix data directories are restricted to `0700`; pre-existing directories and Windows ACLs remain operator-managed. Unencrypted key rings remain the default unless configured.

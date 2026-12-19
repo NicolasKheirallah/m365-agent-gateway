@@ -81,6 +81,10 @@ public sealed class DiagnosticsAndSecurityOverviewTests
             .SingleOrDefault(item => item.GetProperty("code").GetString() == "agent_key_source_restriction_disabled");
         Assert.Equal("low", keySourceFinding.GetProperty("severity").GetString());
         Assert.Contains("AllowedSourceCidrs", keySourceFinding.GetProperty("remediation").GetString(), StringComparison.Ordinal);
+        var concurrencyFinding = document.RootElement.GetProperty("findings").EnumerateArray()
+            .SingleOrDefault(item => item.GetProperty("code").GetString() == "agent_concurrency_limit_disabled");
+        Assert.Equal("low", concurrencyFinding.GetProperty("severity").GetString());
+        Assert.Contains("MaxInFlightPerAgent", concurrencyFinding.GetProperty("remediation").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
