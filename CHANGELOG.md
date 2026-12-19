@@ -205,6 +205,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added OAuth callback session-issuance audit-failure rollback test: callback fails without exposing a session token, rolls back DelegatedSessions and delegated.session_issued, but keeps the one-time request consumed and PKCE verifier cleared; chain valid. Clearing failure still rejects replay of the consumed state with no second exchange/session (89 backend tests / 49 Security total).
 
+- Stabilized command-palette Playwright test by waiting for the filtered Agents option to be marked `aria-selected=true` before pressing Enter, preventing navigation-before-filter race; full verify-ui passes (25 Vitest, 13 Playwright, 0 Axe violations on 6 surfaces, 13 refreshed screenshots).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

@@ -22,6 +22,7 @@ test.describe('Agent Gateway admin console', () => {
     const search = page.getByLabel('Search commands');
     await expect(search).toBeFocused();
     await search.fill('Agents');
+    await expect(page.getByRole('option', { name: /Agents/ }).first()).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/admin\/agents$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
