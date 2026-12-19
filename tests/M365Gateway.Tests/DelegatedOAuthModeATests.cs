@@ -98,6 +98,43 @@ public sealed class DelegatedOAuthModeATests
         Assert.True(recovery.Id > 0);
     }
 
+    [Fact]
+    public async Task Session_revocation_rolls_back_when_audit_append_fails()
+    {
+        var auditSwitch = new AuditFailureSwitch();
+        var f = CreateFixture(auditSwitch: auditSwitch);
+        using var _ = f.Factory;
+        var reg = await CreateDelegatedRegistrationAsync(f.Factory);
+        var token = await IssueSessionAsync(f.Factory, f, reg.AgentId);
+        using var scope = f.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var row = await db.DelegatedSessions.AsNoTracking().SingleAsync(s => s.TokenHash == DelegatedSessionTokens.HashToken(token));
+
+        auditSwitch.Fail = true;
+        var oauth = scope.ServiceProvider.GetRequiredService<DelegatedOAuthService>();
+        var failed = await oauth.RevokeAsync(row.Id, "fixture-admin", "Rollback fixture revoke", CancellationToken.None);
+        Assert.False(failed.Success);
+        Assert.Equal("revocation_failed", failed.ErrorCode);
+        db.ChangeTracker.Clear();
+        var afterFailure = await db.DelegatedSessions.AsNoTracking().SingleAsync(s => s.Id == row.Id);
+        Assert.Null(afterFailure.RevokedAt);
+        Assert.Equal(RecordingDelegatedOAuthClient.FixtureProtectedCache, afterFailure.ProtectedTokenCache);
+        Assert.False(string.IsNullOrEmpty(afterFailure.MsalAccountId));
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(e => e.EventType == "delegated.session_revoked"));
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+        Assert.True((await audit.VerifyChainAsync()).Valid);
+
+        auditSwitch.Fail = false;
+        var retried = await oauth.RevokeAsync(row.Id, "fixture-admin", "Retry after audit recovery", CancellationToken.None);
+        Assert.True(retried.Success);
+        db.ChangeTracker.Clear();
+        var afterRetry = await db.DelegatedSessions.AsNoTracking().SingleAsync(s => s.Id == row.Id);
+        Assert.NotNull(afterRetry.RevokedAt);
+        Assert.Equal(string.Empty, afterRetry.ProtectedTokenCache);
+        Assert.Equal(string.Empty, afterRetry.MsalAccountId);
+        Assert.True(await db.AuditEvents.AsNoTracking().AnyAsync(e => e.EventType == "delegated.session_revoked" && e.ApprovalId == null && e.AgentId == reg.AgentId));
+    }
+
     private static async Task<Registration> CreateDelegatedRegistrationAsync(
         TestGatewayFactory factory,
         string tenantId = TenantA,

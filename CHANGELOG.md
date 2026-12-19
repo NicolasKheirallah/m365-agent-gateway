@@ -201,6 +201,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Added OAuth authorization-start audit-failure rollback test: with switchable audit wrapper failing append, authorize endpoint returns non-redirect failure, no DelegatedOAuthRequests row or delegated.authorization_requested audit event commits, chain remains valid, and clearing failure allows a bounded recovery append (87 backend tests / 47 Security total).
 
+- Added OAuth session revoke audit-failure rollback test: when audit append fails, revoke returns `revocation_failed`, session remains unrevoked with encrypted cache/account id intact and no `delegated.session_revoked` event; chain valid. Clearing failure lets the same service revoke successfully, scrubbing cache/account id and appending the event (88 backend tests / 48 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
