@@ -233,6 +233,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Hardened Entra authority configuration: startup rejects missing/non-HTTPS `Gateway:Entra:AuthorityHost`, credentials/userinfo, query, fragment or extra path (must be explicit HTTPS origin); new `EntraAuthorityValidation` unit test covers valid tenant-cloud origins and invalid forms (90 backend tests / 50 Security total).
 
+- Full UI regression re-verified after startup HTTPS authority hardening: 25 Vitest across 7 files, 13 Playwright E2E, 0 Axe violations on 6 surfaces, 13 screenshots refreshed; backend 90 tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
