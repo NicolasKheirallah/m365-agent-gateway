@@ -20,3 +20,4 @@ the current evidence state.
 | [0012](0012-work-iq-integration-boundary.md) | Work IQ integration boundary, read-only first, explicit Work IQ audience and deferred until billing and permission controls are implemented | Proposed; deferred from alpha |
 | [0013](0013-key-ring-encryption-and-agent-key-lifecycle.md) | Optional PKCS#12 key-ring encryption plus global agent-key max age/CIDR and Production diagnostics | Accepted for alpha; opt-in, offline-verified |
 | [0014](0014-scoped-approver-and-auditor-roles.md) | Fixed Gateway.Auditor/Approver roles, priority, endpoint capabilities, self-approval guard and residual role limits | Accepted for alpha; offline-verified, optional global roles |
+| [0015](0015-global-allowlist-guards.md) | Optional global Mode A user-object-ID and outbound email recipient-domain allowlists, validation, placement and parity limits | Accepted for alpha; offline-verified, global static config only |

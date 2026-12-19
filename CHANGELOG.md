@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added ADR 0015 documenting optional global Mode A delegated-user GUID allowlist and outbound email recipient-domain allowlist, parser/config validation, enforcement ordering, audit/diagnostics behavior and scope/parity limits. Updated ADR index/count, roadmap progress and changelog. 145 backend tests (103 Security) unchanged; static verifiers pass.
+
 - Production `/api/admin/security` now emits medium `delegated_user_allowlist_disabled` when Mode A interactive delegated OAuth is enabled with empty AllowedUserObjectIds, remediation naming GUID allowlist/per-agent limitation; omitted once valid GUID configured. Added Production integration test. Backend 145 tests (103 Security); update TT-07/THR-04/counts/auth/deployment/ops/readme/inventory/evidence/changelog.
 
 - Reordered Mode A callback checks so nonempty AllowedUserObjectIds rejects a nonmatching validated user before consent-completeness, preventing inconsistent consent_incomplete classification; test fixture with empty GrantedScopes asserts user-not-allowed audit/no session and no consent audit. Backend 144 tests (102 Security) unchanged; docs/evidence/inventory/changelog updated.

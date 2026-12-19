@@ -77,7 +77,12 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       billing call or gateway integration was attempted; permission-to-tool mapping and billing
       controls remain open. ADR 0012 records the integration boundary and read-only-first decision.
 - [ ] MCP OAuth resource indicator binding; evaluate DPoP; ensure token audience/scope validation
-      matches client flow. Progress (2026-12-19): opt-in RFC 9728 metadata endpoint and MCP
+      matches client flow.
+      Progress (2026-12-19): optional global allowlists added outside policy parity — Mode A
+      delegated Entra user object IDs (rejected before session/token with failure audit) and
+      exact outbound `m365_send_email` recipient domains (denied before approval/rate limit with
+      deny audit); ADR 0015 records validation, global scope and limitations (no per-agent
+      assignment, no BuiltIn/OPA parity, restart/config only). Progress (2026-12-19): opt-in RFC 9728 metadata endpoint and MCP
       `resource_metadata` challenge implemented from canonical `PublicBaseUrl`; resource-indicator
       request binding, dynamic client registration, DPoP and live MCP OAuth client flow remain open.
 - [ ] Multi-tenant agent mapping review (unique client binding limits, tenant allowlists, admin
