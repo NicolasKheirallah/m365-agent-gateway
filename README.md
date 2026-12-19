@@ -177,16 +177,17 @@ do not imply live Microsoft verification.
 ## Security summary
 
 - **Agent keys** are high-entropy, gateway-issued, shown once, and stored as SHA-256 hashes. They
-  cannot access `/api/admin`, OBO connections, or delegated interactive sessions.
+  cannot access `/api/admin`, OBO connections, or delegated interactive sessions. Operators may enable a global maximum key age (expiry audited as `agent_key_expired`, rotation resets the clock) and an IPv4/IPv6 source CIDR allowlist (`agent_source_not_allowed`). These are optional global policies, not per-agent lifetimes or per-agent CIDRs.
 - **Entra user tokens** are validated locally (RS256 only, signature against tenant metadata,
   issuer, audience, lifetime, tenant registration, allowed client, scope, and optional admin role)
   and bound to an agent/connection before use. Raw assertions stay in memory for server-side OBO
   only and are never logged or returned.
 - **Admin console** uses `sessionStorage` (not `localStorage`) and bearer headers (no cookies).
   Responses are protected by strict security headers. Admin UI and API are not a substitute for
-  tenant-side security controls.
+  tenant-side security controls. Production `/api/admin/security` highlights enabled bootstrap keys, unencrypted/unenforced Data Protection key rings and unbounded local agent-key lifecycle settings.
 - **Approvals** are human decisions bound to the exact call; replay/substitution/policy-version
   changes do not reuse an approved binding.
+- **At-rest protection**: approval arguments and encrypted token caches use ASP.NET Core Data Protection. An optional PKCS#12 certificate encrypts new key-ring elements (`ProtectKeysWithCertificate`), with optional startup enforcement and validity checks. Newly created Unix data directories are restricted to `0700`; pre-existing directories and Windows ACLs remain operator-managed. Unencrypted key rings remain the default unless configured.
 - **Audit metadata** is explicit and non-secret. `audit/verify` detects modification or deletion in
   the middle of the chain that was not consistently rewritten; it cannot stop a database
   administrator from rewriting the whole chain. See [THREAT_MODEL.md](THREAT_MODEL.md).
