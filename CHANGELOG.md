@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Recorded the actual test-project command (StaticWebAssetsEnabled=false) in scorecard executed evidence and added later backend-hardening snapshot to docs/product/FEATURE_INVENTORY.md (147/105) without rewriting historical product-audit 90-test snapshot; linked newer controls to architecture inventory/matrix. Static verifiers pass; no code/test change.
+
 - Added Security regression for AdminTenantIds pinning on scoped roles: approver and auditor tokens from another explicitly allowed onboarding tenant return401, pinned approver lists approvals200. Backend147 tests (105 Security); update counts/evidence/auth/inventory/changelog.
 
 - Strengthened recipient allowlist regression: seed a valid Approved external-recipient binding via ApprovalService, then call m365_send_email through MCP; guard denies recipient_domain_not_allowed and binding remains Approved with ConsumedAt null, proving tightened guard runs before approval lookup/consume. Backend146 tests (104 Security) unchanged; update TT13/inventory/deployment/ADR15/operations/changelog.
