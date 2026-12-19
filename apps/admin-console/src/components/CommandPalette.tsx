@@ -25,7 +25,11 @@ export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteP
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return commands;
-    return commands.filter((command) => `${command.label} ${command.group}`.toLowerCase().includes(normalized));
+    const terms = normalized.split(/\s+/).filter(Boolean);
+    return commands.filter((command) => {
+      const haystack = `${command.label} ${command.group} ${command.hint ?? ''}`.toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
   }, [commands, query]);
 
   useEffect(() => {
@@ -41,6 +45,16 @@ export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteP
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
+
+  const grouped = useMemo(() => {
+    const result: Array<{ group: string; items: Array<{ command: PaletteCommand; index: number }> }> = [];
+    filtered.forEach((command, index) => {
+      const existing = result.find((entry) => entry.group === command.group);
+      if (existing) existing.items.push({ command, index });
+      else result.push({ group: command.group, items: [{ command, index }] });
+    });
+    return result;
+  }, [filtered]);
 
   const run = (command: PaletteCommand | undefined) => {
     if (!command) return;
@@ -81,31 +95,67 @@ export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteP
               />
               <kbd>Esc</kbd>
             </div>
-            <ul id="command-results" className="command-results" role="listbox" aria-label="Commands">
-              {filtered.length === 0 && <li className="command-empty">No pages or actions match “{query}”.</li>}
-              {filtered.map((command, index) => (
-                <li key={command.id} role="option" aria-selected={index === activeIndex} id={`command-${command.id}`}>
-                  <button
-                    type="button"
-                    className={`command-item ${index === activeIndex ? 'active' : ''}`}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => run(command)}
-                  >
-                    <span className="command-icon" aria-hidden="true">
-                      {command.icon}
-                    </span>
-                    <span className="command-copy">
-                      <span>{command.label}</span>
-                      <small>{command.hint ?? command.group}</small>
-                    </span>
-                    {index === activeIndex && <ArrowEnterRegular aria-hidden="true" />}
-                  </button>
-                </li>
+            <div id="command-results" className="command-results" role="listbox" aria-label="Commands">
+              {filtered.length === 0 && (
+                <div className="command-empty">
+                  <strong>No matches for “{query}”</strong>
+                  <span>Try a page name such as Agents, Policies, or Activity.</span>
+                </div>
+              )}
+              {grouped.map((entry) => (
+                <div className="command-group" key={entry.group} role="group" aria-label={entry.group}>
+                  <p className="command-group-title">{entry.group}</p>
+                  {entry.items.map(({ command, index }) => (
+                    <div
+                      key={command.id}
+                      role="option"
+                      aria-selected={index === activeIndex}
+                      id={`command-${command.id}`}
+                      className={`command-item ${index === activeIndex ? 'active' : ''}`}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => run(command)}
+                    >
+                      <span className="command-icon" aria-hidden="true">
+                        {command.icon}
+                      </span>
+                      <span className="command-copy">
+                        <span>{highlight(command.label, query)}</span>
+                        <small>{command.hint ?? command.group}</small>
+                      </span>
+                      {index === activeIndex && <ArrowEnterRegular aria-hidden="true" />}
+                    </div>
+                  ))}
+                </div>
               ))}
-            </ul>
+            </div>
+            <div className="command-footer" aria-hidden="true">
+              <span>
+                <kbd>↑</kbd> <kbd>↓</kbd> navigate
+              </span>
+              <span>
+                <kbd>Enter</kbd> open
+              </span>
+              <span>
+                <kbd>Esc</kbd> close
+              </span>
+            </div>
           </DialogContent>
         </DialogBody>
       </DialogSurface>
     </Dialog>
+  );
+}
+
+function highlight(label: string, query: string): React.ReactNode {
+  const term = query.trim();
+  if (!term) return label;
+  const index = label.toLowerCase().indexOf(term.toLowerCase());
+  if (index < 0) return label;
+  return (
+    <>
+      {label.slice(0, index)}
+      <mark>{label.slice(index, index + term.length)}</mark>
+      {label.slice(index + term.length)}
+    </>
   );
 }

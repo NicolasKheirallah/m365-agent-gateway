@@ -119,7 +119,8 @@ describe('SecurityPage delegated sessions', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByText('Revoked')).toBeInTheDocument();
     expect(screen.getByText(/Lost laptop/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Revoke delegated session for delegated.user@contoso.example' })).toBeDisabled();
+    // Fluent restores the page from its modal aria-hidden wrapper just after the dialog unmounts.
+    expect(await screen.findByRole('button', { name: 'Revoke delegated session for delegated.user@contoso.example' })).toBeDisabled();
 
     await user.click(screen.getByLabelText('Filter delegated sessions by agent'));
     await user.click(await screen.findByRole('option', { name: 'Delegated fixture agent' }));

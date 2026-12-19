@@ -1,5 +1,7 @@
 # Screen-by-screen review
 
+> **Historical baseline — superseded 2026-12-19.** This review describes the pre-redesign console. The current before/after assessment for every major surface is [SCREEN_BY_SCREEN_AUDIT.md](SCREEN_BY_SCREEN_AUDIT.md); the evaluated outcome is [DESIGN_SCORECARD.md](DESIGN_SCORECARD.md). The old screenshots referenced below have been replaced by post-redesign captures in [docs/screenshots](../screenshots/README.md).
+
 **Date:** 2026-12-19. Sources: page components in `apps/admin-console/src/pages/`, screenshots in
 [docs/screenshots](../screenshots/README.md) (synthetic demo data, light theme unless noted).
 Effort uses the inventory scale (XS < 1 day, S 1–3, M 4–10, L 2–4 weeks). Shared problems (tokens,

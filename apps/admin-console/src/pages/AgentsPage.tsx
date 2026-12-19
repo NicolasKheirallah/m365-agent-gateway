@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Badge,
   Button,
@@ -9,27 +9,71 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  DrawerBody,
+  DrawerHeader,
+  DrawerHeaderTitle,
   Dropdown,
   Input,
+  Menu,
+  MenuDivider,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
   MessageBar,
   MessageBarBody,
   Option,
+  OverlayDrawer,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
   Textarea,
+  Tooltip,
 } from '@fluentui/react-components';
 import {
   Add24Regular,
   ArrowClockwise24Regular,
+  Bot24Regular,
+  CheckmarkCircle24Regular,
   Copy24Regular,
+  Dismiss24Regular,
   Key24Regular,
+  MoreHorizontal24Regular,
   Search24Regular,
+  Shield24Regular,
 } from '@fluentui/react-icons';
-import { EmptyPanel, ErrorPanel, LoadingPanel, PageIntro, PermissionChips, StatusBadge } from '../components/Feedback';
+import { Link } from 'react-router-dom';
+import {
+  EmptyPanel,
+  ErrorPanel,
+  PageHeader,
+  PermissionChips,
+  StatusBadge,
+} from '../components/Feedback';
+import { CopyButton, InlineLoader, TableSkeleton } from '../components/Primitives';
 import { apiGet, apiPost, apiPut, errorMessage } from '../lib/api';
-import { authModeLabel, formatDateTime, formatTime, initials, sentenceCase } from '../lib/format';
-import { useAsync, useRefreshEvent } from '../lib/hooks';
+import {
+  authModeLabel,
+  formatDateTime,
+  formatTime,
+  initials,
+  sentenceCase,
+} from '../lib/format';
+import { useAsync, type AsyncState } from '../lib/hooks';
 import { policyAllowsTool } from '../lib/policyTools';
-import type { AgentSecretResponse, AgentView, ConnectionView, PolicyView, ToolView, ToolsResponse } from '../lib/types';
+import type {
+  AgentSecretResponse,
+  AgentView,
+  AuditPageResponse,
+  ConnectionView,
+  PolicyView,
+  ToolView,
+  ToolsResponse,
+} from '../lib/types';
 
 interface AgentFormState {
   name: string;
@@ -44,6 +88,17 @@ interface AgentFormState {
 }
 
 type AgentAction = { kind: 'disable' | 'enable' | 'revoke' | 'rotate'; agent: AgentView };
+type SortDirection = 'ascending' | 'descending';
+type AgentSortKey = 'name' | 'status' | 'connection' | 'policy' | 'tools' | 'activity';
+
+const WIZARD_STEPS = [
+  { title: 'Agent profile', hint: 'Name, owner, and purpose' },
+  { title: 'Client configuration', hint: 'Client type used by the agent' },
+  { title: 'Authentication', hint: 'Connection, mode, and client binding' },
+  { title: 'Tenant access & tools', hint: 'Tenant scope and least-privilege tools' },
+  { title: 'Policy & audit', hint: 'Policy assignment and audit metadata' },
+  { title: 'Review & create', hint: 'Confirm effective access' },
+] as const;
 
 export function AgentsPage() {
   const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
@@ -52,8 +107,11 @@ export function AgentsPage() {
   const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), []);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sort, setSort] = useState<{ key: AgentSortKey; dir: SortDirection }>({ key: 'name', dir: 'ascending' });
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<AgentView | null>(null);
+  const [step, setStep] = useState(0);
   const [form, setForm] = useState<AgentFormState>(emptyForm());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
@@ -64,36 +122,104 @@ export function AgentsPage() {
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [pageNotice, setPageNotice] = useState<string | undefined>(undefined);
 
+  const inspectorEvents = useAsync<AuditPageResponse>(
+    (signal) => {
+      if (!inspectedId) return Promise.resolve({ items: [], total: 0, limit: 5, offset: 0 });
+      const params = new URLSearchParams({ agentId: inspectedId, limit: '5', offset: '0' });
+      return apiGet<AuditPageResponse>(`/api/admin/audit?${params.toString()}`, signal);
+    },
+    [inspectedId],
+    { clearOnDepsChange: true },
+  );
+
   const reloadAll = useCallback(() => {
     agents.reload();
     connections.reload();
     policies.reload();
     tools.reload();
-  }, [agents, connections, policies, tools]);
-  useRefreshEvent(reloadAll);
+    inspectorEvents.reload();
+  }, [agents.reload, connections.reload, policies.reload, tools.reload, inspectorEvents.reload]);
+
+  useEffect(() => {
+    const onRefresh = () => reloadAll();
+    window.addEventListener('m365-admin-refresh', onRefresh);
+    return () => window.removeEventListener('m365-admin-refresh', onRefresh);
+  }, [reloadAll]);
 
   const loading = agents.loading && !agents.data;
   const fatalError = agents.error && !agents.data ? agents.error : undefined;
   const connectionList = connections.data ?? [];
   const policyList = policies.data ?? [];
   const toolList = tools.data?.tools ?? [];
-  const connectionById = useMemo(() => new Map(connectionList.map((c) => [c.id, c])), [connectionList]);
-  const policyById = useMemo(() => new Map(policyList.map((p) => [p.id, p])), [policyList]);
+  const connectionById = useMemo(() => new Map(connectionList.map((connection) => [connection.id, connection])), [connectionList]);
+  const policyById = useMemo(() => new Map(policyList.map((policy) => [policy.id, policy])), [policyList]);
+  const toolByTitle = useMemo(() => new Map(toolList.map((tool) => [tool.name, tool.title])), [toolList]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return (agents.data ?? []).filter((agent) => {
+    const statusOrder: Record<string, number> = { active: 0, disabled: 1, revoked: 2 };
+    const list = (agents.data ?? []).filter((agent) => {
       if (statusFilter !== 'all' && agent.status !== statusFilter) return false;
       if (!query) return true;
-      return `${agent.name} ${agent.description} ${agent.owner} ${agent.id} ${agent.policyName ?? ''} ${agent.connectionName ?? ''}`
+      return `${agent.name} ${agent.description} ${agent.owner} ${agent.id} ${agent.policyName ?? ''} ${agent.connectionName ?? ''} ${agent.allowedTools.join(' ')}`
         .toLowerCase()
         .includes(query);
     });
-  }, [agents.data, search, statusFilter]);
+    const direction = sort.dir === 'ascending' ? 1 : -1;
+    return [...list].sort((left, right) => {
+      let comparison = 0;
+      switch (sort.key) {
+        case 'name':
+          comparison = left.name.localeCompare(right.name);
+          break;
+        case 'status':
+          comparison = (statusOrder[left.status] ?? 9) - (statusOrder[right.status] ?? 9);
+          break;
+        case 'connection':
+          comparison = (left.connectionName ?? '').localeCompare(right.connectionName ?? '');
+          break;
+        case 'policy':
+          comparison = (left.policyName ?? '').localeCompare(right.policyName ?? '');
+          break;
+        case 'tools':
+          comparison = left.toolCount - right.toolCount;
+          break;
+        case 'activity':
+          comparison = (left.lastUsedAt ?? left.keyRotatedAt ?? left.createdAt).localeCompare(right.lastUsedAt ?? right.keyRotatedAt ?? right.createdAt);
+          break;
+      }
+      return (comparison || left.name.localeCompare(right.name)) * direction;
+    });
+  }, [agents.data, search, sort, statusFilter]);
+
+  const selectedConnection = connectionById.get(form.connectionId);
+  const selectedPolicy = policyById.get(form.policyId);
+  const availableTools = toolList.filter(
+    (tool) => !selectedConnection || tool.supportedAuthenticationModes.includes(selectedConnection.authenticationMode),
+  );
+  const isPolicyAllowed = (tool: ToolView) => !selectedPolicy || policyAllowsTool(selectedPolicy.document, tool.name);
+
+  const toggleSort = (key: AgentSortKey) => {
+    setSort((current) =>
+      current.key === key
+        ? { key, dir: current.dir === 'ascending' ? 'descending' : 'ascending' }
+        : { key, dir: 'ascending' },
+    );
+  };
+
+  const toggleTool = (name: string, checked: boolean) => {
+    setForm((current) => ({
+      ...current,
+      allowedTools: checked
+        ? [...new Set([...current.allowedTools, name])]
+        : current.allowedTools.filter((value) => value !== name),
+    }));
+  };
 
   const openCreate = () => {
     setEditing(null);
-    const defaultConnection = connectionList.find((c) => c.status === 'active') ?? connectionList[0];
+    setStep(0);
+    const defaultConnection = connectionList.find((connection) => connection.status === 'active') ?? connectionList[0];
     const defaultPolicy = policyList[0];
     const compatibleTools = toolList
       .filter(
@@ -106,7 +232,10 @@ export function AgentsPage() {
       ...emptyForm(),
       connectionId: defaultConnection?.id ?? '',
       policyId: defaultPolicy?.id ?? '',
-      allowedTools: compatibleTools.length > 0 ? compatibleTools : toolList.filter((t) => t.operation === 'read').map((t) => t.name),
+      allowedTools:
+        compatibleTools.length > 0
+          ? compatibleTools
+          : toolList.filter((tool) => tool.operation === 'read').map((tool) => tool.name),
     });
     setFormError(undefined);
     setDialogOpen(true);
@@ -114,6 +243,7 @@ export function AgentsPage() {
 
   const openEdit = (agent: AgentView) => {
     setEditing(agent);
+    setStep(0);
     setForm({
       name: agent.name,
       description: agent.description,
@@ -129,18 +259,6 @@ export function AgentsPage() {
     setDialogOpen(true);
   };
 
-  const selectedConnection = connectionById.get(form.connectionId);
-  const selectedPolicy = policyById.get(form.policyId);
-  const availableTools = toolList.filter((tool) => !selectedConnection || tool.supportedAuthenticationModes.includes(selectedConnection.authenticationMode));
-  const isEditable = (tool: ToolView) => !selectedPolicy || policyAllowsTool(selectedPolicy.document, tool.name);
-
-  const toggleTool = (name: string, checked: boolean) => {
-    setForm((current) => ({
-      ...current,
-      allowedTools: checked ? [...new Set([...current.allowedTools, name])] : current.allowedTools.filter((value) => value !== name),
-    }));
-  };
-
   const matchPolicyTools = () => {
     if (!selectedPolicy) return;
     setForm((current) => ({
@@ -151,23 +269,45 @@ export function AgentsPage() {
     }));
   };
 
+  const validateStep = (index: number): string | undefined => {
+    if (index === 0 && !form.name.trim()) return 'A unique agent name is required.';
+    if (index === 2) {
+      if (!form.connectionId) return 'Choose a connection for this agent.';
+      if (selectedConnection?.authenticationMode === 'onBehalfOf' && !form.entraClientId.trim()) {
+        return 'An Entra client application ID is required for an On-Behalf-Of connection.';
+      }
+    }
+    if (index === 3 && form.allowedTools.length === 0) {
+      return 'Assign at least one reviewed tool. An agent with no tools cannot serve useful work.';
+    }
+    if (index === 4 && !form.policyId) return 'Choose a policy for this agent.';
+    return undefined;
+  };
+
+  const nextStep = () => {
+    const validation = validateStep(step);
+    if (validation) {
+      setFormError(validation);
+      return;
+    }
+    setFormError(undefined);
+    setStep((current) => Math.min(WIZARD_STEPS.length - 1, current + 1));
+  };
+
+  const previousStep = () => {
+    setFormError(undefined);
+    setStep((current) => Math.max(0, current - 1));
+  };
+
   const save = async () => {
     setFormError(undefined);
-    if (!form.name.trim()) {
-      setFormError('A unique agent name is required.');
-      return;
-    }
-    if (!form.connectionId || !form.policyId) {
-      setFormError('Choose both a connection and a policy. Active connections and policies are required.');
-      return;
-    }
-    if (form.allowedTools.length === 0) {
-      setFormError('Assign at least one reviewed tool. An agent with no tools cannot serve useful work.');
-      return;
-    }
-    if (selectedConnection?.authenticationMode === 'onBehalfOf' && !form.entraClientId.trim()) {
-      setFormError('An Entra client application ID is required for an On-Behalf-Of connection.');
-      return;
+    for (let index = 0; index < WIZARD_STEPS.length - 1; index += 1) {
+      const validation = validateStep(index);
+      if (validation) {
+        setStep(index);
+        setFormError(validation);
+        return;
+      }
     }
     setSaving(true);
     try {
@@ -188,6 +328,7 @@ export function AgentsPage() {
         setDialogOpen(false);
         setPageNotice(`Updated ${payload.name}. Policy and tool changes take effect on the next request.`);
         agents.reload();
+        inspectorEvents.reload();
       } else {
         const created = await apiPost<AgentSecretResponse>('/api/admin/agents', payload);
         setDialogOpen(false);
@@ -225,6 +366,7 @@ export function AgentsPage() {
         );
       }
       agents.reload();
+      inspectorEvents.reload();
     } catch (error) {
       setActionError(errorMessage(error));
     } finally {
@@ -247,29 +389,61 @@ export function AgentsPage() {
     setCopied(false);
   };
 
+  const requestAction = (kind: AgentAction['kind'], agent: AgentView) => {
+    setActionError(undefined);
+    setConfirmAction({ kind, agent });
+  };
+
+  const inspected = agents.data?.find((agent) => agent.id === inspectedId);
+  const pageActions = (
+    <Button appearance="primary" icon={<Add24Regular />} onClick={openCreate} disabled={connectionList.length === 0 || policyList.length === 0}>
+      New agent
+    </Button>
+  );
+
   return (
     <section className="page" aria-labelledby="agents-heading">
-      <PageIntro
+      <PageHeader
         id="agents-heading"
-        title="Agent identities and tool access"
-        description="Each agent is bound to one connection tenant and one policy. Assign only the tools it needs; keys are shown once and stored as hashes."
-        actions={
-          <Button appearance="primary" icon={<Add24Regular />} onClick={openCreate} disabled={connectionList.length === 0 || policyList.length === 0}>
-            New agent
-          </Button>
+        title="Agents"
+        description="Register agents, bind each to one connection and policy, and manage least-privilege API credentials."
+        actions={pageActions}
+        meta={
+          <>
+            <span>{agents.data ? `${agents.data.length} registered` : 'Loading agents'}</span>
+            {agents.data && <span aria-hidden="true">·</span>}
+            {agents.data && <span>{agents.data.filter((agent) => agent.status === 'active').length} active</span>}
+            {connectionList.length === 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <Link to="/connections" className="text-link">
+                  Create a connection first
+                </Link>
+              </>
+            )}
+            {policyList.length === 0 && connectionList.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <Link to="/policies" className="text-link">
+                  Create a policy first
+                </Link>
+              </>
+            )}
+          </>
         }
       />
       {pageNotice && (
-        <MessageBar intent="success" layout="multiline" className="feedback-bar">
+        <MessageBar intent="success" layout="multiline" className="feedback-bar" role="status">
           <MessageBarBody>{pageNotice}</MessageBarBody>
         </MessageBar>
       )}
       {connections.error && <ErrorPanel title="Connections could not be loaded" message={connections.error} onRetry={connections.reload} />}
       {policies.error && <ErrorPanel title="Policies could not be loaded" message={policies.error} onRetry={policies.reload} />}
-      {agents.error && agents.data && <ErrorPanel title="Agent list refresh failed — showing last loaded data" message={agents.error} onRetry={agents.reload} />}
+      {tools.error && tools.data && <ErrorPanel title="Tool catalog refresh failed — permission previews may be incomplete" message={tools.error} onRetry={tools.reload} />}
+      {agents.error && agents.data && <ErrorPanel title="Agent refresh failed — showing last loaded data" message={agents.error} onRetry={reloadAll} />}
 
-      <div className="panel">
-        <div className="toolbar">
+      <section className="panel table-panel" aria-label="Registered agents">
+        <div className="table-toolbar">
           <div className="toolbar-search">
             <Input
               value={search}
@@ -277,9 +451,10 @@ export function AgentsPage() {
               placeholder="Search agents, owners, policies…"
               aria-label="Search agents"
               contentBefore={<Search24Regular aria-hidden="true" />}
+              className="search-input"
             />
           </div>
-          <div className="toolbar-filters">
+          <div className="table-toolbar-actions">
             <label className="inline-field" htmlFor="agent-status-filter">
               <span>Status</span>
               <Dropdown
@@ -287,7 +462,7 @@ export function AgentsPage() {
                 value={statusLabel(statusFilter)}
                 selectedOptions={[statusFilter]}
                 onOptionSelect={(_, data) => setStatusFilter(data.optionValue ?? 'all')}
-                style={{ minWidth: 140 }}
+                className="compact-dropdown"
               >
                 <Option value="all">All statuses</Option>
                 <Option value="active">Active</Option>
@@ -295,21 +470,38 @@ export function AgentsPage() {
                 <Option value="revoked">Revoked</Option>
               </Dropdown>
             </label>
-            <Button appearance="subtle" icon={<ArrowClockwise24Regular />} onClick={reloadAll} aria-label="Reload agents, connections, policies, and tools">
-              Reload
-            </Button>
+            <Tooltip content="Reload agents, connections, policies, and tools" relationship="description">
+              <Button
+                appearance="subtle"
+                icon={<ArrowClockwise24Regular />}
+                onClick={reloadAll}
+                aria-label="Reload agents, connections, policies, and tools"
+              />
+            </Tooltip>
           </div>
         </div>
-        <div className="toolbar-summary" role="status">
-          Showing {filtered.length} of {agents.data?.length ?? 0} agents
-          {connections.data ? ` · ${connectionList.filter((c) => c.status === 'active').length} active connections` : ''}
-          {policies.data ? ` · ${policyList.length} policies` : ''}
+        <div className="table-summary" role="status">
+          <span>
+            Showing {filtered.length} of {agents.data?.length ?? 0} agents
+            {statusFilter !== 'all' ? ` · ${statusLabel(statusFilter)}` : ''}
+            {search.trim() ? ` · matching “${search.trim()}”` : ''}
+          </span>
+          {connectionList.length > 0 && (
+            <span>
+              {connectionList.filter((connection) => connection.status === 'active').length} active connection{connectionList.filter((connection) => connection.status === 'active').length === 1 ? '' : 's'}
+            </span>
+          )}
         </div>
 
-        {loading && <LoadingPanel label="Loading agents…" />}
-        {fatalError && <ErrorPanel message={fatalError} onRetry={reloadAll} />}
+        {loading && <TableSkeleton label="Loading agents…" rows={4} columns={6} />}
+        {fatalError && (
+          <div className="panel-pad">
+            <ErrorPanel message={fatalError} onRetry={reloadAll} />
+          </div>
+        )}
         {!loading && !fatalError && filtered.length === 0 && (
           <EmptyPanel
+            icon={<Bot24Regular />}
             title={agents.data?.length === 0 ? 'No agents registered' : 'No agents match these filters'}
             description={
               agents.data?.length === 0
@@ -319,7 +511,17 @@ export function AgentsPage() {
                 : 'Clear the search or choose a different status to see more agents.'
             }
             action={
-              connectionList.length > 0 && policyList.length > 0 ? (
+              filtered.length === 0 && agents.data && agents.data.length > 0 ? (
+                <Button
+                  appearance="secondary"
+                  onClick={() => {
+                    setSearch('');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : connectionList.length > 0 && policyList.length > 0 ? (
                 <Button appearance="primary" icon={<Add24Regular />} onClick={openCreate}>
                   New agent
                 </Button>
@@ -329,339 +531,604 @@ export function AgentsPage() {
         )}
         {!loading && !fatalError && filtered.length > 0 && (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Registered agents table">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Agent</th>
-                  <th scope="col">Status &amp; connection</th>
-                  <th scope="col">Policy</th>
-                  <th scope="col">Tools &amp; permissions</th>
-                  <th scope="col">Credential</th>
-                  <th scope="col">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((agent) => (
-                  <tr key={agent.id}>
-                    <td>
-                      <div className="identity-cell">
-                        <span className="agent-avatar" aria-hidden="true">
-                          {initials(agent.name)}
-                        </span>
-                        <div>
-                          <span className="cell-primary">{agent.name}</span>
-                          <span className="cell-secondary">
-                            {agent.id} · {agent.owner || 'Unowned'} · {agent.clientType}
+            <Table className="data-table agents-table" size="small">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell
+                    sortable
+                    sortDirection={sort.key === 'name' ? sort.dir : undefined}
+                    onClick={() => toggleSort('name')}
+                  >
+                    Agent
+                  </TableHeaderCell>
+                  <TableHeaderCell
+                    sortable
+                    sortDirection={sort.key === 'status' ? sort.dir : undefined}
+                    onClick={() => toggleSort('status')}
+                    className="col-status"
+                  >
+                    Status
+                  </TableHeaderCell>
+                  <TableHeaderCell
+                    sortable
+                    sortDirection={sort.key === 'connection' ? sort.dir : undefined}
+                    onClick={() => toggleSort('connection')}
+                  >
+                    Connection &amp; tenant
+                  </TableHeaderCell>
+                  <TableHeaderCell
+                    sortable
+                    sortDirection={sort.key === 'policy' ? sort.dir : undefined}
+                    onClick={() => toggleSort('policy')}
+                  >
+                    Policy &amp; access
+                  </TableHeaderCell>
+                  <TableHeaderCell
+                    sortable
+                    sortDirection={sort.key === 'activity' ? sort.dir : undefined}
+                    onClick={() => toggleSort('activity')}
+                  >
+                    Credential &amp; activity
+                  </TableHeaderCell>
+                  <TableHeaderCell className="col-actions">
+                    <span className="sr-only">Actions</span>
+                  </TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((agent) => {
+                  const access = permissionSummary(agent);
+                  const connection = connectionById.get(agent.connectionId);
+                  return (
+                    <TableRow key={agent.id} className={inspectedId === agent.id ? 'row-selected' : undefined}>
+                      <TableCell>
+                        <div className="identity-cell">
+                          <span className="agent-avatar" aria-hidden="true">
+                            {initials(agent.name)}
                           </span>
-                          {agent.description && <span className="cell-secondary cell-description">{agent.description}</span>}
+                          <div className="identity-copy">
+                            <button
+                              type="button"
+                              className="row-title-button"
+                              onClick={() => setInspectedId(agent.id)}
+                              aria-label={`View details for ${agent.name}`}
+                            >
+                              {agent.name}
+                            </button>
+                            <span className="cell-secondary">
+                              {agent.owner || 'Unowned'} · {agent.clientType}
+                            </span>
+                            {agent.description && <span className="cell-secondary cell-description">{agent.description}</span>}
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <StatusBadge value={agent.status} />
-                      <div className="stack-sm">
-                        <span className="cell-secondary">{agent.connectionName ?? agent.connectionId}</span>
-                        <Badge appearance="outline" color={agent.authenticationMode === 'mockDelegated' ? 'informative' : 'warning'}>
-                          {authModeLabel(agent.authenticationMode)}
-                        </Badge>
-                        <span className="cell-secondary">
-                          {agent.liveVerified ? 'Live verified' : agent.authenticationMode === 'mockDelegated' ? 'Synthetic only' : 'Live unverified'}
+                      </TableCell>
+                      <TableCell className="col-status">
+                        <StatusBadge value={agent.status} />
+                        <span className="cell-secondary">{agent.authenticationMode ? authModeLabel(agent.authenticationMode) : 'Mode unresolved'}</span>
+                        <span className="cell-secondary">{verificationLine(agent)}</span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="cell-primary">{agent.connectionName ?? connection?.name ?? agent.connectionId}</span>
+                        <span className="cell-secondary mono-meta" title={agent.allowedTenants.join(', ')}>
+                          Tenant {agent.allowedTenants.length > 0 ? shortTenant(agent.allowedTenants) : 'not resolved'}
                         </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="cell-primary">{agent.policyName ?? agent.policyId}</span>
-                      <span className="cell-secondary">{agent.entraClientId ? `Entra client ${agent.entraClientId}` : 'No Entra client binding'}</span>
-                    </td>
-                    <td>
-                      <span className="cell-primary">{agent.toolCount} assigned tools</span>
-                      <PermissionChips permissions={agent.delegatedPermissions} />
-                      {agent.applicationPermissions.length > 0 && (
-                        <span className="cell-secondary">Application: {agent.applicationPermissions.join(', ')}</span>
-                      )}
-                    </td>
-                    <td>
-                      <code className="key-prefix" title="Only a prefix is ever displayed after creation">
-                        {agent.keyPrefix}…
-                      </code>
-                      <span className="cell-secondary" title={formatDateTime(agent.keyRotatedAt ?? agent.updatedAt)}>
-                        {agent.keyRotatedAt ? `Rotated ${formatTime(agent.keyRotatedAt)}` : `Created ${formatTime(agent.createdAt)}`}
-                      </span>
-                      {agent.lastUsedAt && <span className="cell-secondary">Last used {formatDateTime(agent.lastUsedAt)}</span>}
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <Button size="small" appearance="subtle" onClick={() => openEdit(agent)} disabled={agent.status === 'revoked'}>
-                          Edit
-                        </Button>
-                        <Button
-                          size="small"
-                          appearance="subtle"
-                          icon={<Key24Regular />}
-                          onClick={() => {
-                            setActionError(undefined);
-                            setConfirmAction({ kind: 'rotate', agent });
-                          }}
-                          disabled={agent.status === 'revoked'}
-                        >
-                          Rotate key
-                        </Button>
-                        {agent.status === 'active' && (
-                          <Button
-                            size="small"
-                            appearance="subtle"
-                            onClick={() => {
-                              setActionError(undefined);
-                              setConfirmAction({ kind: 'disable', agent });
-                            }}
-                          >
-                            Disable
-                          </Button>
+                        {connection && <span className="cell-secondary">{connection.tenantName}</span>}
+                      </TableCell>
+                      <TableCell>
+                        <button type="button" className="row-title-button" onClick={() => setInspectedId(agent.id)}>
+                          {agent.policyName ?? agent.policyId}
+                        </button>
+                        <span className="cell-secondary">
+                          {agent.toolCount} assigned tool{agent.toolCount === 1 ? '' : 's'}
+                        </span>
+                        {access.permissions.length > 0 ? (
+                          <PermissionChips permissions={access.permissions} limit={2} />
+                        ) : (
+                          <span className="cell-secondary">No {access.scope} permissions declared</span>
                         )}
-                        {agent.status === 'disabled' && (
-                          <Button
-                            size="small"
-                            appearance="subtle"
-                            onClick={() => {
-                              setActionError(undefined);
-                              setConfirmAction({ kind: 'enable', agent });
-                            }}
-                          >
-                            Enable
-                          </Button>
-                        )}
-                        {agent.status !== 'revoked' && (
-                          <Button
-                            size="small"
-                            appearance="subtle"
-                            className="danger-text"
-                            onClick={() => {
-                              setActionError(undefined);
-                              setConfirmAction({ kind: 'revoke', agent });
-                            }}
-                          >
-                            Revoke
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      </TableCell>
+                      <TableCell>
+                        <code className="key-prefix" title="Only a prefix is ever displayed after creation">
+                          {agent.keyPrefix}…
+                        </code>
+                        <span className="cell-secondary">
+                          {agent.keyRotatedAt ? `Rotated ${formatDateTime(agent.keyRotatedAt)}` : `Created ${formatDateTime(agent.createdAt)}`}
+                        </span>
+                        <span className="cell-secondary">
+                          {agent.lastUsedAt ? `Last used ${formatDateTime(agent.lastUsedAt)}` : 'Not used yet'}
+                        </span>
+                      </TableCell>
+                      <TableCell className="col-actions">
+                        <Menu>
+                          <MenuTrigger disableButtonEnhancement>
+                            <Button
+                              appearance="subtle"
+                              icon={<MoreHorizontal24Regular />}
+                              aria-label={`More actions for ${agent.name}`}
+                              size="small"
+                            />
+                          </MenuTrigger>
+                          <MenuPopover>
+                            <MenuList>
+                              <MenuItem onClick={() => setInspectedId(agent.id)}>View details</MenuItem>
+                              <MenuItem disabled={agent.status === 'revoked'} onClick={() => openEdit(agent)}>
+                                Edit
+                              </MenuItem>
+                              <MenuItem
+                                icon={<Key24Regular />}
+                                disabled={agent.status === 'revoked'}
+                                onClick={() => requestAction('rotate', agent)}
+                              >
+                                Rotate key
+                              </MenuItem>
+                              {agent.status === 'active' && (
+                                <MenuItem onClick={() => requestAction('disable', agent)}>Disable</MenuItem>
+                              )}
+                              {agent.status === 'disabled' && (
+                                <MenuItem onClick={() => requestAction('enable', agent)}>Enable</MenuItem>
+                              )}
+                              {agent.status !== 'revoked' && (
+                                <>
+                                  <MenuDivider />
+                                  <MenuItem className="danger-menu-item" onClick={() => requestAction('revoke', agent)}>
+                                    Revoke
+                                  </MenuItem>
+                                </>
+                              )}
+                            </MenuList>
+                          </MenuPopover>
+                        </Menu>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
           </div>
         )}
-        <p className="panel-footnote">
+        <p className="panel-footnote panel-pad-x">
           Agents never receive Microsoft Graph tokens. The gateway exchanges identity server-side, enforces the policy on every call, and records a hash-chained audit event.
         </p>
-      </div>
+      </section>
 
-      <Dialog open={dialogOpen} onOpenChange={(_, data) => !data.open && !saving && setDialogOpen(false)}>
-        <DialogSurface className="form-dialog" aria-label={editing ? `Edit ${editing.name}` : 'Create a new agent'}>
+      <OverlayDrawer
+        open={Boolean(inspected)}
+        position="end"
+        size="medium"
+        onOpenChange={(_, data) => {
+          if (!data.open) setInspectedId(null);
+        }}
+      >
+        <DrawerHeader>
+          <DrawerHeaderTitle
+            action={
+              <Button
+                appearance="subtle"
+                icon={<Dismiss24Regular />}
+                onClick={() => setInspectedId(null)}
+                aria-label="Close agent details"
+              />
+            }
+          >
+            Agent details
+          </DrawerHeaderTitle>
+        </DrawerHeader>
+        <DrawerBody>
+          {inspected ? (
+            <AgentDetails
+              agent={inspected}
+              toolTitles={toolByTitle}
+              events={inspectorEvents}
+              onEdit={() => openEdit(inspected)}
+              onAction={(kind) => requestAction(kind, inspected)}
+            />
+          ) : (
+            <EmptyPanel compact title="Agent unavailable" description="This agent is no longer in the loaded registry. Refresh the list and try again." />
+          )}
+        </DrawerBody>
+      </OverlayDrawer>
+
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(_, data) => {
+          if (!data.open && !saving) setDialogOpen(false);
+        }}
+      >
+        <DialogSurface className="form-dialog wizard-dialog" aria-label={editing ? `Edit ${editing.name}` : 'Register an agent'}>
           <DialogBody>
             <DialogTitle>{editing ? `Edit ${editing.name}` : 'Register an agent'}</DialogTitle>
             <DialogContent>
-              <p className="dialog-lede">
-                {editing
-                  ? 'Connection binding and tenant scope are immutable. Changes to policy, tools, or Entra client take effect on the next tool call.'
-                  : 'Bind the agent to one connection tenant and one policy. The API key is generated once on save and stored only as a SHA-256 hash.'}
-              </p>
-              {formError && (
-                <MessageBar intent="error" layout="multiline">
-                  <MessageBarBody role="alert">{formError}</MessageBarBody>
-                </MessageBar>
-              )}
-              <div className="form-grid">
-                <div className="form-row">
-                  <label className="field-label" htmlFor="agent-name">
-                    Display name <span aria-hidden="true">*</span>
-                  </label>
-                  <Input
-                    id="agent-name"
-                    value={form.name}
-                    onChange={(_, data) => setForm({ ...form, name: data.value })}
-                    placeholder="Finance reporting assistant"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="form-row">
-                  <label className="field-label" htmlFor="agent-owner">
-                    Owner team
-                  </label>
-                  <Input
-                    id="agent-owner"
-                    value={form.owner}
-                    onChange={(_, data) => setForm({ ...form, owner: data.value })}
-                    placeholder="Finance Operations"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="form-row form-row-wide">
-                  <label className="field-label" htmlFor="agent-description">
-                    Purpose
-                  </label>
-                  <Textarea
-                    id="agent-description"
-                    value={form.description}
-                    onChange={(_, data) => setForm({ ...form, description: data.value })}
-                    placeholder="What this agent is allowed to help with, and who owns it."
-                    resize="vertical"
-                    rows={2}
-                  />
-                </div>
-                <div className="form-row">
-                  <label className="field-label" htmlFor="agent-connection">
-                    Connection <span aria-hidden="true">*</span>
-                  </label>
-                  <Dropdown
-                    id="agent-connection"
-                    value={selectedConnection?.name ?? 'Select a connection'}
-                    selectedOptions={form.connectionId ? [form.connectionId] : []}
-                    disabled={Boolean(editing)}
-                    onOptionSelect={(_, data) => {
-                      if (!data.optionValue) return;
-                      const nextConnection = connectionById.get(data.optionValue);
-                      setForm((current) => ({
-                        ...current,
-                        connectionId: data.optionValue!,
-                        entraClientId: nextConnection?.authenticationMode === 'onBehalfOf' ? current.entraClientId : '',
-                        allowedTools: current.allowedTools.filter((name) =>
-                          toolList.some((tool) => tool.name === name && nextConnection && tool.supportedAuthenticationModes.includes(nextConnection.authenticationMode)),
-                        ),
-                      }));
-                    }}
-                  >
-                    {connectionList.map((connection) => (
-                      <Option key={connection.id} value={connection.id} text={`${connection.name} — ${authModeLabel(connection.authenticationMode)}`}>
-                        {connection.name} · {authModeLabel(connection.authenticationMode)} {connection.status !== 'active' ? `(${connection.status})` : ''}
-                      </Option>
-                    ))}
-                  </Dropdown>
-                  {selectedConnection && (
-                    <span className="field-help">
-                      Tenant <code>{selectedConnection.tenantName}</code> ({selectedConnection.tenantId}). {selectedConnection.status !== 'active' && 'This connection is inactive; the agent will not authenticate until it is enabled.'}
-                    </span>
-                  )}
-                </div>
-                <div className="form-row">
-                  <label className="field-label" htmlFor="agent-client-type">
-                    Client type
-                  </label>
-                  <Input
-                    id="agent-client-type"
-                    value={form.clientType}
-                    onChange={(_, data) => setForm({ ...form, clientType: data.value })}
-                    placeholder="mcp-client"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="form-row">
-                  <label className="field-label" htmlFor="agent-policy">
-                    Policy <span aria-hidden="true">*</span>
-                  </label>
-                  <Dropdown
-                    id="agent-policy"
-                    value={selectedPolicy ? `${selectedPolicy.name} · v${selectedPolicy.version}` : 'Select a policy'}
-                    selectedOptions={form.policyId ? [form.policyId] : []}
-                    onOptionSelect={(_, data) => data.optionValue && setForm({ ...form, policyId: data.optionValue })}
-                  >
-                    {policyList.map((policy) => (
-                      <Option key={policy.id} value={policy.id} text={`${policy.name} v${policy.version}`}>
-                        {policy.name} · v{policy.version}
-                      </Option>
-                    ))}
-                  </Dropdown>
-                  {selectedPolicy && (
-                    <span className="field-help">
-                      {selectedPolicy.description || 'No policy description.'} Effective access is the intersection of agent tools and policy rules.
-                    </span>
-                  )}
-                </div>
-                <div className="form-row">
-                  <label className="field-label" htmlFor="agent-entra-client">
-                    Entra client application ID {selectedConnection?.authenticationMode === 'onBehalfOf' && <span aria-hidden="true">*</span>}
-                  </label>
-                  <Input
-                    id="agent-entra-client"
-                    value={form.entraClientId}
-                    onChange={(_, data) => setForm({ ...form, entraClientId: data.value })}
-                    placeholder={selectedConnection?.authenticationMode === 'onBehalfOf' ? 'Calling app (azp) GUID' : 'Not used for this connection mode'}
-                    disabled={selectedConnection?.authenticationMode !== 'onBehalfOf'}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <span className="field-help">
-                    {selectedConnection?.authenticationMode === 'onBehalfOf'
-                      ? 'Only signed-in user tokens whose azp matches this client ID and tenant can reach the agent. Unique across the gateway.'
-                      : selectedConnection?.authenticationMode === 'application'
-                        ? 'Application-mode agents authenticate with the gateway API key. User tokens are not accepted for application identity.'
-                        : 'Mock agents authenticate with the gateway API key and return synthetic data only.'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="tools-picker">
-                <div className="tools-picker-head">
-                  <div>
-                    <span className="field-label" id="agent-tools-label">
-                      Allowed tools ({form.allowedTools.length} selected)
-                    </span>
-                    <p className="field-help">Select only the capabilities this agent needs. Writes always require human approval.</p>
+              <div className="wizard-layout">
+                <ol className="wizard-steps" aria-label="Registration steps">
+                  {WIZARD_STEPS.map((item, index) => (
+                    <li
+                      key={item.title}
+                      className={`wizard-step ${index === step ? 'current' : ''} ${index < step ? 'complete' : ''}`}
+                      aria-current={index === step ? 'step' : undefined}
+                    >
+                      <span className="wizard-step-number" aria-hidden="true">
+                        {index < step ? <CheckmarkCircle24Regular /> : index + 1}
+                      </span>
+                      <span className="wizard-step-copy">
+                        <strong>{item.title}</strong>
+                        <small>{item.hint}</small>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                <div className="wizard-main">
+                  <div className="wizard-mobile-progress">
+                    Step {step + 1} of {WIZARD_STEPS.length} · {WIZARD_STEPS[step]!.title}
                   </div>
-                  <Button size="small" appearance="secondary" onClick={matchPolicyTools} disabled={!selectedPolicy}>
-                    Match policy tools
-                  </Button>
-                </div>
-                {availableTools.length === 0 ? (
-                  <p className="field-help">No catalog tools support the selected connection mode.</p>
-                ) : (
-                  <div className="tools-check-grid" role="group" aria-labelledby="agent-tools-label">
-                    {availableTools.map((tool) => {
-                      const allowedByPolicy = isEditable(tool);
-                      return (
-                        <Checkbox
-                          key={tool.name}
-                          checked={form.allowedTools.includes(tool.name)}
-                          onChange={(_, data) => toggleTool(tool.name, Boolean(data.checked))}
-                          label={
-                            <span className="tool-check-copy">
-                              <strong>{tool.title}</strong>
-                              <small>
-                                {tool.name} · {sentenceCase(tool.operation)} · {sentenceCase(tool.risk)} risk
-                                {!allowedByPolicy ? ' · not allowed by policy' : ''}
-                              </small>
-                            </span>
-                          }
+                  <div className="wizard-step-heading">
+                    <p className="eyebrow">
+                      Step {step + 1} of {WIZARD_STEPS.length}
+                    </p>
+                    <h3>{WIZARD_STEPS[step]!.title}</h3>
+                    <p>{wizardStepDescription(step, editing !== null)}</p>
+                  </div>
+                  {formError && (
+                    <MessageBar intent="error" layout="multiline">
+                      <MessageBarBody role="alert">{formError}</MessageBarBody>
+                    </MessageBar>
+                  )}
+
+                  {step === 0 && (
+                    <div className="form-grid">
+                      <div className="form-row form-row-wide">
+                        <label className="field-label" htmlFor="agent-name">
+                          Display name <span className="required-mark">*</span>
+                        </label>
+                        <Input
+                          id="agent-name"
+                          value={form.name}
+                          onChange={(_, data) => setForm({ ...form, name: data.value })}
+                          placeholder="Finance reporting assistant"
+                          autoComplete="off"
+                          autoFocus
                         />
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                        <span className="field-help">A unique, recognizable name shown in the registry and audit context.</span>
+                      </div>
+                      <div className="form-row">
+                        <label className="field-label" htmlFor="agent-owner">
+                          Owner team
+                        </label>
+                        <Input
+                          id="agent-owner"
+                          value={form.owner}
+                          onChange={(_, data) => setForm({ ...form, owner: data.value })}
+                          placeholder="Finance Operations"
+                          autoComplete="off"
+                        />
+                      </div>
+                      <div className="form-row form-row-wide">
+                        <label className="field-label" htmlFor="agent-description">
+                          Purpose
+                        </label>
+                        <Textarea
+                          id="agent-description"
+                          value={form.description}
+                          onChange={(_, data) => setForm({ ...form, description: data.value })}
+                          placeholder="What this agent is allowed to help with, and who owns it."
+                          resize="vertical"
+                          rows={3}
+                        />
+                      </div>
+                    </div>
+                  )}
 
-              <div className="form-row">
-                <Switch
-                  checked={form.enhancedAudit}
-                  onChange={(_, data) => setForm({ ...form, enhancedAudit: data.checked })}
-                  label="Enhanced audit metadata for this agent"
-                />
-                <span className="field-help">Reserved for extended metadata retention; the default audit chain is always recorded. Audit records never store credentials or raw resource content.</span>
+                  {step === 1 && (
+                    <div className="form-grid">
+                      <div className="form-row form-row-wide">
+                        <label className="field-label" htmlFor="agent-client-type">
+                          Client type
+                        </label>
+                        <Input
+                          id="agent-client-type"
+                          value={form.clientType}
+                          onChange={(_, data) => setForm({ ...form, clientType: data.value })}
+                          placeholder="mcp-client"
+                          autoComplete="off"
+                        />
+                        <span className="field-help">
+                          Describes the MCP client or host that presents this agent credential. It is recorded for inventory and audit context; it does not change authentication by itself.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 2 && (
+                    <div className="form-grid">
+                      <div className="form-row form-row-wide">
+                        <label className="field-label" htmlFor="agent-connection">
+                          Connection <span className="required-mark">*</span>
+                        </label>
+                        <Dropdown
+                          id="agent-connection"
+                          value={selectedConnection?.name ?? 'Select a connection'}
+                          selectedOptions={form.connectionId ? [form.connectionId] : []}
+                          disabled={Boolean(editing)}
+                          onOptionSelect={(_, data) => {
+                            if (!data.optionValue) return;
+                            const nextConnection = connectionById.get(data.optionValue);
+                            setForm((current) => ({
+                              ...current,
+                              connectionId: data.optionValue!,
+                              entraClientId: nextConnection?.authenticationMode === 'onBehalfOf' ? current.entraClientId : '',
+                              allowedTools: current.allowedTools.filter((name) => {
+                                const tool = toolList.find((value) => value.name === name);
+                                return Boolean(
+                                  tool &&
+                                    nextConnection &&
+                                    tool.supportedAuthenticationModes.includes(nextConnection.authenticationMode) &&
+                                    (!selectedPolicy || policyAllowsTool(selectedPolicy.document, name)),
+                                );
+                              }),
+                            }));
+                          }}
+                        >
+                          {connectionList.map((connection) => (
+                            <Option key={connection.id} value={connection.id} text={`${connection.name} — ${authModeLabel(connection.authenticationMode)}`}>
+                              {connection.name} · {authModeLabel(connection.authenticationMode)}
+                              {connection.status !== 'active' ? ` (${connection.status})` : ''}
+                            </Option>
+                          ))}
+                        </Dropdown>
+                        {selectedConnection && (
+                          <div className="inline-facts">
+                            <span>
+                              <strong>Mode</strong> {authModeLabel(selectedConnection.authenticationMode)}
+                            </span>
+                            <span>
+                              <strong>Tenant</strong> {selectedConnection.tenantName}
+                            </span>
+                            <span>
+                              <strong>Provider</strong> {selectedConnection.isSynthetic ? 'Synthetic demo' : 'Microsoft Graph'}
+                            </span>
+                          </div>
+                        )}
+                        {selectedConnection?.status !== 'active' && selectedConnection && (
+                          <MessageBar intent="warning" layout="multiline">
+                            <MessageBarBody>This connection is not active. The agent cannot authenticate until the connection is enabled.</MessageBarBody>
+                          </MessageBar>
+                        )}
+                        {editing && <span className="field-help">Connection binding is immutable after registration. Create a new agent to change connection or tenant scope.</span>}
+                      </div>
+                      <div className="form-row form-row-wide">
+                        <label className="field-label" htmlFor="agent-entra-client">
+                          Entra client application ID {selectedConnection?.authenticationMode === 'onBehalfOf' && <span className="required-mark">*</span>}
+                        </label>
+                        <Input
+                          id="agent-entra-client"
+                          value={form.entraClientId}
+                          onChange={(_, data) => setForm({ ...form, entraClientId: data.value })}
+                          placeholder={selectedConnection?.authenticationMode === 'onBehalfOf' ? 'Calling app (azp) GUID' : 'Not used for this connection mode'}
+                          disabled={selectedConnection?.authenticationMode !== 'onBehalfOf'}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <span className="field-help">
+                          {selectedConnection?.authenticationMode === 'onBehalfOf'
+                            ? 'Only signed-in user tokens whose azp matches this client ID and tenant can reach the agent. Unique across the gateway.'
+                            : selectedConnection?.authenticationMode === 'application'
+                              ? 'Application-mode agents authenticate with the gateway API key. User tokens are not accepted for application identity.'
+                              : selectedConnection?.authenticationMode === 'delegated'
+                                ? 'Delegated Mode A uses opt-in interactive sign-in and opaque gateway sessions. An API key is not used for user calls.'
+                                : 'Mock agents authenticate with the gateway API key and return synthetic data only.'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 3 && (
+                    <div className="stack-lg">
+                      <div className="readonly-card">
+                        <span className="field-label">Tenant access</span>
+                        <strong>{selectedConnection?.tenantName ?? 'No connection selected'}</strong>
+                        <code className="block-code">{selectedConnection?.tenantId ?? 'Connection required'}</code>
+                        <span className="field-help">Tenant scope comes from the bound connection and is stored on the agent as an allowed tenant. It cannot be widened independently in this step.</span>
+                      </div>
+                      <div className="tools-picker">
+                        <div className="tools-picker-head">
+                          <div>
+                            <span className="field-label" id="agent-tools-label">
+                              Allowed tools <span className="count-pill">{form.allowedTools.length} selected</span>
+                            </span>
+                            <p className="field-help">
+                              Select only the capabilities this agent needs. Tools outside the selected policy or the connection mode are disabled with the reason shown.
+                            </p>
+                          </div>
+                          <Button size="small" appearance="secondary" onClick={matchPolicyTools} disabled={!selectedPolicy}>
+                            Match policy tools
+                          </Button>
+                        </div>
+                        {availableTools.length === 0 ? (
+                          <p className="field-help">No catalog tools support the selected connection mode.</p>
+                        ) : (
+                          <div className="tools-check-grid" role="group" aria-labelledby="agent-tools-label">
+                            {availableTools.map((tool) => {
+                              const allowedByPolicy = isPolicyAllowed(tool);
+                              const checked = form.allowedTools.includes(tool.name) && allowedByPolicy;
+                              return (
+                                <Checkbox
+                                  key={tool.name}
+                                  className="tool-checkbox"
+                                  checked={checked}
+                                  disabled={!allowedByPolicy}
+                                  onChange={(_, data) => toggleTool(tool.name, Boolean(data.checked))}
+                                  label={
+                                    <span className="tool-check-copy">
+                                      <strong>{tool.title}</strong>
+                                      <small>
+                                        {tool.name} · {sentenceCase(tool.operation)} · {sentenceCase(tool.risk)} risk
+                                        {!allowedByPolicy ? ' · not allowed by policy' : ''}
+                                      </small>
+                                    </span>
+                                  }
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 4 && (
+                    <div className="form-grid">
+                      <div className="form-row form-row-wide">
+                        <label className="field-label" htmlFor="agent-policy">
+                          Policy <span className="required-mark">*</span>
+                        </label>
+                        <Dropdown
+                          id="agent-policy"
+                          value={selectedPolicy ? `${selectedPolicy.name} · v${selectedPolicy.version}` : 'Select a policy'}
+                          selectedOptions={form.policyId ? [form.policyId] : []}
+                          onOptionSelect={(_, data) => {
+                            if (!data.optionValue) return;
+                            const nextPolicy = policyById.get(data.optionValue);
+                            setForm((current) => ({
+                              ...current,
+                              policyId: data.optionValue!,
+                              allowedTools: nextPolicy
+                                ? current.allowedTools.filter((name) => policyAllowsTool(nextPolicy.document, name))
+                                : current.allowedTools,
+                            }));
+                          }}
+                        >
+                          {policyList.map((policy) => (
+                            <Option key={policy.id} value={policy.id} text={`${policy.name} v${policy.version}`}>
+                              {policy.name} · v{policy.version}
+                            </Option>
+                          ))}
+                        </Dropdown>
+                        {selectedPolicy && (
+                          <span className="field-help">
+                            {selectedPolicy.description || 'No policy description.'} Effective access is the intersection of assigned tools, policy rules, connection mode, tenant, and rate limits.
+                          </span>
+                        )}
+                      </div>
+                      <div className="form-row form-row-wide">
+                        <Switch
+                          checked={form.enhancedAudit}
+                          onChange={(_, data) => setForm({ ...form, enhancedAudit: data.checked })}
+                          label="Enhanced audit metadata for this agent"
+                        />
+                        <span className="field-help">
+                          Reserved for extended metadata retention; the default audit chain is always recorded. Audit records never store credentials or raw resource content.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 5 && (
+                    <div className="wizard-review">
+                      <SummaryBlock title="Agent profile">
+                        <dl className="summary-list">
+                          <div>
+                            <dt>Display name</dt>
+                            <dd>{form.name.trim() || '—'}</dd>
+                          </div>
+                          <div>
+                            <dt>Owner team</dt>
+                            <dd>{form.owner.trim() || 'Not specified'}</dd>
+                          </div>
+                          <div>
+                            <dt>Client type</dt>
+                            <dd>{form.clientType.trim() || 'mcp-client'}</dd>
+                          </div>
+                          <div className="summary-wide">
+                            <dt>Purpose</dt>
+                            <dd>{form.description.trim() || 'Not specified'}</dd>
+                          </div>
+                        </dl>
+                      </SummaryBlock>
+                      <SummaryBlock title="Identity & authentication">
+                        <dl className="summary-list">
+                          <div>
+                            <dt>Connection</dt>
+                            <dd>{selectedConnection?.name ?? '—'}</dd>
+                          </div>
+                          <div>
+                            <dt>Authentication mode</dt>
+                            <dd>{selectedConnection ? authModeLabel(selectedConnection.authenticationMode) : '—'}</dd>
+                          </div>
+                          <div>
+                            <dt>Tenant</dt>
+                            <dd>{selectedConnection ? `${selectedConnection.tenantName} · ${shortTenant([selectedConnection.tenantId])}` : '—'}</dd>
+                          </div>
+                          <div>
+                            <dt>Entra client binding</dt>
+                            <dd>{form.entraClientId.trim() || 'Not used'}</dd>
+                          </div>
+                        </dl>
+                      </SummaryBlock>
+                      <SummaryBlock title="Policy & tools">
+                        <dl className="summary-list">
+                          <div>
+                            <dt>Policy</dt>
+                            <dd>{selectedPolicy ? `${selectedPolicy.name} · v${selectedPolicy.version}` : '—'}</dd>
+                          </div>
+                          <div>
+                            <dt>Assigned tools</dt>
+                            <dd>{form.allowedTools.length} selected</dd>
+                          </div>
+                          <div className="summary-wide">
+                            <dt>Effective tool scope</dt>
+                            <dd>
+                              {form.allowedTools.length > 0
+                                ? form.allowedTools.map((name) => toolByTitle.get(name) ?? name).join(', ')
+                                : 'No tools assigned'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Enhanced audit</dt>
+                            <dd>{form.enhancedAudit ? 'Requested' : 'Default audit chain'}</dd>
+                          </div>
+                        </dl>
+                      </SummaryBlock>
+                      {!editing && (
+                        <div className="context-bar context-neutral">
+                          <span className="context-bar-icon" aria-hidden="true">
+                            <Key24Regular />
+                          </span>
+                          <div className="context-bar-copy">
+                            A one-time API key is generated after you create the agent. It is shown once in the next dialog and stored only as a SHA-256 hash.
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </DialogContent>
-            <DialogActions>
+            <DialogActions fluid>
               <Button appearance="secondary" onClick={() => setDialogOpen(false)} disabled={saving}>
                 Cancel
               </Button>
-              <Button appearance="primary" onClick={save} disabled={saving}>
-                {saving ? 'Saving…' : editing ? 'Save changes' : 'Create agent & issue key'}
-              </Button>
+              <div className="wizard-footer-actions">
+                {step > 0 && (
+                  <Button appearance="secondary" onClick={previousStep} disabled={saving}>
+                    Back
+                  </Button>
+                )}
+                {step < WIZARD_STEPS.length - 1 ? (
+                  <Button appearance="primary" onClick={nextStep} disabled={saving}>
+                    Next
+                  </Button>
+                ) : (
+                  <Button appearance="primary" onClick={save} disabled={saving}>
+                    {saving ? 'Saving…' : editing ? 'Save changes' : 'Create agent & issue key'}
+                  </Button>
+                )}
+              </div>
             </DialogActions>
           </DialogBody>
         </DialogSurface>
       </Dialog>
 
       <Dialog open={Boolean(secret)} onOpenChange={(_, data) => !data.open && closeSecret()}>
-        <DialogSurface aria-label="One-time agent API key">
+        <DialogSurface className="form-dialog secret-dialog" aria-label="One-time agent API key">
           <DialogBody>
             <DialogTitle>Store this agent API key now</DialogTitle>
             <DialogContent>
@@ -685,7 +1152,7 @@ export function AgentsPage() {
                   {copied ? 'Copied' : 'Copy key'}
                 </Button>
               </div>
-              <dl className="detail-list">
+              <dl className="detail-list detail-list-two secret-facts">
                 <div>
                   <dt>Agent</dt>
                   <dd>{secret?.value.agent.name}</dd>
@@ -715,8 +1182,13 @@ export function AgentsPage() {
         </DialogSurface>
       </Dialog>
 
-      <Dialog open={Boolean(confirmAction)} onOpenChange={(_, data) => !data.open && !acting && setConfirmAction(null)}>
-        <DialogSurface aria-label="Confirm agent action">
+      <Dialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(_, data) => {
+          if (!data.open && !acting) setConfirmAction(null);
+        }}
+      >
+        <DialogSurface className="form-dialog confirm-dialog" aria-label="Confirm agent action">
           <DialogBody>
             <DialogTitle>{confirmTitle(confirmAction)}</DialogTitle>
             <DialogContent>
@@ -736,7 +1208,12 @@ export function AgentsPage() {
               <Button appearance="secondary" onClick={() => setConfirmAction(null)} disabled={acting}>
                 Cancel
               </Button>
-              <Button appearance={confirmAction?.kind === 'enable' ? 'primary' : 'secondary'} onClick={performAction} disabled={acting} className={confirmAction?.kind === 'revoke' ? 'danger-button' : undefined}>
+              <Button
+                appearance={confirmAction?.kind === 'enable' ? 'primary' : 'secondary'}
+                onClick={performAction}
+                disabled={acting}
+                className={confirmAction?.kind === 'revoke' ? 'danger-button' : undefined}
+              >
                 {acting ? 'Working…' : confirmButton(confirmAction)}
               </Button>
             </DialogActions>
@@ -745,6 +1222,262 @@ export function AgentsPage() {
       </Dialog>
     </section>
   );
+}
+
+function AgentDetails({
+  agent,
+  toolTitles,
+  events,
+  onEdit,
+  onAction,
+}: {
+  agent: AgentView;
+  toolTitles: Map<string, string>;
+  events: AsyncState<AuditPageResponse>;
+  onEdit: () => void;
+  onAction: (kind: AgentAction['kind']) => void;
+}) {
+  const access = permissionSummary(agent);
+  return (
+    <div className="agent-details">
+      <div className="detail-identity">
+        <span className="agent-avatar agent-avatar-large" aria-hidden="true">
+          {initials(agent.name)}
+        </span>
+        <div className="identity-copy">
+          <div className="detail-title-row">
+            <h2 className="drawer-title">{agent.name}</h2>
+            <StatusBadge value={agent.status} />
+          </div>
+          <p className="detail-description">{agent.description || 'No purpose recorded for this agent.'}</p>
+          <div className="inline-code-row">
+            <code>{agent.id}</code>
+            <CopyButton value={agent.id} label="agent ID" />
+          </div>
+        </div>
+      </div>
+
+      <dl className="fact-grid">
+        <div>
+          <dt>Owner team</dt>
+          <dd>{agent.owner || 'Not specified'}</dd>
+        </div>
+        <div>
+          <dt>Client type</dt>
+          <dd>{agent.clientType}</dd>
+        </div>
+        <div>
+          <dt>Policy</dt>
+          <dd>{agent.policyName ?? agent.policyId}</dd>
+        </div>
+        <div>
+          <dt>Connection</dt>
+          <dd>{agent.connectionName ?? agent.connectionId}</dd>
+        </div>
+        <div>
+          <dt>Assigned tools</dt>
+          <dd>{agent.toolCount}</dd>
+        </div>
+        <div>
+          <dt>Verification</dt>
+          <dd>{verificationLine(agent)}</dd>
+        </div>
+      </dl>
+
+      <section className="detail-section">
+        <h3 className="detail-section-title">Tenant &amp; authentication</h3>
+        <dl className="detail-list">
+          <div>
+            <dt>Tenant scope</dt>
+            <dd>
+              {agent.allowedTenants.length > 0 ? (
+                agent.allowedTenants.map((tenant) => (
+                  <span key={tenant} className="inline-code-row">
+                    <code>{tenant}</code>
+                    <CopyButton value={tenant} label="tenant ID" />
+                  </span>
+                ))
+              ) : (
+                <span className="muted">No tenant resolved</span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Authentication mode</dt>
+            <dd>{agent.authenticationMode ? authModeLabel(agent.authenticationMode) : 'Unresolved'}</dd>
+          </div>
+          <div>
+            <dt>Entra client application ID</dt>
+            <dd>{agent.entraClientId ? <code>{agent.entraClientId}</code> : <span className="muted">Not bound</span>}</dd>
+          </div>
+          <div>
+            <dt>Credential prefix</dt>
+            <dd>
+              <code>{agent.keyPrefix}…</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Created</dt>
+            <dd>{formatDateTime(agent.createdAt)}</dd>
+          </div>
+          <div>
+            <dt>Key last rotated</dt>
+            <dd>{agent.keyRotatedAt ? formatDateTime(agent.keyRotatedAt) : 'Never rotated'}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="detail-section">
+        <div className="section-heading-row">
+          <h3 className="detail-section-title">Assigned tools &amp; effective permissions</h3>
+          <Badge appearance="tint" color={access.scope === 'application' ? 'warning' : 'informative'}>
+            {access.scope === 'application' ? 'Application identity' : 'Delegated identity'}
+          </Badge>
+        </div>
+        <p className="field-help">
+          Permission candidates are aggregated from assigned tools for the agent’s {access.scope} identity. Effective access also depends on policy rules, tenant, and runtime consent.
+        </p>
+        <div className="permission-block">
+          <span className="field-label">Permissions required by assigned tools</span>
+          <PermissionChips permissions={access.permissions} />
+        </div>
+        {agent.allowedTools.length === 0 ? (
+          <p className="field-help">No tools are assigned to this agent.</p>
+        ) : (
+          <ul className="token-list">
+            {agent.allowedTools.map((name) => (
+              <li key={name}>
+                <span>{toolTitles.get(name) ?? name}</span>
+                <code>{name}</code>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="detail-section">
+        <div className="section-heading-row">
+          <h3 className="detail-section-title">Recent agent activity</h3>
+          <Link to="/activity" className="text-link">
+            Open activity
+          </Link>
+        </div>
+        {events.loading && !events.data ? (
+          <InlineLoader label="Loading recent activity…" />
+        ) : events.error ? (
+          <ErrorPanel title="Recent activity unavailable" message={events.error} onRetry={events.reload} />
+        ) : events.data && events.data.items.length === 0 ? (
+          <p className="field-help">No audit events recorded for this agent yet.</p>
+        ) : events.data ? (
+          <ul className="mini-activity-list">
+            {events.data.items.map((event) => (
+              <li key={event.id}>
+                <StatusBadge value={event.outcome} size="small" />
+                <div>
+                  <strong>{sentenceCase(event.eventType.replace('.', ' '))}</strong>
+                  <span>{event.toolName ?? event.reasonCode ?? `Event #${event.id}`}</span>
+                </div>
+                <time dateTime={event.timestamp}>{formatTime(event.timestamp)}</time>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
+
+      <section className="detail-section detail-actions-section">
+        <h3 className="detail-section-title">Manage agent</h3>
+        {agent.status === 'revoked' && (
+          <div className="context-bar context-neutral">
+            <span className="context-bar-icon" aria-hidden="true">
+              <Shield24Regular />
+            </span>
+            <div className="context-bar-copy">This agent was revoked. Its credential is permanently invalid and the record is read-only.</div>
+          </div>
+        )}
+        <div className="detail-action-grid">
+          <Button appearance="secondary" size="small" onClick={onEdit} disabled={agent.status === 'revoked'}>
+            Edit
+          </Button>
+          <Button
+            appearance="secondary"
+            size="small"
+            icon={<Key24Regular />}
+            onClick={() => onAction('rotate')}
+            disabled={agent.status === 'revoked'}
+          >
+            Rotate key
+          </Button>
+          {agent.status === 'active' && (
+            <Button appearance="secondary" size="small" onClick={() => onAction('disable')}>
+              Disable
+            </Button>
+          )}
+          {agent.status === 'disabled' && (
+            <Button appearance="secondary" size="small" onClick={() => onAction('enable')}>
+              Enable
+            </Button>
+          )}
+          {agent.status !== 'revoked' && (
+            <Button appearance="secondary" size="small" className="danger-button" onClick={() => onAction('revoke')}>
+              Revoke
+            </Button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function SummaryBlock({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="summary-block">
+      <h4>{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+function permissionSummary(agent: AgentView): { scope: 'delegated' | 'application'; permissions: string[] } {
+  if (agent.authenticationMode === 'application') {
+    return { scope: 'application', permissions: agent.applicationPermissions };
+  }
+  if (agent.authenticationMode) {
+    return { scope: 'delegated', permissions: agent.delegatedPermissions };
+  }
+  return agent.delegatedPermissions.length > 0 || agent.applicationPermissions.length === 0
+    ? { scope: 'delegated', permissions: agent.delegatedPermissions }
+    : { scope: 'application', permissions: agent.applicationPermissions };
+}
+
+function verificationLine(agent: AgentView): string {
+  if (agent.liveVerified) return 'Live verified';
+  if (agent.authenticationMode === 'mockDelegated') return 'Synthetic only';
+  return 'Live unverified';
+}
+
+function shortTenant(tenants: string[]): string {
+  const first = tenants[0] ?? '—';
+  if (first.length <= 18) return first;
+  return `${first.slice(0, 8)}…${first.slice(-4)}`;
+}
+
+function wizardStepDescription(step: number, editing: boolean): string {
+  switch (step) {
+    case 0:
+      return 'Give the agent a recognizable identity and owner so people know who operates it.';
+    case 1:
+      return 'Describe the client host that presents this agent credential.';
+    case 2:
+      return editing
+        ? 'Connection and tenant scope are immutable. You can still change tool assignments or policy in the next steps.'
+        : 'Choose the connection that supplies tenant scope and authentication. Identity mode comes from that connection.';
+    case 3:
+      return 'Confirm tenant scope and assign only the tools this agent needs. Writes always remain human-approval gated.';
+    case 4:
+      return 'Assign the policy that bounds access and choose whether extended audit metadata is requested.';
+    default:
+      return editing ? 'Review changes before saving.' : 'Review the effective configuration. The API key is issued only after creation.';
+  }
 }
 
 function emptyForm(): AgentFormState {

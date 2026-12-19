@@ -11,7 +11,7 @@ export async function login(page: Page): Promise<void> {
   await page.getByLabel('Administrator credential').fill(E2E_ADMIN_KEY);
   await page.getByRole('button', { name: 'Connect to gateway' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Gateway posture at a glance' })).toBeVisible();
+  await expect(page.locator('.page-description').first()).toContainText('Monitor gateway health');
 }
 
 export async function goTo(page: Page, label: string): Promise<void> {

@@ -1,5 +1,7 @@
 # Design improvements
 
+> **Historical baseline — superseded 2026-12-19.** These proposals informed the redesign and are kept for traceability. Implemented changes are recorded in [UX_IMPROVEMENTS.md](UX_IMPROVEMENTS.md); the current interaction and layout rules are in [INTERACTION_PATTERNS.md](INTERACTION_PATTERNS.md) and [LAYOUT_SYSTEM.md](LAYOUT_SYSTEM.md), with remaining work in [DESIGN_ROADMAP.md](DESIGN_ROADMAP.md).
+
 **Date:** 2026-12-19. Proposals that answer the findings in [UX_AUDIT.md](UX_AUDIT.md) and
 [SCREEN_BY_SCREEN_REVIEW.md](SCREEN_BY_SCREEN_REVIEW.md). Direction: Fluent 2, quiet and precise,
 built for operators. No decorative gradients, glass or card mosaics.

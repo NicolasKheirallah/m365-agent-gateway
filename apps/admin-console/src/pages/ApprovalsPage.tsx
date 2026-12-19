@@ -10,17 +10,44 @@ import {
   DialogTitle,
   MessageBar,
   MessageBarBody,
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
   Textarea,
 } from '@fluentui/react-components';
-import { Checkmark24Regular, Clock24Regular, Dismiss24Regular } from '@fluentui/react-icons';
-import { EmptyPanel, ErrorPanel, LoadingPanel, NoticeBar, PageIntro, StatusBadge } from '../components/Feedback';
+import { Checkmark24Regular, Clock24Regular, Dismiss24Regular, Shield24Regular } from '@fluentui/react-icons';
+import {
+  EmptyPanel,
+  ErrorPanel,
+  PageHeader,
+  StatusBadge,
+} from '../components/Feedback';
+import {
+  ContextBar,
+  CopyButton,
+  InfoDisclosure,
+  TableSkeleton,
+} from '../components/Primitives';
 import { apiGet, apiPost, ApiError, errorMessage } from '../lib/api';
-import { authModeLabel, formatDateTime, formatTime, sentenceCase, shortHash, shortId } from '../lib/format';
+import {
+  authModeLabel,
+  formatDateTime,
+  formatTime,
+  humanize,
+  sentenceCase,
+  shortHash,
+  shortId,
+} from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
 import type {
   ApprovalDecisionResponse,
   ApprovalDetailView,
   ApprovalView,
+  ConnectionView,
+  PolicyView,
   ToolsResponse,
 } from '../lib/types';
 
@@ -39,18 +66,22 @@ export function ApprovalsPage() {
     [historyLimit],
   );
   const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), []);
+  const policies = useAsync<PolicyView[]>((signal) => apiGet('/api/admin/policies', signal), []);
+  const connections = useAsync<ConnectionView[]>((signal) => apiGet('/api/admin/connections', signal), []);
   const [selectedId, setSelectedId] = useState('');
   const [notice, setNotice] = useState<{ intent: 'success' | 'warning' | 'info'; text: string } | undefined>(undefined);
 
   const reload = useCallback(() => {
     pending.reload();
     all.reload();
-  }, [pending, all]);
+  }, [pending.reload, all.reload]);
   useRefreshEvent(reload);
 
   const pendingList = pending.data ?? [];
   const historyList = useMemo(() => all.data ?? [], [all.data]);
   const toolTitle = useMemo(() => new Map((tools.data?.tools ?? []).map((tool) => [tool.name, tool.title])), [tools.data]);
+  const policyNames = useMemo(() => new Map((policies.data ?? []).map((policy) => [policy.id, policy.name])), [policies.data]);
+  const connectionNames = useMemo(() => new Map((connections.data ?? []).map((connection) => [connection.id, connection.name])), [connections.data]);
 
   useEffect(() => {
     if (pendingList.length === 0) {
@@ -74,31 +105,43 @@ export function ApprovalsPage() {
 
   return (
     <section className="page" aria-labelledby="approvals-heading">
-      <PageIntro
+      <PageHeader
         id="approvals-heading"
-        title="Human review for sensitive writes"
-        description="Writes such as sending email and posting Teams messages pause here. Each request is bound to exact canonical arguments, the requesting user and tenant, agent, policy version, tool version, and connection."
-        actions={
-          pending.data && pending.data.length > 0 ? (
-            <Badge appearance="tint" color="warning" size="large">
-              {pending.data.length} awaiting decision
-            </Badge>
+        title="Approvals"
+        description="Review sensitive writes before they run. Each request is bound to exact canonical arguments, the requesting user and tenant, agent, policy version, tool version, and connection."
+        meta={
+          pending.data ? (
+            <>
+              <span>
+                {pendingList.length === 0
+                  ? 'No requests awaiting a decision'
+                  : `${pendingList.length} request${pendingList.length === 1 ? '' : 's'} awaiting a decision`}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Approvals allow one execution; the requesting agent must retry the identical request after a decision.</span>
+            </>
           ) : undefined
         }
       />
-      <NoticeBar intent="info" title="What an approval means">
-        Approving allows one execution by the requesting agent with the exact arguments shown. Approval is consumed atomically immediately before the provider call. Replaying the request, changing arguments, rotating policy version, switching user or tenant, or waiting past expiry requires a fresh human decision. The provider call is not automatically retried after a transient failure.
-      </NoticeBar>
+      <InfoDisclosure label="How approvals work">
+        <p>
+          Approving allows one execution by the requesting agent with the exact arguments shown. Approval is consumed atomically immediately before the provider call. Replaying the request, changing arguments, rotating the policy version, switching user or tenant, or waiting past expiry requires a fresh human decision. The provider call is not automatically retried after a transient failure, and the agent must submit the identical request again.
+        </p>
+      </InfoDisclosure>
       {notice && (
-        <MessageBar intent={notice.intent} layout="multiline" className="feedback-bar">
+        <MessageBar intent={notice.intent} layout="multiline" className="feedback-bar" role="status">
           <MessageBarBody>{notice.text}</MessageBarBody>
         </MessageBar>
       )}
       {pending.error && pending.data && (
         <ErrorPanel title="Pending approvals refresh failed — showing last loaded requests" message={pending.error} onRetry={reload} />
       )}
-      {loading && <LoadingPanel label="Loading approval requests…" />}
       {fatalError && <ErrorPanel message={fatalError} onRetry={reload} />}
+      {loading && !fatalError && (
+        <div className="panel">
+          <TableSkeleton label="Loading approval requests…" rows={4} columns={3} />
+        </div>
+      )}
 
       {!loading && !fatalError && (
         <>
@@ -106,10 +149,10 @@ export function ApprovalsPage() {
             <section className="panel pending-panel" aria-labelledby="pending-heading">
               <div className="panel-header">
                 <div>
-                  <h3 id="pending-heading" className="panel-title">
+                  <h2 id="pending-heading" className="panel-title">
                     Pending decisions
-                  </h3>
-                  <p className="panel-subtitle">Ordered by request time, up to {pendingLimit} newest pending requests. Expired requests are not actionable.</p>
+                  </h2>
+                  <p className="panel-subtitle">Ordered by request time · expired requests are not actionable</p>
                 </div>
                 <Badge appearance="tint" color={pendingList.length > 0 ? 'warning' : 'success'}>
                   {pendingList.length} pending
@@ -117,42 +160,48 @@ export function ApprovalsPage() {
               </div>
               {pendingList.length === 0 ? (
                 <EmptyPanel
+                  compact
+                  icon={<Checkmark24Regular />}
                   title="No approvals are waiting"
                   description="Sensitive writes appear here only when an authenticated agent pauses at the approval gate. Reads and denied calls never create approval requests."
                 />
               ) : (
                 <ul className="approval-list" aria-label="Pending approval requests">
-                  {pendingList.map((approval) => (
-                    <li key={approval.id}>
-                      <button
-                        type="button"
-                        className={`approval-list-item ${approval.id === selectedId ? 'selected' : ''}`}
-                        aria-pressed={approval.id === selectedId}
-                        onClick={() => setSelectedId(approval.id)}
-                      >
-                        <span className="approval-icon" aria-hidden="true">
-                          <Clock24Regular />
-                        </span>
-                        <span className="approval-list-copy">
-                          <span className="approval-list-top">
-                            <strong>{toolTitle.get(approval.toolName) ?? approval.toolName}</strong>
-                            <StatusBadge value={approval.status} />
+                  {pendingList.map((approval) => {
+                    const title = toolTitle.get(approval.toolName) ?? approval.toolName;
+                    return (
+                      <li key={approval.id}>
+                        <button
+                          type="button"
+                          className={`selectable-item approval-list-item ${approval.id === selectedId ? 'selected' : ''}`}
+                          aria-pressed={approval.id === selectedId}
+                          onClick={() => setSelectedId(approval.id)}
+                        >
+                          <span className={`approval-icon ${approval.isExpired ? 'expired' : ''}`} aria-hidden="true">
+                            <Clock24Regular />
                           </span>
-                          <span className="approval-agent">{approval.agentName ?? approval.agentId}</span>
-                          <span className="approval-meta">
-                            {approval.userPrincipalName ?? approval.userObjectId} · {toolName(approval.toolName)}
+                          <span className="approval-list-copy">
+                            <span className="approval-list-top">
+                              <strong>{title}</strong>
+                              <StatusBadge value={approval.status} size="small" />
+                            </span>
+                            <span className="approval-agent">{approval.agentName ?? approval.agentId}</span>
+                            <span className="approval-meta">
+                              {approval.userPrincipalName ?? shortId(approval.userObjectId)} · {approval.toolName}
+                            </span>
+                            <span className={`approval-expiry ${approval.isExpired ? 'expired' : ''}`}>
+                              {approval.isExpired ? 'Expired' : 'Expires'} {formatDateTime(approval.expiresAt)}
+                              {!approval.isExpired ? ` · ${relativeExpiry(approval.expiresAt)}` : ''}
+                            </span>
                           </span>
-                          <span className="approval-expiry">
-                            {approval.isExpired ? 'Expired' : 'Expires'} {formatDateTime(approval.expiresAt)}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               {pendingList.length >= pendingLimit && pendingLimit < HISTORY_MAX_LIMIT && (
-                <div className="panel-actions" style={{ marginTop: '0.75rem', justifyContent: 'space-between' }}>
+                <div className="load-more-row">
                   <span className="panel-footnote">Showing {pendingList.length} pending requests; more may exist on the server.</span>
                   <Button
                     appearance="secondary"
@@ -164,11 +213,22 @@ export function ApprovalsPage() {
                   </Button>
                 </div>
               )}
+              <p className="panel-footnote">
+                Up to {pendingLimit} newest pending requests are listed. Expired records remain visible for audit but cannot be approved.
+              </p>
             </section>
 
             <div className="approval-detail-wrap">
               {selectedId ? (
-                <ApprovalDetailPanel key={selectedId} approvalId={selectedId} onDecided={handleDecided} onRefresh={reload} />
+                <ApprovalDetailPanel
+                  key={selectedId}
+                  approvalId={selectedId}
+                  toolTitles={toolTitle}
+                  policyNames={policyNames}
+                  connectionNames={connectionNames}
+                  onDecided={handleDecided}
+                  onRefresh={reload}
+                />
               ) : (
                 <section className="panel approval-empty" aria-label="Approval detail">
                   <EmptyPanel
@@ -184,72 +244,72 @@ export function ApprovalsPage() {
             </div>
           </div>
 
-          <section className="panel history-panel" aria-labelledby="approval-history-heading">
-            <div className="panel-header">
+          <section className="panel table-panel history-panel" aria-labelledby="approval-history-heading">
+            <div className="panel-header panel-pad-top">
               <div>
-                <h3 id="approval-history-heading" className="panel-title">
+                <h2 id="approval-history-heading" className="panel-title">
                   Decision history
-                </h3>
+                </h2>
                 <p className="panel-subtitle">
                   Latest {historyList.length} decided request{historyList.length === 1 ? '' : 's'} (pending requests excluded). “Approved” means the human decision was recorded and the agent has not yet completed the execution.
                 </p>
               </div>
             </div>
             {historyList.length === 0 ? (
-              <EmptyPanel title="No approval decisions yet" description="Approved, rejected, completed, expired, cancelled, and indeterminate requests remain here as a durable record." />
+              <EmptyPanel compact title="No approval decisions yet" description="Approved, rejected, completed, expired, cancelled, and indeterminate requests remain here as a durable record." />
             ) : (
               <div className="table-scroll" tabIndex={0} role="region" aria-label="Approval decision history table">
-                <table className="data-table data-table-compact">
-                  <thead>
-                    <tr>
-                      <th scope="col">Tool &amp; agent</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Requested</th>
-                      <th scope="col">Decision</th>
-                      <th scope="col">Expiry</th>
-                      <th scope="col">Approval ID</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table className="data-table data-table-compact" size="small">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHeaderCell>Tool &amp; agent</TableHeaderCell>
+                      <TableHeaderCell>Status</TableHeaderCell>
+                      <TableHeaderCell>Requested</TableHeaderCell>
+                      <TableHeaderCell>Decision</TableHeaderCell>
+                      <TableHeaderCell>Expiry</TableHeaderCell>
+                      <TableHeaderCell>Approval ID</TableHeaderCell>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {historyList.map((approval) => (
-                      <tr key={approval.id}>
-                        <td>
+                      <TableRow key={approval.id}>
+                        <TableCell>
                           <span className="cell-primary">{toolTitle.get(approval.toolName) ?? approval.toolName}</span>
                           <span className="cell-secondary">
                             {approval.agentName ?? approval.agentId} · {approval.toolName}
                           </span>
-                        </td>
-                        <td>
-                          <StatusBadge value={approval.status} />
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge value={approval.status} size="small" />
                           {approval.status === 'approved' && <span className="cell-secondary">Awaiting agent retry</span>}
                           {approval.failureCode && <span className="cell-secondary">Failure: {sentenceCase(approval.failureCode)}</span>}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <span className="cell-primary nowrap">{formatDateTime(approval.createdAt)}</span>
                           <span className="cell-secondary">By {approval.userPrincipalName ?? approval.userObjectId}</span>
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <span className="cell-primary">{approval.decidedBy ?? '—'}</span>
                           <span className="cell-secondary">{approval.decidedAt ? formatDateTime(approval.decidedAt) : 'Not decided'}</span>
                           {approval.decisionComment && <span className="cell-secondary cell-description">“{approval.decisionComment}”</span>}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <span className="cell-primary nowrap" title={formatDateTime(approval.expiresAt)}>
                             {formatDateTime(approval.expiresAt)}
                           </span>
                           {approval.isExpired && <span className="cell-secondary">Past expiry</span>}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <code title={approval.id}>{shortId(approval.id)}</code>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
             {historyList.length >= historyLimit && historyLimit < HISTORY_MAX_LIMIT && (
-              <div className="panel-actions" style={{ marginTop: '0.75rem', justifyContent: 'space-between' }}>
+              <div className="load-more-row">
                 <span className="panel-footnote">Showing {historyList.length} decided requests; more history may exist on the server.</span>
                 <Button
                   appearance="secondary"
@@ -268,33 +328,53 @@ export function ApprovalsPage() {
   );
 }
 
-function toolName(name: string): string {
-  return name;
-}
-
 type DecisionKind = 'approve' | 'reject';
 
 function ApprovalDetailPanel({
   approvalId,
+  toolTitles,
+  policyNames,
+  connectionNames,
   onDecided,
   onRefresh,
 }: {
   approvalId: string;
+  toolTitles: Map<string, string>;
+  policyNames: Map<string, string>;
+  connectionNames: Map<string, string>;
   onDecided: (message: string) => void;
   onRefresh: () => void;
 }) {
-  const detail = useAsync<ApprovalDetailView>((signal) => apiGet(`/api/admin/approvals/${encodeURIComponent(approvalId)}`, signal), [approvalId]);
+  const detail = useAsync<ApprovalDetailView>(
+    (signal) => apiGet(`/api/admin/approvals/${encodeURIComponent(approvalId)}`, signal),
+    [approvalId],
+  );
   const [decision, setDecision] = useState<DecisionKind | null>(null);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [decisionError, setDecisionError] = useState<string | undefined>(undefined);
 
-  if (detail.loading && !detail.data) return <section className="panel"><LoadingPanel label="Decrypting exact approval arguments…" /></section>;
-  if (detail.error && !detail.data) return <section className="panel"><ErrorPanel message={detail.error} onRetry={detail.reload} /></section>;
+  if (detail.loading && !detail.data) {
+    return (
+      <section className="panel">
+        <TableSkeleton label="Decrypting exact approval arguments…" rows={5} columns={2} />
+      </section>
+    );
+  }
+  if (detail.error && !detail.data) {
+    return (
+      <section className="panel">
+        <ErrorPanel title="Approval details could not be loaded" message={detail.error} onRetry={detail.reload} />
+      </section>
+    );
+  }
   if (!detail.data) return null;
 
   const { approval, arguments: exactArguments, argumentsError } = detail.data;
   const actionable = approval.status === 'pending' && !approval.isExpired;
+  const toolTitle = toolTitles.get(approval.toolName) ?? approval.toolName;
+  const policyLabel = policyNames.get(approval.policyId) ?? approval.policyId;
+  const connectionLabel = connectionNames.get(approval.connectionId) ?? approval.connectionId;
 
   const openDecision = (kind: DecisionKind) => {
     setComment('');
@@ -331,103 +411,159 @@ function ApprovalDetailPanel({
       <section className="panel approval-detail" aria-labelledby="approval-detail-heading">
         <div className="detail-head">
           <div>
-            <p className="eyebrow">Approval request · {approval.id}</p>
-            <h3 id="approval-detail-heading" className="detail-title">
-              {approval.toolName}
-            </h3>
+            <p className="eyebrow">Approval request</p>
+            <h2 id="approval-detail-heading" className="detail-title">
+              {toolTitle}
+            </h2>
+            <div className="inline-code-row">
+              <code>{approval.id}</code>
+              <CopyButton value={approval.id} label="approval ID" />
+              <span className="cell-secondary">{approval.toolName}</span>
+            </div>
             <p className="detail-description">
-              Requested by <strong>{approval.agentName ?? approval.agentId}</strong> · policy <code>{approval.policyId}</code> v{approval.policyVersion}
+              Requested by <strong>{approval.agentName ?? approval.agentId}</strong> · Policy <strong>{policyLabel}</strong> v{approval.policyVersion}
             </p>
           </div>
-          <div className="badge-cluster">
-            <StatusBadge value={approval.status} />
-            {approval.isExpired && (
-              <Badge appearance="tint" color="danger">
-                Expired
-              </Badge>
-            )}
+          <div className="approval-head-badges">
+            <div className="badge-cluster">
+              <StatusBadge value={approval.status} />
+              {approval.isExpired && (
+                <Badge appearance="tint" color="danger">
+                  Expired
+                </Badge>
+              )}
+            </div>
+            <span className={`expiry-callout ${approval.isExpired ? 'expired' : ''}`}>
+              <Clock24Regular aria-hidden="true" />
+              {approval.isExpired ? 'Expired' : 'Expires'} {formatDateTime(approval.expiresAt)}
+              {!approval.isExpired ? ` · ${relativeExpiry(approval.expiresAt)}` : ''}
+            </span>
           </div>
         </div>
 
         {!actionable && (
-          <NoticeBar intent="warning" title="This request is no longer actionable">
+          <ContextBar tone="warning" label="Not actionable">
+            <strong>This request is no longer actionable.</strong>{' '}
             {approval.status === 'pending'
               ? 'The approval window has expired. The agent must request a new approval; this record remains for audit.'
               : `Current status is ${sentenceCase(approval.status)}. Returning to the agent with the exact same arguments would require a new human decision if the previous approval was consumed, rejected, or invalidated.`}
-          </NoticeBar>
+          </ContextBar>
         )}
         {approval.status === 'pending' && !approval.isExpired && (
-          <NoticeBar intent="info" title="Verify the payload before deciding">
-            Decrypted arguments are shown only in this review response and are never written to audit metadata or list endpoints. Confirm the recipient, subject, content, and context match the work you expect.
-          </NoticeBar>
+          <ContextBar tone="neutral" icon={<Shield24Regular />} label="Review guidance">
+            <strong>Verify the payload before deciding.</strong> Decrypted arguments are shown only in this review response and are never written to audit metadata or list endpoints. Confirm recipient, subject, content, and context before approving.
+          </ContextBar>
         )}
 
-        <div className="arguments-panel">
+        <section className="arguments-panel" aria-labelledby="arguments-heading">
           <div className="arguments-head">
-            <h4 className="detail-section-title">Exact arguments submitted</h4>
-            <code title={approval.argumentsHash}>hash {shortHash(approval.argumentsHash, 20)}</code>
+            <div>
+              <h3 id="arguments-heading" className="detail-section-title">
+                Exact arguments submitted
+              </h3>
+              <span className="hash-line">
+                hash <code>{shortHash(approval.argumentsHash, 20)}</code>
+                <CopyButton value={approval.argumentsHash} label="arguments hash" />
+              </span>
+            </div>
+            {!argumentsError && exactArguments && (
+              <CopyButton
+                value={JSON.stringify(exactArguments, null, 2)}
+                label="exact arguments JSON"
+                iconOnly={false}
+                copyLabel="Copy JSON"
+              />
+            )}
           </div>
           {argumentsError ? (
             <MessageBar intent="warning" layout="multiline">
               <MessageBarBody>
-                <strong>Arguments could not be decrypted.</strong> {argumentsError} Do not approve without understanding the intended action. The binding hash remains {approval.argumentsHash}.
+                <strong>Arguments could not be decrypted.</strong> {argumentsError} Do not approve without understanding the intended action. The binding hash remains <code>{approval.argumentsHash}</code>.
               </MessageBarBody>
             </MessageBar>
+          ) : exactArguments ? (
+            <>
+              <ArgumentReview approval={approval} args={exactArguments} />
+              <details className="raw-arguments">
+                <summary>View exact arguments (JSON)</summary>
+                <pre className="code-block arguments-code" tabIndex={0} aria-label="Exact approval arguments">
+                  <code>{JSON.stringify(exactArguments, null, 2)}</code>
+                </pre>
+              </details>
+            </>
           ) : (
-            <pre className="code-block arguments-code" tabIndex={0} aria-label="Exact approval arguments">
-              <code>{JSON.stringify(exactArguments, null, 2)}</code>
-            </pre>
+            <ContextBar tone="warning">No decrypted arguments were returned for this request.</ContextBar>
           )}
-        </div>
+        </section>
 
-        <div className="detail-section">
-          <h4 className="detail-section-title">Identity &amp; binding</h4>
-          <dl className="detail-list detail-list-two">
+        <section className="detail-section">
+          <h3 className="detail-section-title">Identity &amp; binding</h3>
+          <dl className="fact-grid request-facts">
             <div>
               <dt>Agent</dt>
               <dd>
                 {approval.agentName ?? approval.agentId}
-                <code className="block-code">{approval.agentId}</code>
+                <span className="inline-code-row">
+                  <code>{approval.agentId}</code>
+                  <CopyButton value={approval.agentId} label="agent ID" />
+                </span>
               </dd>
-            </div>
-            <div>
-              <dt>Tenant</dt>
-              <dd>
-                <code className="block-code">{approval.tenantId}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>User object ID</dt>
-              <dd>
-                <code className="block-code">{approval.userObjectId}</code>
-                {approval.userPrincipalName && <span className="cell-secondary">{approval.userPrincipalName}</span>}
-              </dd>
-            </div>
-            <div>
-              <dt>Calling client application</dt>
-              <dd>
-                <code className="block-code">{approval.clientAppId}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Authentication mode</dt>
-              <dd>{authModeLabel(approval.authenticationMode)}</dd>
             </div>
             <div>
               <dt>Connection</dt>
               <dd>
-                <code className="block-code">{approval.connectionId}</code>
+                {connectionLabel}
+                <span className="inline-code-row">
+                  <code>{approval.connectionId}</code>
+                  <CopyButton value={approval.connectionId} label="connection ID" />
+                </span>
               </dd>
             </div>
             <div>
               <dt>Policy</dt>
               <dd>
-                <code>{approval.policyId}</code> · version {approval.policyVersion}
+                {policyLabel} · version {approval.policyVersion}
+                <span className="inline-code-row">
+                  <code>{approval.policyId}</code>
+                  <CopyButton value={approval.policyId} label="policy ID" />
+                </span>
               </dd>
             </div>
             <div>
               <dt>Tool version</dt>
               <dd>{approval.toolVersion}</dd>
+            </div>
+            <div>
+              <dt>Tenant ID</dt>
+              <dd>
+                <span className="inline-code-row">
+                  <code>{approval.tenantId}</code>
+                  <CopyButton value={approval.tenantId} label="tenant ID" />
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>User</dt>
+              <dd>
+                {approval.userPrincipalName ?? 'No UPN recorded'}
+                <span className="inline-code-row">
+                  <code>{approval.userObjectId}</code>
+                  <CopyButton value={approval.userObjectId} label="user object ID" />
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Calling client application</dt>
+              <dd>
+                <span className="inline-code-row">
+                  <code>{approval.clientAppId}</code>
+                  <CopyButton value={approval.clientAppId} label="calling client ID" />
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Authentication mode</dt>
+              <dd>{authModeLabel(approval.authenticationMode)}</dd>
             </div>
             <div>
               <dt>Requested</dt>
@@ -440,7 +576,7 @@ function ApprovalDetailPanel({
               </dd>
             </div>
           </dl>
-        </div>
+        </section>
 
         {actionable && (
           <div className="decision-bar">
@@ -469,24 +605,30 @@ function ApprovalDetailPanel({
                   ? `Approving authorizes one execution of ${approval.toolName} by ${approval.agentName ?? approval.agentId} with the exact arguments shown. If the policy, tool version, identity, or arguments differ when the agent retries, approval will not apply.`
                   : `Rejecting records that this ${approval.toolName} request must not execute. The agent will receive a policy-denial error; it may submit a new request if the work changes, which will require a fresh decision.`}
               </p>
-              <div className="decision-recap">
+              <dl className="decision-recap">
                 <div>
-                  <span className="fact-label">Agent</span>
-                  <strong>{approval.agentName ?? approval.agentId}</strong>
+                  <dt>Agent</dt>
+                  <dd>
+                    <strong>{approval.agentName ?? approval.agentId}</strong>
+                  </dd>
                 </div>
                 <div>
-                  <span className="fact-label">Request</span>
-                  <code>{approval.toolName}</code>
+                  <dt>Request</dt>
+                  <dd>
+                    <code>{approval.toolName}</code>
+                  </dd>
                 </div>
                 <div>
-                  <span className="fact-label">Arguments hash</span>
-                  <code>{shortHash(approval.argumentsHash, 24)}</code>
+                  <dt>Arguments hash</dt>
+                  <dd>
+                    <code>{shortHash(approval.argumentsHash, 24)}</code>
+                  </dd>
                 </div>
                 <div>
-                  <span className="fact-label">Expires</span>
-                  <span>{formatDateTime(approval.expiresAt)}</span>
+                  <dt>Expires</dt>
+                  <dd>{formatDateTime(approval.expiresAt)}</dd>
                 </div>
-              </div>
+              </dl>
               {decisionError && (
                 <MessageBar intent="error" layout="multiline">
                   <MessageBarBody role="alert">{decisionError}</MessageBarBody>
@@ -526,4 +668,139 @@ function ApprovalDetailPanel({
       </Dialog>
     </>
   );
+}
+
+function ArgumentReview({ approval, args }: { approval: ApprovalView; args: Record<string, unknown> }) {
+  const entries = Object.entries(args);
+  if (entries.length === 0) {
+    return <p className="field-help">No arguments were recorded for this request.</p>;
+  }
+
+  const emailKeys = new Set(['to', 'cc', 'bcc', 'subject', 'body_text', 'body', 'bodyText', 'replyTo', 'reply_to', 'attachments']);
+  const isEmailLike =
+    approval.toolName === 'm365_send_email' ||
+    ['to', 'subject', 'body_text', 'body'].some((key) => key in args);
+  const emailEntries = entries.filter(([key]) => emailKeys.has(key));
+  const otherEntries = isEmailLike ? entries.filter(([key]) => !emailKeys.has(key)) : entries;
+
+  if (isEmailLike && emailEntries.length > 0) {
+    return (
+      <div className="argument-review">
+        <dl className="argument-list">
+          {emailEntries.map(([key, value]) => {
+            const label = argumentLabel(key);
+            if (key === 'subject') {
+              return (
+                <div key={key} className="argument-row">
+                  <dt>Subject</dt>
+                  <dd className="argument-subject">{renderScalar(value)}</dd>
+                </div>
+              );
+            }
+            if (key === 'to' || key === 'cc' || key === 'bcc') {
+              return (
+                <div key={key} className="argument-row">
+                  <dt>{label}</dt>
+                  <dd>
+                    <RecipientList value={value} />
+                  </dd>
+                </div>
+              );
+            }
+            if (key === 'body_text' || key === 'body' || key === 'bodyText') {
+              return (
+                <div key={key} className="argument-row argument-row-body">
+                  <dt>Message body</dt>
+                  <dd>
+                    <div className="argument-body" tabIndex={0} role="region" aria-label="Message body">
+                      {renderScalar(value)}
+                    </div>
+                  </dd>
+                </div>
+              );
+            }
+            return (
+              <div key={key} className="argument-row">
+                <dt>{label}</dt>
+                <dd>{renderScalar(value)}</dd>
+              </div>
+            );
+          })}
+        </dl>
+        {otherEntries.length > 0 && (
+          <dl className="argument-list argument-extra">
+            {otherEntries.map(([key, value]) => (
+              <div key={key} className="argument-row">
+                <dt>{argumentLabel(key)}</dt>
+                <dd>{renderScalar(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <dl className="argument-list argument-review">
+      {entries.map(([key, value]) => (
+        <div key={key} className="argument-row">
+          <dt>{argumentLabel(key)}</dt>
+          <dd>{renderScalar(value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function RecipientList({ value }: { value: unknown }) {
+  const recipients = Array.isArray(value) ? value.map((entry) => String(entry)) : [String(value)];
+  return (
+    <span className="recipient-list">
+      {recipients.map((recipient, index) => (
+        <span className="recipient-chip" key={`${recipient}-${index}`}>
+          {recipient}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function renderScalar(value: unknown): string {
+  if (value == null) return '—';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return JSON.stringify(value, null, 2);
+}
+
+function argumentLabel(key: string): string {
+  switch (key) {
+    case 'to':
+      return 'To';
+    case 'cc':
+      return 'Cc';
+    case 'bcc':
+      return 'Bcc';
+    case 'body_text':
+    case 'bodyText':
+      return 'Message body';
+    case 'teamId':
+      return 'Team ID';
+    case 'channelId':
+      return 'Channel ID';
+    case 'messageId':
+      return 'Message ID';
+    default:
+      return humanize(key);
+  }
+}
+
+function relativeExpiry(value: string): string {
+  const diff = new Date(value).getTime() - Date.now();
+  if (!Number.isFinite(diff) || diff <= 0) return 'expired';
+  const minutes = Math.ceil(diff / 60_000);
+  if (minutes < 60) return `in ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes > 0 ? `in ${hours} h ${remainingMinutes} min` : `in ${hours} h`;
 }

@@ -2,11 +2,23 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   Badge,
   Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Menu,
+  MenuDivider,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
   MessageBar,
   MessageBarBody,
   Tooltip,
 } from '@fluentui/react-components';
 import {
+  Alert24Regular,
   ArrowClockwise24Regular,
   ArrowExit24Regular,
   Bot24Regular,
@@ -17,6 +29,7 @@ import {
   Navigation24Regular,
   PlugConnected24Regular,
   Pulse24Regular,
+  QuestionCircle24Regular,
   Search24Regular,
   Settings24Regular,
   Shield24Regular,
@@ -24,13 +37,13 @@ import {
   WeatherSunny24Regular,
   Wrench24Regular,
 } from '@fluentui/react-icons';
-import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ThemeMode } from '../App';
 import { apiGet } from '../lib/api';
 import { dataModeLabel } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 import type { Overview, SessionInfo } from '../lib/types';
-import { LoadingPanel } from './Feedback';
+import { EmptyPanel, LoadingPanel } from './Feedback';
 import { CommandPalette, type PaletteCommand } from './CommandPalette';
 
 const OverviewPage = lazy(() => import('../pages/OverviewPage').then((module) => ({ default: module.OverviewPage })));
@@ -56,6 +69,7 @@ interface NavItem {
   path: string;
   label: string;
   description: string;
+  group: string;
   icon: React.ReactNode;
   end?: boolean;
 }
@@ -67,33 +81,54 @@ interface NavGroup {
 
 const navGroups: NavGroup[] = [
   {
-    title: 'Monitor',
-    items: [
-      { path: '/', label: 'Overview', description: 'Gateway health, request volume, and provider status.', icon: <Home24Regular />, end: true },
-      { path: '/activity', label: 'Activity', description: 'Correlated audit events, policy decisions, and errors.', icon: <Pulse24Regular /> },
-      { path: '/approvals', label: 'Approvals', description: 'Review exact pending writes before execution.', icon: <Clock24Regular /> },
-    ],
-  },
-  {
     title: 'Manage',
     items: [
-      { path: '/agents', label: 'Agents', description: 'Connected agents, tool assignments, and credentials.', icon: <Bot24Regular /> },
-      { path: '/connections', label: 'Connections', description: 'Microsoft 365 tenants and explicit authentication modes.', icon: <PlugConnected24Regular /> },
-      { path: '/tools', label: 'Tools', description: 'Reviewed tool contracts, risk, permissions, and schemas.', icon: <Wrench24Regular /> },
-      { path: '/policies', label: 'Policies', description: 'Versioned deny-by-default policy documents and simulation.', icon: <DocumentText24Regular /> },
+      { path: '/agents', label: 'Agents', group: 'Manage', description: 'Register agents, assign least-privilege tools, and manage API credentials.', icon: <Bot24Regular /> },
+      { path: '/connections', label: 'Connections', group: 'Manage', description: 'Connect Microsoft 365 tenants with explicit authentication modes.', icon: <PlugConnected24Regular /> },
+      { path: '/tools', label: 'Tools', group: 'Manage', description: 'Inspect reviewed tool contracts, schemas, risk, and permissions.', icon: <Wrench24Regular /> },
     ],
   },
   {
     title: 'Govern',
     items: [
-      { path: '/security', label: 'Security', description: 'Permission exposure, audit integrity, and findings.', icon: <Shield24Regular /> },
-      { path: '/diagnostics', label: 'Diagnostics', description: 'Runtime configuration and validation evidence.', icon: <Pulse24Regular /> },
-      { path: '/settings', label: 'Settings', description: 'Read-only runtime settings and metering disclosure.', icon: <Settings24Regular /> },
+      { path: '/policies', label: 'Policies', group: 'Govern', description: 'Author deny-by-default access policies and test decisions safely.', icon: <DocumentText24Regular /> },
+      { path: '/approvals', label: 'Approvals', group: 'Govern', description: 'Review sensitive writes before the gateway executes them.', icon: <Clock24Regular /> },
+      { path: '/security', label: 'Security', group: 'Govern', description: 'Review findings, permission exposure, credential readiness, and delegated sessions.', icon: <Shield24Regular /> },
+    ],
+  },
+  {
+    title: 'Monitor',
+    items: [
+      { path: '/activity', label: 'Activity', group: 'Monitor', description: 'Investigate policy decisions, authentication, and tool events.', icon: <Pulse24Regular /> },
+      { path: '/diagnostics', label: 'Diagnostics', group: 'Monitor', description: 'Inspect runtime configuration, validation status, and evidence boundaries.', icon: <Pulse24Regular /> },
     ],
   },
 ];
 
-const allNavItems = navGroups.flatMap((group) => group.items);
+const overviewNav: NavItem = {
+  path: '/',
+  label: 'Overview',
+  group: 'Overview',
+  description: 'Gateway health, pending work, provider status, and recent activity.',
+  icon: <Home24Regular />,
+  end: true,
+};
+
+const settingsNav: NavItem = {
+  path: '/settings',
+  label: 'Settings',
+  group: 'Settings',
+  description: 'Appearance and read-only runtime settings.',
+  icon: <Settings24Regular />,
+};
+
+const allNavItems: NavItem[] = [overviewNav, ...navGroups.flatMap((group) => group.items), settingsNav];
+
+function isCurrentNav(item: NavItem, pathname: string): boolean {
+  if (item.end) return pathname === '/';
+  const path = pathname === '/' ? '/' : `/${pathname.split('/').filter(Boolean)[0] ?? ''}`;
+  return path === item.path || path.startsWith(`${item.path}/`);
+}
 
 export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionError }: AppShellProps) {
   const location = useLocation();
@@ -103,15 +138,15 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   const closeNavRef = useRef<HTMLButtonElement>(null);
   const mobileNavButtonRef = useRef<HTMLButtonElement>(null);
   const restoreNavFocus = useRef(false);
-  const [isMobileNav, setIsMobileNav] = useState(() => window.matchMedia('(max-width: 980px)').matches);
+  const [isMobileNav, setIsMobileNav] = useState(() => window.matchMedia('(max-width: 1024px)').matches);
   const [navOpen, setNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const overview = useAsync<Overview>((signal) => apiGet<Overview>('/api/admin/overview', signal), [location.pathname]);
 
   const activeItem = useMemo(() => {
-    const path = location.pathname === '/' ? '/' : `/${location.pathname.split('/').filter(Boolean)[0] ?? ''}`;
-    return allNavItems.find((item) => (item.end ? path === item.path : path.startsWith(item.path))) ?? allNavItems[0]!;
+    return allNavItems.find((item) => isCurrentNav(item, location.pathname)) ?? overviewNav;
   }, [location.pathname]);
 
   useEffect(() => {
@@ -122,7 +157,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   }, [activeItem.label, location.pathname]);
 
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 980px)');
+    const media = window.matchMedia('(max-width: 1024px)');
     const onChange = () => {
       setIsMobileNav(media.matches);
       if (!media.matches) {
@@ -136,7 +171,8 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
 
   useEffect(() => {
     if (!isMobileNav || !navOpen) return undefined;
-    closeNavRef.current?.focus();
+    // Wait for the off-canvas visibility change to commit before moving focus into it.
+    const focusFrame = window.requestAnimationFrame(() => closeNavRef.current?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -161,13 +197,19 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isMobileNav, navOpen]);
 
   useEffect(() => {
-    if (navOpen || !restoreNavFocus.current) return;
+    if (navOpen || !restoreNavFocus.current) return undefined;
     restoreNavFocus.current = false;
-    if (isMobileNav) mobileNavButtonRef.current?.focus();
+    if (!isMobileNav) return undefined;
+    // The background frame becomes non-inert in this commit; focus after styles settle.
+    const focusFrame = window.requestAnimationFrame(() => mobileNavButtonRef.current?.focus());
+    return () => window.cancelAnimationFrame(focusFrame);
   }, [isMobileNav, navOpen]);
 
   useEffect(() => {
@@ -187,14 +229,21 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
     setAnnouncement('Requested fresh data from the gateway.');
   }, [overview]);
 
+  const closeNav = useCallback((restoreFocus: boolean) => {
+    restoreNavFocus.current = restoreFocus;
+    setNavOpen(false);
+  }, []);
+
   const pendingApprovals = overview.data?.metrics.pendingApprovals ?? 0;
   const dataMode = overview.data?.dataMode;
+  const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
+  const modeLabel = dataMode ? dataModeLabel(dataMode) : 'Data mode loading';
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const pageCommands: PaletteCommand[] = allNavItems.map((item) => ({
       id: `nav-${item.label.toLowerCase()}`,
       label: item.label,
-      group: 'Go to',
+      group: item.group,
       hint: item.description,
       icon: item.icon,
       run: () => navigate(item.path),
@@ -204,22 +253,31 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
       {
         id: 'action-refresh',
         label: 'Refresh current data',
-        group: 'Action',
-        hint: 'Reload data from the gateway',
+        group: 'Actions',
+        hint: 'Reload gateway data for the current view',
         icon: <ArrowClockwise24Regular />,
         run: refresh,
       },
       {
         id: 'action-theme',
         label: theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme',
-        group: 'Action',
+        group: 'Actions',
+        hint: 'Change only this console’s appearance',
         icon: theme === 'light' ? <WeatherMoon24Regular /> : <WeatherSunny24Regular />,
         run: onToggleTheme,
       },
       {
+        id: 'action-help',
+        label: 'Help and keyboard shortcuts',
+        group: 'Actions',
+        hint: 'Open the console quick guide',
+        icon: <QuestionCircle24Regular />,
+        run: () => setHelpOpen(true),
+      },
+      {
         id: 'action-signout',
         label: 'Sign out',
-        group: 'Action',
+        group: 'Actions',
         hint: 'Clear the administrator credential from this tab',
         icon: <ArrowExit24Regular />,
         run: onSignOut,
@@ -235,10 +293,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
       <div
         className={`sidebar-scrim ${navOpen ? 'open' : ''}`}
         aria-hidden="true"
-        onClick={() => {
-          restoreNavFocus.current = true;
-          setNavOpen(false);
-        }}
+        onClick={() => closeNav(true)}
       />
       <aside
         ref={sidebarRef}
@@ -249,31 +304,46 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
         inert={isMobileNav && !navOpen}
       >
         <div className="sidebar-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <span />
-          </span>
-          <div className="brand-copy">
-            <strong>Agent Gateway</strong>
-            <span>Microsoft 365 control plane</span>
-          </div>
+          <Link
+            to="/"
+            className="brand-link"
+            onClick={() => closeNav(false)}
+          >
+            <span className="brand-mark" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
+            <span className="brand-copy">
+              <strong>Agent Gateway</strong>
+              <span>Microsoft 365 control plane</span>
+            </span>
+          </Link>
           <button
             ref={closeNavRef}
             type="button"
             className="icon-button sidebar-close"
-            onClick={() => {
-              restoreNavFocus.current = true;
-              setNavOpen(false);
-            }}
+            onClick={() => closeNav(true)}
             aria-label="Close navigation"
           >
             <Dismiss24Regular />
           </button>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" aria-label="Administration">
+          <NavLink
+            to="/"
+            end
+            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+            onClick={() => closeNav(false)}
+          >
+            <span className="nav-link-icon" aria-hidden="true">
+              {overviewNav.icon}
+            </span>
+            <span>Overview</span>
+          </NavLink>
+
           {navGroups.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-group-title">{group.title}</p>
@@ -284,10 +354,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
                       to={item.path}
                       end={item.end}
                       className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-                      onClick={() => {
-                        restoreNavFocus.current = false;
-                        setNavOpen(false);
-                      }}
+                      onClick={() => closeNav(false)}
                     >
                       <span className="nav-link-icon" aria-hidden="true">
                         {item.icon}
@@ -306,11 +373,21 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
           ))}
         </nav>
 
-        <div className="sidebar-footer">
+        <div className="sidebar-utility">
+          <NavLink
+            to={settingsNav.path}
+            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+            onClick={() => closeNav(false)}
+          >
+            <span className="nav-link-icon" aria-hidden="true">
+              {settingsNav.icon}
+            </span>
+            <span>Settings</span>
+          </NavLink>
           <div className="sidebar-mode">
-            <span className={`status-dot ${dataMode === 'synthetic-demo' ? 'synthetic' : 'neutral'}`} aria-hidden="true" />
+            <span className={`status-dot ${dataMode?.startsWith('synthetic') ? 'synthetic' : 'neutral'}`} aria-hidden="true" />
             <div>
-              <strong>{dataMode ? dataModeLabel(dataMode) : 'Loading data mode…'}</strong>
+              <strong>{dataMode ? modeLabel : 'Loading data mode…'}</strong>
               <span>{session ? `${session.environmentName} · ${session.deploymentMode}` : 'Session details loading'}</span>
             </div>
           </div>
@@ -335,19 +412,22 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
             >
               <Navigation24Regular />
             </button>
-            <div>
-              <p className="topbar-crumb">Administration / {activeItem.label}</p>
-              <h1 className="topbar-title">{activeItem.label}</h1>
-            </div>
+            <nav className="breadcrumb" aria-label="Breadcrumb">
+              <ol>
+                <li className="breadcrumb-root">Agent Gateway</li>
+                {activeItem.group !== 'Overview' && <li>{activeItem.group}</li>}
+                <li aria-current="page">{activeItem.label}</li>
+              </ol>
+            </nav>
           </div>
           <div className="topbar-actions">
             {dataMode && (
-              <Badge appearance="tint" color={dataMode.startsWith('synthetic') ? 'informative' : 'warning'} className="topbar-mode-badge">
-                {dataMode.startsWith('synthetic') ? 'Synthetic demo' : dataMode.startsWith('mixed') ? 'Mixed data' : 'Live unverified'}
+              <Badge appearance="tint" color={dataMode.startsWith('synthetic') ? 'informative' : 'warning'} className="topbar-mode-badge" size="small">
+                {modeLabel}
               </Badge>
             )}
-            <Tooltip content={`Refresh data (${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+'}K opens commands)`} relationship="description">
-              <button type="button" className="icon-button" onClick={refresh} aria-label="Refresh current data">
+            <Tooltip content="Reload console data from the gateway" relationship="description">
+              <button type="button" className="icon-button topbar-action-desktop" onClick={refresh} aria-label="Refresh current data">
                 <ArrowClockwise24Regular />
               </button>
             </Tooltip>
@@ -356,35 +436,82 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
               className="command-trigger"
               onClick={() => setPaletteOpen(true)}
               aria-haspopup="dialog"
+              aria-label={`Search ${isMac ? '⌘K' : 'Ctrl K'}`}
             >
               <Search24Regular aria-hidden="true" />
-              <span>Search</span>
-              <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
+              <span className="command-trigger-label">Search</span>
+              <kbd aria-hidden="true">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
             <Tooltip content={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'} relationship="description">
               <button
                 type="button"
-                className="icon-button"
+                className="icon-button topbar-action-desktop"
                 onClick={onToggleTheme}
                 aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
               >
                 {theme === 'light' ? <WeatherMoon24Regular /> : <WeatherSunny24Regular />}
               </button>
             </Tooltip>
-            <div className="operator-chip" title={session?.adminId ?? 'Administrator'}>
-              <span className="operator-avatar" aria-hidden="true">
-                {(session?.adminId ?? 'A').slice(0, 1).toUpperCase()}
-              </span>
-              <span className="operator-copy">
-                <strong>{session?.adminId ?? 'Administrator'}</strong>
-                <small>{session?.authType === 'bootstrap-key' ? 'Bootstrap administrator' : 'Entra administrator'}</small>
-              </span>
-            </div>
-            <Tooltip content="Sign out" relationship="description">
-              <button type="button" className="icon-button" onClick={onSignOut} aria-label="Sign out">
-                <ArrowExit24Regular />
+            <span className="notify-wrap">
+              <Tooltip content={pendingApprovals > 0 ? `${pendingApprovals} approval${pendingApprovals === 1 ? '' : 's'} waiting` : 'No approvals waiting'} relationship="description">
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => navigate('/approvals')}
+                  aria-label={pendingApprovals > 0 ? `Approvals waiting: ${pendingApprovals}` : 'Approvals: none waiting'}
+                >
+                  <Alert24Regular />
+                </button>
+              </Tooltip>
+              {pendingApprovals > 0 && (
+                <span className="notify-count" aria-hidden="true">
+                  {pendingApprovals > 99 ? '99+' : pendingApprovals}
+                </span>
+              )}
+            </span>
+            <Tooltip content="Help and shortcuts" relationship="description">
+              <button
+                type="button"
+                className="icon-button topbar-action-desktop"
+                onClick={() => setHelpOpen(true)}
+                aria-label="Open help and shortcuts"
+              >
+                <QuestionCircle24Regular />
               </button>
             </Tooltip>
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <button type="button" className="profile-trigger">
+                  <span className="operator-avatar" aria-hidden="true">
+                    {(session?.adminId ?? 'A').slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="operator-copy">
+                    <strong>{session?.adminId ?? 'Administrator'}</strong>
+                    <small>{session?.authType === 'bootstrap-key' ? 'Bootstrap administrator' : 'Entra administrator'}</small>
+                  </span>
+                </button>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList>
+                  <MenuItem icon={<WeatherMoon24Regular />} onClick={onToggleTheme}>
+                    {theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+                  </MenuItem>
+                  <MenuItem icon={<ArrowClockwise24Regular />} onClick={refresh}>
+                    Refresh data
+                  </MenuItem>
+                  <MenuItem icon={<QuestionCircle24Regular />} onClick={() => setHelpOpen(true)}>
+                    Help and shortcuts
+                  </MenuItem>
+                  <MenuItem icon={<Settings24Regular />} onClick={() => navigate('/settings')}>
+                    Settings
+                  </MenuItem>
+                  <MenuDivider />
+                  <MenuItem icon={<ArrowExit24Regular />} onClick={onSignOut}>
+                    Sign out
+                  </MenuItem>
+                </MenuList>
+              </MenuPopover>
+            </Menu>
           </div>
         </header>
 
@@ -419,8 +546,94 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
           </Suspense>
         </main>
       </div>
+
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
+      <HelpDialog
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
+        dataMode={dataMode}
+        isMac={isMac}
+        onOpenSettings={() => {
+          setHelpOpen(false);
+          navigate('/settings');
+        }}
+      />
     </div>
+  );
+}
+
+function HelpDialog({
+  open,
+  onOpenChange,
+  dataMode,
+  isMac,
+  onOpenSettings,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  dataMode?: string;
+  isMac: boolean;
+  onOpenSettings: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
+      <DialogSurface className="form-dialog help-dialog" aria-label="Help and keyboard shortcuts">
+        <DialogBody>
+          <DialogTitle>Help and shortcuts</DialogTitle>
+          <DialogContent>
+            <div className="help-section">
+              <h3 className="detail-section-title">Move quickly</h3>
+              <dl className="shortcut-list">
+                <div>
+                  <dt>Open command search</dt>
+                  <dd>
+                    <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd> <kbd>K</kbd>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Close menus, dialogs, and drawers</dt>
+                  <dd>
+                    <kbd>Esc</kbd>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Move between tabs</dt>
+                  <dd>
+                    <kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Skip to page content</dt>
+                  <dd>
+                    <kbd>Tab</kbd> from the top of the page
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <div className="help-section">
+              <h3 className="detail-section-title">Data provenance</h3>
+              <p className="field-help">
+                This session is labelled <strong>{dataMode ? dataModeLabel(dataMode) : 'loading data mode'}</strong>. Synthetic connections return deterministic sample data and never contact Microsoft Graph. Live Graph configuration is reported as unverified until you validate it against your own tenant.
+              </p>
+            </div>
+            <div className="help-section">
+              <h3 className="detail-section-title">Built to keep secrets out</h3>
+              <p className="field-help">
+                Credentials, Graph client secrets, tokens, and raw tool arguments do not pass through this console. Agent API keys are shown once; approval arguments are decrypted only while you review a pending request. Policy simulation evaluates the saved policy without executing a tool.
+              </p>
+            </div>
+          </DialogContent>
+          <div className="dialog-footer-row">
+            <Button appearance="secondary" onClick={onOpenSettings}>
+              Open settings
+            </Button>
+            <Button appearance="primary" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+          </div>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   );
 }
 
@@ -428,12 +641,16 @@ function NotFoundPage() {
   const navigate = useNavigate();
   return (
     <section className="page">
-      <div className="empty-state">
-        <strong>Page not found</strong>
-        <p>This administration view does not exist. Return to the overview to continue.</p>
-        <Button appearance="primary" onClick={() => navigate('/')}>
-          Go to overview
-        </Button>
+      <div className="panel">
+        <EmptyPanel
+          title="Page not found"
+          description="This administration view does not exist. Return to the overview to continue."
+          action={
+            <Button appearance="primary" onClick={() => navigate('/')}>
+              Go to overview
+            </Button>
+          }
+        />
       </div>
     </section>
   );

@@ -1,30 +1,51 @@
 import { useState } from 'react';
 import { Badge, Button } from '@fluentui/react-components';
-import { WeatherMoon24Regular, WeatherSunny24Regular } from '@fluentui/react-icons';
+import { LockClosed24Regular, WeatherMoon24Regular, WeatherSunny24Regular } from '@fluentui/react-icons';
 import type { ThemeMode } from '../App';
-import { ErrorPanel, LoadingPanel, NoticeBar, PageIntro, StatusBadge } from '../components/Feedback';
+import { ErrorPanel, PageHeader, StatusBadge } from '../components/Feedback';
+import { ContextBar, TableSkeleton } from '../components/Primitives';
 import { apiGet } from '../lib/api';
 import { dataModeLabel } from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
 import type { SettingsView } from '../lib/types';
+
+const ENVIRONMENT_VARIABLES: ReadonlyArray<readonly [string, string]> = [
+  ['Data directory', 'Gateway__DataDirectory'],
+  ['SQLite connection', 'ConnectionStrings__Gateway'],
+  ['Admin bootstrap key (local only)', 'Gateway__Admin__BootstrapKey'],
+  ['Graph credential per connection', 'Gateway__ConnectionCredentials__<connectionId>__Kind'],
+  ['Policy engine', 'Gateway__Policy__Engine'],
+  ['OPA base URL', 'Gateway__Policy__OpaBaseUrl'],
+  ['OTLP endpoint', 'Gateway__Telemetry__OtlpEndpoint'],
+];
 
 export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onToggleTheme: () => void }) {
   const settings = useAsync<SettingsView>((signal) => apiGet('/api/admin/settings', signal), []);
   const [copied, setCopied] = useState<string | undefined>(undefined);
   useRefreshEvent(settings.reload);
 
+  const header = (
+    <PageHeader
+      id="settings-heading"
+      title="Settings"
+      description="Review effective deployment settings, appearance preferences, and configuration boundaries for this gateway."
+    />
+  );
+
   if (settings.loading && !settings.data) {
     return (
-      <section className="page">
-        <PageIntro id="settings-heading" title="Read-only runtime settings" description="Loading effective configuration and metering disclosure." />
-        <LoadingPanel label="Loading settings…" />
+      <section className="page" aria-labelledby="settings-heading">
+        {header}
+        <div className="panel">
+          <TableSkeleton label="Loading settings…" rows={5} columns={3} />
+        </div>
       </section>
     );
   }
   if (settings.error && !settings.data) {
     return (
-      <section className="page">
-        <PageIntro id="settings-heading" title="Read-only runtime settings" description="Loading effective configuration and metering disclosure." />
+      <section className="page" aria-labelledby="settings-heading">
+        {header}
         <ErrorPanel message={settings.error} onRetry={settings.reload} />
       </section>
     );
@@ -44,40 +65,46 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
 
   return (
     <section className="page" aria-labelledby="settings-heading">
-      <PageIntro
-        id="settings-heading"
-        title="Read-only runtime settings"
-        description="Effective deployment settings reported by the gateway. Runtime settings are controlled by environment variables and server configuration files, not edited in this console. Secret values are never shown."
-      />
-      <NoticeBar intent="info" title="Configuration is not a credential editor">
-        Graph client credentials are configured out of band under <code>Gateway:ConnectionCredentials:&lt;connectionId&gt;</code>. The gateway API only reports whether a credential is configured. Restart or configuration reload semantics depend on how the host supplies settings.
-      </NoticeBar>
+      {header}
+      {settings.error && settings.data && (
+        <ErrorPanel title="Refresh failed — showing last loaded settings" message={settings.error} onRetry={settings.reload} />
+      )}
+      <ContextBar icon={<LockClosed24Regular />} label="Settings scope">
+        <strong>Read-only runtime settings.</strong> Effective settings are controlled by environment variables and server configuration files, not edited in this console. Secret values are never shown.
+      </ContextBar>
+
       <div className="settings-grid">
-        <section className="panel settings-card" aria-labelledby="appearance-heading">
+        <section className="panel settings-card appearance-card" aria-labelledby="appearance-heading">
           <div className="panel-header">
             <div>
-              <h3 id="appearance-heading" className="panel-title">
+              <h2 id="appearance-heading" className="panel-title">
                 Appearance
-              </h3>
-              <p className="panel-subtitle">Fluent 2 light and dark themes. Preference is stored only in this browser.</p>
+              </h2>
+              <p className="panel-subtitle">Fluent 2 light and dark themes, stored only in this browser.</p>
             </div>
             <Badge appearance="tint" color="informative">
               {theme === 'light' ? 'Light theme' : 'Dark theme'}
             </Badge>
           </div>
           <div className="appearance-row">
-            <Button appearance="primary" icon={theme === 'light' ? <WeatherMoon24Regular /> : <WeatherSunny24Regular />} onClick={onToggleTheme}>
-              {theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            <Button
+              appearance="primary"
+              icon={theme === 'light' ? <WeatherMoon24Regular /> : <WeatherSunny24Regular />}
+              onClick={onToggleTheme}
+            >
+              {theme === 'light' ? 'Use dark theme' : 'Use light theme'}
             </Button>
-            <span className="field-help">Theme choice affects only this console and respects reduced-motion settings; it does not alter gateway behaviour.</span>
+            <span className="field-help">
+              Theme affects only this console and respects reduced-motion settings. It does not alter gateway behaviour. Topbar actions and the account menu also switch themes.
+            </span>
           </div>
         </section>
 
         <section className="panel settings-card" aria-labelledby="runtime-settings-heading">
-          <h3 id="runtime-settings-heading" className="panel-title">
+          <h2 id="runtime-settings-heading" className="panel-title">
             Runtime &amp; deployment
-          </h3>
-          <dl className="detail-list">
+          </h2>
+          <dl className="detail-list settings-list">
             <div>
               <dt>Environment</dt>
               <dd>{data.environmentName}</dd>
@@ -108,10 +135,10 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
         </section>
 
         <section className="panel settings-card" aria-labelledby="policy-settings-heading">
-          <h3 id="policy-settings-heading" className="panel-title">
+          <h2 id="policy-settings-heading" className="panel-title">
             Policy engine
-          </h3>
-          <dl className="detail-list">
+          </h2>
+          <dl className="detail-list settings-list">
             <div>
               <dt>Engine</dt>
               <dd>
@@ -143,14 +170,17 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
         </section>
 
         <section className="panel settings-card" aria-labelledby="identity-settings-heading">
-          <h3 id="identity-settings-heading" className="panel-title">
+          <h2 id="identity-settings-heading" className="panel-title">
             Identity &amp; token validation
-          </h3>
-          <dl className="detail-list">
+          </h2>
+          <dl className="detail-list settings-list">
             <div>
               <dt>Gateway audience</dt>
               <dd>
-                <StatusBadge value={data.tokenValidation.audienceConfigured ? 'configured' : 'unconfigured'} tone={data.tokenValidation.audienceConfigured ? 'success' : 'warning'} />
+                <StatusBadge
+                  value={data.tokenValidation.audienceConfigured ? 'configured' : 'unconfigured'}
+                  tone={data.tokenValidation.audienceConfigured ? 'success' : 'warning'}
+                />
               </dd>
             </div>
             <div>
@@ -161,7 +191,9 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
             </div>
             <div>
               <dt>Allowed calling clients</dt>
-              <dd>{data.tokenValidation.allowedClientCount} configured client ID{data.tokenValidation.allowedClientCount === 1 ? '' : 's'}</dd>
+              <dd>
+                {data.tokenValidation.allowedClientCount} configured client ID{data.tokenValidation.allowedClientCount === 1 ? '' : 's'}
+              </dd>
             </div>
             <div>
               <dt>Authority host</dt>
@@ -172,7 +204,11 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
             <div>
               <dt>Bootstrap administrator</dt>
               <dd>
-                <StatusBadge value={data.bootstrapAdministrator.enabled ? 'enabled' : 'disabled'} tone={data.bootstrapAdministrator.enabled ? 'warning' : 'subtle'} /> · source {data.bootstrapAdministrator.source}
+                <StatusBadge
+                  value={data.bootstrapAdministrator.enabled ? 'enabled' : 'disabled'}
+                  tone={data.bootstrapAdministrator.enabled ? 'warning' : 'subtle'}
+                />{' '}
+                · source {data.bootstrapAdministrator.source}
               </dd>
             </div>
           </dl>
@@ -182,10 +218,10 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
         </section>
 
         <section className="panel settings-card" aria-labelledby="graph-settings-heading">
-          <h3 id="graph-settings-heading" className="panel-title">
+          <h2 id="graph-settings-heading" className="panel-title">
             Graph connections &amp; credentials
-          </h3>
-          <dl className="detail-list">
+          </h2>
+          <dl className="detail-list settings-list">
             <div>
               <dt>Graph connections</dt>
               <dd>{data.graphConnections.total}</dd>
@@ -200,7 +236,9 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
               <dt>Configuration path</dt>
               <dd>
                 <code>Gateway:ConnectionCredentials:&lt;connectionId&gt;</code>
-                <span className="cell-secondary">Environment form: <code>Gateway__ConnectionCredentials__&lt;connectionId&gt;__ClientSecret</code></span>
+                <span className="cell-secondary">
+                  Environment form: <code>Gateway__ConnectionCredentials__&lt;connectionId&gt;__ClientSecret</code>
+                </span>
               </dd>
             </div>
           </dl>
@@ -210,14 +248,17 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
         </section>
 
         <section className="panel settings-card" aria-labelledby="telemetry-settings-heading">
-          <h3 id="telemetry-settings-heading" className="panel-title">
+          <h2 id="telemetry-settings-heading" className="panel-title">
             Observability
-          </h3>
-          <dl className="detail-list">
+          </h2>
+          <dl className="detail-list settings-list">
             <div>
               <dt>OTLP export</dt>
               <dd>
-                <StatusBadge value={data.telemetry.otlpConfigured ? 'configured' : 'not configured'} tone={data.telemetry.otlpConfigured ? 'success' : 'subtle'} />
+                <StatusBadge
+                  value={data.telemetry.otlpConfigured ? 'configured' : 'not configured'}
+                  tone={data.telemetry.otlpConfigured ? 'success' : 'subtle'}
+                />
               </dd>
             </div>
             <div>
@@ -233,10 +274,10 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
         </section>
 
         <section className="panel settings-card" aria-labelledby="metering-settings-heading">
-          <h3 id="metering-settings-heading" className="panel-title">
+          <h2 id="metering-settings-heading" className="panel-title">
             Cost metering &amp; disclosure
-          </h3>
-          <dl className="detail-list">
+          </h2>
+          <dl className="detail-list settings-list">
             <div>
               <dt>Metering mode</dt>
               <dd>
@@ -251,45 +292,39 @@ export function SettingsPage({ theme, onToggleTheme }: { theme: ThemeMode; onTog
             </div>
           </dl>
           <p className="panel-note">{data.costMetering.note}</p>
-          <p className="panel-footnote">Gateway request counters are operational observations, not a billing statement or usage-based estimate. Microsoft licensing and consumption remain your responsibility.</p>
+          <p className="panel-footnote">
+            Gateway request counters are operational observations, not a billing statement or usage-based estimate. Microsoft licensing and consumption remain your responsibility.
+          </p>
         </section>
 
         <section className="panel settings-card" aria-labelledby="notes-heading">
-          <h3 id="notes-heading" className="panel-title">
+          <h2 id="notes-heading" className="panel-title">
             Operator notes
-          </h3>
+          </h2>
           <ul className="plain-list">
             {data.notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
           </ul>
-          <p className="panel-footnote">Settings reported at load time. Refresh with the top-bar control after changing server configuration.</p>
+          <p className="panel-footnote">Settings reported at load time. Refresh with the topbar control after changing server configuration.</p>
         </section>
       </div>
 
       <section className="panel config-snippets" aria-labelledby="env-heading">
         <div className="panel-header">
           <div>
-            <h3 id="env-heading" className="panel-title">
-              Environment variable names (no values)
-            </h3>
+            <h2 id="env-heading" className="panel-title">
+              Environment variable names <span className="muted">(no values)</span>
+            </h2>
             <p className="panel-subtitle">Convenience reference for operators. These keys are read from process environment or ASP.NET configuration; no secret is displayed here.</p>
           </div>
         </div>
         <div className="snippet-list">
-          {[
-            ['Data directory', 'Gateway__DataDirectory'],
-            ['SQLite connection', 'ConnectionStrings__Gateway'],
-            ['Admin bootstrap key (local only)', 'Gateway__Admin__BootstrapKey'],
-            ['Graph credential per connection', 'Gateway__ConnectionCredentials__<connectionId>__Kind'],
-            ['Policy engine', 'Gateway__Policy__Engine'],
-            ['OPA base URL', 'Gateway__Policy__OpaBaseUrl'],
-            ['OTLP endpoint', 'Gateway__Telemetry__OtlpEndpoint'],
-          ].map(([label, key]) => (
+          {ENVIRONMENT_VARIABLES.map(([label, key]) => (
             <div className="snippet-row" key={key}>
-              <span>{label}</span>
+              <span className="snippet-label">{label}</span>
               <code>{key}</code>
-              <Button size="small" appearance="subtle" onClick={() => void copy(label, key!)}>
+              <Button size="small" appearance="subtle" onClick={() => void copy(label, key)}>
                 {copied === label ? 'Copied' : 'Copy name'}
               </Button>
             </div>
