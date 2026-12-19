@@ -93,7 +93,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | THR-11 | I | TB6 | Key ring theft decrypts refresh tokens and approval arguments | 2 | 5 | High (10) | P | AGW-AUTH-002, AGW-FND-006; optional PKCS#12 certificate key-ring encryption and `RequireEncryptedKeyRing` fail-fast verified, Production security overview flags unencrypted key ring high and configured-but-not-required encryption medium; unencrypted default remains unless configured | TT-02 |
 | THR-12 | I | TB7 | Agent reaches another tenant’s data | 2 | 5 | Medium (M) | M | Structural tenant binding in pipeline and ingress | TT-12 |
 | THR-13 | I | TB1/TB4 | Exfiltration via approved email | 3 | 4 | High (12) | P | AGW-TOOL-003, AGW-APR-006 | TT-13 |
-| THR-14 | I/E | TB9 | Tool-output prompt injection steers agent | 4 | 3 | High (12) | P | AGW-TOOL-004, AGW-SEC-010, approvals | TT-14 |
+| THR-14 | I/E | TB9 | Tool-output prompt injection steers agent | 4 | 3 | High (12) | P | AGW-TOOL-004, AGW-SEC-010, approvals; sanitizer+envelope corpus verifies injection remains only in untrusted data fields (end-to-end provider/prompt sink pending) | TT-14 |
 | THR-15 | I | TB6 | Tokens or arguments leak into logs, audit or telemetry | 2 | 5 | Medium (M) | M | Explicit audit metadata, ToString overrides | TT-15 |
 | THR-16 | I | TB4/TB5 | SSRF via configurable Graph or OPA URL | 1 | 4 | Low | M | Graph host allowlist; OPA URL is operator config | TT-16 |
 | THR-17 | D | TB1 | Unauthenticated request flood | 3 | 3 | Medium (9) | P | AGW-SEC-012 | TT-17 |

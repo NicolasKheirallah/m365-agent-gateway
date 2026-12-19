@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added Security corpus regression `Prompt_injection_corpus_stays_in_untrusted_data_and_never_becomes_envelope_control_fields`: five instruction/tool-output injection patterns survive ResponseSanitizer only in data.subject/displayName, envelope status/meta unaffected and error/approval null. Backend 129 tests (87 Security); TT-14 Missing→Partial, coverage 13/12/6; update threat/inventory/counts/evidence/changelog. End-to-end pipeline fixture remains pending.
+
 - Updated README security summary to distinguish optional global agent-key lifetime/source-CIDR policies from per-agent controls, describe Production security-overview findings, and state key-ring/inode at-rest defaults and residual limits. No test-count change (128 tests / Security 86); docs verifiers pass.
 
 - Fixed owner-only Unix data-directory hardening to apply only to directories created by the process; pre-existing/configured directories are never chmodded (avoids changing mounts or root). Security test creates a pre-existing 0750-style directory, starts gateway and verifies mode unchanged; newly created test overrides DataDirectory. Backend 128 tests (86 Security); update docs/evidence/counts/changelog.
