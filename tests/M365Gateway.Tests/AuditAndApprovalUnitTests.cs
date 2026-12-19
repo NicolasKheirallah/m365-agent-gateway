@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Data;
@@ -12,6 +13,67 @@ namespace M365Gateway.Tests;
 
 public sealed class AuditAndApprovalUnitTests
 {
+    private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
+    {
+        public bool Fail { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Fail)
+            {
+                Fail = false;
+                throw new DbUpdateException("Simulated audit persistence failure.");
+            }
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Failed_audit_save_detaches_entity_so_retry_in_same_context_succeeds_without_duplicate()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"m365-audit-save-{Guid.NewGuid():N}.db");
+        try
+        {
+            var interceptor = new FailOnceSaveInterceptor();
+            var options = new DbContextOptionsBuilder<GatewayDbContext>()
+                .UseSqlite($"Data Source={dbPath};Pooling=False")
+                .AddInterceptors(interceptor)
+                .Options;
+            await using var db = new GatewayDbContext(options);
+            await db.Database.EnsureCreatedAsync();
+            var audit = new AuditService(db, TimeProvider.System, new AuditChainGate());
+            interceptor.Fail = true;
+
+            await Assert.ThrowsAsync<DbUpdateException>(() => audit.AppendAsync(new AuditDraft
+            {
+                EventType = "fixture.first_attempt",
+                ActorType = "System",
+                ActorId = "fixture",
+            }));
+            Assert.DoesNotContain(db.ChangeTracker.Entries<AuditEventEntity>(), entry => entry.State == EntityState.Added);
+            Assert.Empty(await db.AuditEvents.AsNoTracking().ToListAsync());
+
+            var persisted = await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "fixture.retry",
+                ActorType = "System",
+                ActorId = "fixture",
+            });
+            Assert.True(persisted.Id > 0);
+            var events = await db.AuditEvents.AsNoTracking().ToListAsync();
+            Assert.Single(events);
+            Assert.Equal("fixture.retry", events[0].EventType);
+            Assert.True((await audit.VerifyChainAsync()).Valid);
+        }
+        finally
+        {
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
+    }
+
     [Fact]
     public void Canonical_approval_arguments_are_order_independent_but_value_and_array_order_sensitive()
     {
