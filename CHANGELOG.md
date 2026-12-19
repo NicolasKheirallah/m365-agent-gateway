@@ -241,6 +241,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - ROADMAP supply-chain note updated: GitHub Action full-SHA pinning, Dependabot monitoring and least-privilege workflow permissions are implemented/verified statically; SBOM generation, signed images and base-image digest pinning remain open.
 
+- Pinned all Dockerfile base images to multi-architecture manifest digests resolved from Docker Hub/MCR: Node 22-bookworm-slim `sha256:bb1bfa8e…`, .NET SDK 10.0 `sha256:75e4e163…`, ASP.NET 10.0 runtime `sha256:48d99854…`; `verify-deploy` passes 274 static checks (Docker build itself unexecuted locally, no Docker runtime). SBOM and signed images remain open.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

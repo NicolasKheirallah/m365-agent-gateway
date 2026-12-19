@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build: Fluent admin console -> self-contained server publish -> non-root runtime.
-# Base image tags are intentionally major-version pinned here; pin by digest for production builds.
+# Base images are pinned to multi-architecture manifest digests resolved from their registries.
 
-FROM node:22-bookworm-slim AS admin-console-build
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS admin-console-build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
@@ -13,7 +13,7 @@ COPY apps/admin-console/ ./
 # Vite writes to ../../src/M365Gateway.Server/wwwroot/admin relative to this workdir.
 RUN pnpm build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS server-build
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS server-build
 WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props global.json ./
 COPY src/M365Gateway.Core/M365Gateway.Core.csproj src/M365Gateway.Core/
@@ -24,7 +24,7 @@ COPY src/ src/
 COPY --from=admin-console-build /src/src/M365Gateway.Server/wwwroot/admin /src/src/M365Gateway.Server/wwwroot/admin
 RUN dotnet publish src/M365Gateway.Server/M365Gateway.Server.csproj -c Release --no-restore -o /app/publish /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4 AS runtime
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
