@@ -1,5 +1,9 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Server.Endpoints;
 using M365Gateway.Tests.TestSupport;
 using Xunit;
 
@@ -90,5 +94,72 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal(0, filteredDocument.RootElement.GetProperty("totalMatching").GetInt32());
         Assert.Equal(0, filteredDocument.RootElement.GetProperty("exported").GetInt32());
         Assert.Empty(filteredDocument.RootElement.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public void Credential_file_health_flags_missing_expired_expiring_and_valid_material()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "m365-cred-health-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 19, 0, 0, 0, TimeSpan.Zero);
+            var missing = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", new ConnectionCredentialSettings
+            {
+                Kind = ConnectionCredentialKind.ClientCertificate,
+                CertificatePath = Path.Combine(directory, "missing.pem"),
+            }, now);
+            Assert.NotNull(missing);
+            Assert.Equal("high", missing!.Severity);
+            Assert.Equal("credential_file_unavailable", missing.Code);
+
+            var missingAssertion = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", new ConnectionCredentialSettings
+            {
+                Kind = ConnectionCredentialKind.ClientAssertionFile,
+                ClientAssertionFile = Path.Combine(directory, "missing.jwt"),
+            }, now);
+            Assert.NotNull(missingAssertion);
+            Assert.Equal("credential_file_unavailable", missingAssertion!.Code);
+
+            var assertionPath = Path.Combine(directory, "assertion.jwt");
+            File.WriteAllText(assertionPath, "fixture-only-not-a-real-assertion");
+            Assert.Null(AdminEndpoints.BuildCredentialFileFinding("Connection fixture", new ConnectionCredentialSettings
+            {
+                Kind = ConnectionCredentialKind.ClientAssertionFile,
+                ClientAssertionFile = assertionPath,
+            }, now));
+
+            using var rsa = RSA.Create(2048);
+            string MakePem(string name, DateTimeOffset notBefore, DateTimeOffset notAfter)
+            {
+                var request = new CertificateRequest($"CN={name}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                using var certificate = request.CreateSelfSigned(notBefore, notAfter);
+                var path = Path.Combine(directory, name + ".pem");
+                File.WriteAllText(path, certificate.ExportCertificatePem() + Environment.NewLine + rsa.ExportPkcs8PrivateKeyPem());
+                return path;
+            }
+            ConnectionCredentialSettings Credentials(string path) => new()
+            {
+                Kind = ConnectionCredentialKind.ClientCertificate,
+                CertificatePath = path,
+            };
+
+            var expired = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Credentials(MakePem("expired", now.AddDays(-10), now.AddDays(-1))), now);
+            Assert.NotNull(expired);
+            Assert.Equal("high", expired!.Severity);
+            Assert.Equal("credential_certificate_expired", expired.Code);
+
+            var expiring = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Credentials(MakePem("expiring", now.AddDays(-1), now.AddDays(10))), now);
+            Assert.NotNull(expiring);
+            Assert.Equal("medium", expiring!.Severity);
+            Assert.Equal("credential_certificate_expiring", expiring.Code);
+
+            var valid = AdminEndpoints.BuildCredentialFileFinding("Connection fixture", Credentials(MakePem("valid", now.AddDays(-1), now.AddDays(90))), now);
+            Assert.Null(valid);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 }

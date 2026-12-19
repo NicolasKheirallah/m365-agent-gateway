@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -807,6 +808,58 @@ public static class AdminEndpoints
         return Results.Ok(result);
     }
 
+    /// <summary>
+    /// Filesystem/certificate metadata check for configured file-backed credentials. Never reads
+    /// credential contents into findings and never returns paths or passwords in messages.
+    /// </summary>
+    public static FindingView? BuildCredentialFileFinding(string connectionName, ConnectionCredentialSettings credentials, DateTimeOffset now)
+    {
+        var safeName = connectionName.Replace("\r", " ").Replace("\n", " ");
+        switch (credentials.Kind)
+        {
+            case ConnectionCredentialKind.ClientCertificate:
+                var certificatePath = credentials.CertificatePath;
+                if (string.IsNullOrWhiteSpace(certificatePath)) return null;
+                if (!File.Exists(certificatePath))
+                {
+                    return new FindingView("high", "credential_file_unavailable", $"Credential file unavailable for '{safeName}'", "The configured client certificate file does not exist or cannot be accessed. Application and OBO token acquisition will fail closed.", "Restore the certificate file or update Gateway:ConnectionCredentials with a readable path, then call the connection test.");
+                }
+                try
+                {
+                    // PFX expiry inspection would require importing private keys into the host key
+                    // store (EphemeralKeySet is unavailable on macOS); report existence only there.
+                    if (certificatePath.EndsWith(".pfx", StringComparison.OrdinalIgnoreCase) || certificatePath.EndsWith(".p12", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return null;
+                    }
+                    using var certificate = X509Certificate2.CreateFromPemFile(certificatePath);
+                    var expires = certificate.NotAfter.ToUniversalTime();
+                    var expiresText = expires.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    if (expires <= now.UtcDateTime)
+                    {
+                        return new FindingView("high", "credential_certificate_expired", $"Client certificate expired for '{safeName}'", $"The configured certificate expired on {expiresText}. Token acquisition will fail closed.", "Upload a renewed certificate, rotate the Entra app credential, and update the configured certificate path before retrying.");
+                    }
+                    if (expires <= now.AddDays(30).UtcDateTime)
+                    {
+                        return new FindingView("medium", "credential_certificate_expiring", $"Client certificate expires soon for '{safeName}'", $"The configured certificate expires on {expiresText} (within 30 days).", "Renew and rotate the certificate before it expires; a process restart is required to reload cached MSAL credentials.");
+                    }
+                    return null;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or ArgumentException or InvalidOperationException)
+                {
+                    return new FindingView("high", "credential_file_unavailable", $"Credential file unreadable for '{safeName}'", "The configured client certificate could not be read or parsed (for PEM include both certificate and private key). Token acquisition will fail closed.", "Fix the certificate file configuration, then call the connection test.");
+                }
+            case ConnectionCredentialKind.ClientAssertionFile:
+                var assertionPath = credentials.ClientAssertionFile;
+                if (string.IsNullOrWhiteSpace(assertionPath)) return null;
+                return File.Exists(assertionPath)
+                    ? null
+                    : new FindingView("high", "credential_file_unavailable", $"Credential file unavailable for '{safeName}'", "The configured client assertion file does not exist or cannot be accessed. Application token acquisition will fail closed.", "Restore the assertion file or update Gateway:ConnectionCredentials with a readable path, then call the connection test.");
+            default:
+                return null;
+        }
+    }
+
     private static AuditEventView ToAuditView(AuditEventEntity e) => new(
         e.Id, e.Timestamp, e.CorrelationId, e.RequestId, e.EventType, e.ActorType, e.ActorId, e.AgentId, e.TenantId,
         e.UserObjectId, e.ToolName, e.Operation, e.AuthenticationMode, e.PolicyId, e.PolicyVersion, e.PolicyDecision,
@@ -859,6 +912,11 @@ public static class AdminEndpoints
             if (!credentials.IsConfigured())
             {
                 findings.Add(new FindingView(hasAgents ? "high" : "medium", "connection_credential_missing", $"Credential not configured for '{connection.Name}'", "No server-side client credential is configured for this active Graph connection. Agents using it will fail closed.", $"Set Gateway:ConnectionCredentials:{connection.Id} with an explicit Kind and server-managed credential."));
+            }
+            else
+            {
+                var credentialFinding = BuildCredentialFileFinding(connection.Name, credentials, now);
+                if (credentialFinding is not null) findings.Add(credentialFinding);
             }
             if (connection.AuthenticationMode == AuthenticationMode.Application)
             {

@@ -137,6 +137,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Real-CLI compatibility smoke now also registers the bundled stdio bridge as a second Claude Code server (`--transport stdio ... -e M365_GATEWAY_URL -e M365_GATEWAY_AGENT_KEY -- node apps/mcp-stdio-bridge/bridge.mjs`); Claude Code v2.1.310 `mcp list` reported both direct HTTP and bridge-backed servers Connected. This exercises the stdio-only/local-LLM host path in a real host CLI without a model turn or API call.
 
+- Security overview now inspects configured file-backed credentials for active Graph connections: missing/unreadable certificate or client-assertion files produce high `credential_file_unavailable` findings; PEM client certificates within 30 days of expiry produce medium `credential_certificate_expiring`, and expired certificates produce high `credential_certificate_expired` (PFX/P12 expiry is not inspected to avoid importing private keys into the host store; existence is still checked). Findings never include paths, passwords, or key material. Added unit coverage for missing files, assertion presence, expired/expiring/valid PEM certificates (78 backend / 40 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
