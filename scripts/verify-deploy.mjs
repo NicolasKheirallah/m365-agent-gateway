@@ -152,7 +152,7 @@ for (const workflowPath of workflows) {
     for (const step of job?.steps ?? []) {
       if (!step.uses) continue;
       check(!/@(main|master|latest)$/.test(step.uses), `${workflowPath}: step uses unpinned ref ${step.uses}`, 'GitHub Actions');
-      check(/@v\d+(\.\d+)*$/.test(step.uses), `${workflowPath}: action ${step.uses} should be pinned to a version tag (pin full SHA before production use)`, 'GitHub Actions');
+      check(/@(?:v\d+(?:\.\d+)*|[a-f0-9]{40})$/.test(step.uses), `${workflowPath}: action ${step.uses} should be pinned to a version tag or full commit SHA`, 'GitHub Actions');
     }
   }
   check(!/\$\{\{\s*secrets\.[^}]+\s*\}\}/.test(JSON.stringify(workflow?.on ?? {})), `${workflowPath}: must not reference secrets in event filters`, 'GitHub Actions');
