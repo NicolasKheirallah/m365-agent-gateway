@@ -159,7 +159,9 @@ allowing the client in `AllowedClientIds`. See [DEPLOYMENT.md](DEPLOYMENT.md#mic
     that refreshes the file before `exp` (Entra assertions are short-lived, typically ≤10 minutes).
     Security overview flags missing/unreadable assertions as high, expired as high, and within
     2 minutes of `exp` as medium. Connection test fails fast with these blocking findings before
-    acquiring a token.
+    acquiring a token. Startup emits safe credential-health warnings for active Graph connections
+    with file-backed credentials (code/severity/connection id/description, never paths, passwords
+    or file contents); the Security page shows the full findings.
   - `Kind=ManagedIdentity` (+ optional `ManagedIdentityClientId`) — Azure Managed Identity via
     `Azure.Identity`, handled outside MSAL. Managed identities are ambient to the Azure host, so
     the acquired Graph JWT must carry the configured connection tenant (`tid`) and the managed
