@@ -14,6 +14,7 @@ public static partial class ResponseSanitizer
     public const int MaxSerializedBytes = 512 * 1024;
     private const int MaxDepth = 16;
     private const int MaxStringLength = 8192;
+    private const int MaxPropertyNameLength = 512;
     private const int MaxArrayLength = 200;
     private const int MaxObjectProperties = 2000;
 
@@ -75,6 +76,10 @@ public static partial class ResponseSanitizer
                     if (++propertyCount > MaxObjectProperties)
                     {
                         throw new ProviderException("response_too_large", "The provider response exceeded the object property limit.");
+                    }
+                    if (property.Name.Length > MaxPropertyNameLength)
+                    {
+                        throw new ProviderException("response_too_large", "The provider response exceeded the property-name length limit.");
                     }
                     var normalized = NormalizeKey(property.Name);
                     if (SensitiveKeys.Contains(normalized) || ContentKeys.Contains(normalized) ||

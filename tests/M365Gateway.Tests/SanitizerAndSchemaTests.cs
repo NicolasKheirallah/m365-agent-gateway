@@ -95,6 +95,11 @@ public sealed class SanitizerAndSchemaTests
             ResponseSanitizer.Sanitize(JsonSerializer.SerializeToElement(manyProperties)));
         Assert.Equal("response_too_large", wideError.Code);
 
+        var longKey = new Dictionary<string, int> { [new string('k', 513)] = 1 };
+        var longKeyError = Assert.Throws<ProviderException>(() =>
+            ResponseSanitizer.Sanitize(JsonSerializer.SerializeToElement(longKey)));
+        Assert.Equal("response_too_large", longKeyError.Code);
+
         var largeFields = new Dictionary<string, string>();
         for (var i = 0; i < 100; i++) largeFields[$"field{i}"] = new string('z', 8192);
         var sizeError = Assert.Throws<ProviderException>(() =>
