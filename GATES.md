@@ -219,3 +219,14 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   scored as unverified; they are NOT marked as passing gates and no test substitutes mocks for them.
 - Docker, Kubernetes, and `az`-based deployment execution are unavailable on this host. Assets may be validated statically and Helm rendered offline only; cluster deployment is not claimed.
 - Work IQ is not implemented in this slice if official interface documentation is insufficient; its limitations must be documented in the research deliverable and roadmap instead of inventing an API.
+
+### Local Release MCP metadata smoke (2026-12-19)
+
+- **Result:** passed on an isolated Release server at loopback `5096` with opt-in protected-resource
+  metadata, Development loopback public origin and temp SQLite data.
+- **Observed:** metadata `GET` returned `200` with `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff`, loopback resource, Entra organizations authorization server
+  and gateway API scope. Unauthenticated `POST /mcp` returned `401` with a generic body and
+  `resource_metadata` challenge. No unhandled log error appeared.
+- **Limit:** local gateway smoke only; not live Microsoft OAuth validation. Process stopped, port
+  closed and temporary data removed.

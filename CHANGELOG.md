@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Local Release smoke on loopback verified opt-in RFC 9728 metadata returns `200` with `no-store`/`nosniff`, canonical loopback resource, Entra organizations auth server and API scope; unauthenticated `/mcp` returns `401` generic body with `resource_metadata` challenge; no unhandled log error. Temp process/data removed. Recorded in scorecard and GATES.
+
 - Documented opt-in MCP OAuth metadata configuration in AUTHENTICATION.md and DEPLOYMENT.md: canonical PublicBaseUrl rules, audience/scope derivation, MCP-only challenge behavior, startup rejection and remaining resource-indicator/DPoP/client-flow gaps. Added signing-key rollover behavior to authentication validation docs.
 
 - Added opt-in RFC 9728 MCP protected-resource metadata: `/.well-known/oauth-protected-resource/mcp` publishes canonical `resource`, Entra `authorization_servers`, API scope, header bearer method and resource name only when `Gateway:McpOAuthMetadata:Enabled=true` and `Gateway:PublicBaseUrl` is canonical HTTPS (loopback HTTP only in Development). `/mcp` 401 challenge adds `resource_metadata` URL; other endpoints retain `Bearer`; metadata responses are `no-store`. Tests cover enabled endpoint/challenge, default-off/plain bearer, GUID scope construction and insecure/noncanonical/invalid origin rejection. Backend 99 tests (58 Security): added startup failure for enabled noncanonical/insecure origin and OAuth scope-token character validation. DPoP, dynamic client registration, resource-indicator binding and live client flow remain open.
