@@ -147,6 +147,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Supply-chain audit (2026-12-19): `dotnet list M365AgentGateway.sln package --vulnerable --include-transitive` found no vulnerable NuGet packages across Core/Infrastructure/Server/Tests; `pnpm audit --prod` found no known vulnerabilities in admin-console or mcp-stdio-bridge production dependencies. Point-in-time online advisory lookup; not SBOM signing/SLSA/continuous CI scanning.
 
+- Security headers add `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin` on all responses, and `Strict-Transport-Security: max-age=31536000; includeSubDomains` only when the request is HTTPS. Regression test covers HTTP (no HSTS) and HTTPS headers plus CSP presence (80 backend / 42 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

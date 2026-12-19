@@ -6,8 +6,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Http;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Server.Endpoints;
+using M365Gateway.Server.Middleware;
 using M365Gateway.Tests.TestSupport;
 using Xunit;
 
@@ -219,5 +221,23 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal("credential_file_unavailable", result.RootElement.GetProperty("errorCode").GetString());
         Assert.False(result.RootElement.GetProperty("liveVerified").GetBoolean());
         Assert.DoesNotContain("missing-", testBody);
+    }
+
+    [Fact]
+    public async Task Security_headers_add_cross_origin_isolation_and_hsts_only_for_https()
+    {
+        var middleware = new SecurityHeadersMiddleware(_ => Task.CompletedTask);
+        var http = new DefaultHttpContext();
+        http.Request.Scheme = "http";
+        await middleware.InvokeAsync(http);
+        Assert.Equal("same-origin", http.Response.Headers["Cross-Origin-Opener-Policy"].ToString());
+        Assert.Equal("same-origin", http.Response.Headers["Cross-Origin-Resource-Policy"].ToString());
+        Assert.False(http.Response.Headers.ContainsKey("Strict-Transport-Security"));
+        Assert.Contains("default-src 'self'", http.Response.Headers.ContentSecurityPolicy.ToString());
+
+        var https = new DefaultHttpContext();
+        https.Request.Scheme = "https";
+        await middleware.InvokeAsync(https);
+        Assert.Equal("max-age=31536000; includeSubDomains", https.Response.Headers["Strict-Transport-Security"].ToString());
     }
 }
