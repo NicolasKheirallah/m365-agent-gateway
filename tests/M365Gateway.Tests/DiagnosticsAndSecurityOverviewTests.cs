@@ -407,6 +407,27 @@ public sealed class DiagnosticsAndSecurityOverviewTests
             ActorId = "rollback-test",
         }, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(recoveryEvent.Id > 0);
+
+        auditSwitch.Fail = true;
+        var connectionDraft = new ConnectionDraft(
+            "Rollback connection fixture", "Rollback fixture", "graph",
+            Guid.NewGuid().ToString(), "fixture tenant", Guid.NewGuid().ToString(), AuthenticationMode.Application, null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            registry.CreateConnectionAsync(connectionDraft, "fixture-admin", CancellationToken.None));
+        db.ChangeTracker.Clear();
+        Assert.False(await db.Connections.AsNoTracking().AnyAsync(connection => connection.Name == "Rollback connection fixture"));
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "connection.created"));
+
+        auditSwitch.Fail = false;
+        var policyDraft = new PolicyDraft("rollback-policy-fixture", null, policy.DocumentJson, "Rollback fixture");
+        auditSwitch.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            registry.CreatePolicyAsync(policyDraft, "fixture-admin", CancellationToken.None));
+        db.ChangeTracker.Clear();
+        Assert.False(await db.Policies.AsNoTracking().AnyAsync(item => item.Name == "rollback-policy-fixture"));
+        Assert.False(await db.PolicyRevisions.AsNoTracking().AnyAsync(revision => revision.CreatedBy == "fixture-admin"));
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "policy.created"));
+        Assert.True((await audit.VerifyChainAsync()).Valid);
     }
 
     [Fact]

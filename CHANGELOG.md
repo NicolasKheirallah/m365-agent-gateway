@@ -207,6 +207,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Stabilized command-palette Playwright test by waiting for the filtered Agents option to be marked `aria-selected=true` before pressing Enter, preventing navigation-before-filter race; full verify-ui passes (25 Vitest, 13 Playwright, 0 Axe violations on 6 surfaces, 13 refreshed screenshots).
 
+- Extended registry audit-failure rollback regression to connection creation and policy creation: failing audit append rolls back connection row/audit and policy+revision/audit respectively, chain remains valid (89 backend tests pass).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
