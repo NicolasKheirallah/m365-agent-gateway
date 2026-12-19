@@ -1,8 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Server.Endpoints;
 using M365Gateway.Tests.TestSupport;
@@ -183,5 +186,38 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Connection_test_fails_fast_for_missing_certificate_file_with_specific_safe_code()
+    {
+        using var factory = new TestGatewayFactory();
+        using var admin = factory.CreateAdminClient();
+        using var create = await admin.PostAsJsonAsync("/api/admin/connections", new
+        {
+            name = "Missing certificate fixture",
+            description = "Connection test preflight fixture",
+            provider = "graph",
+            tenantId = Guid.NewGuid().ToString(),
+            tenantName = "fixture",
+            clientId = Guid.NewGuid().ToString(),
+            authenticationMode = "Application",
+        });
+        var createBody = await create.Content.ReadAsStringAsync();
+        Assert.True(create.StatusCode == HttpStatusCode.Created, createBody);
+        using var created = JsonDocument.Parse(createBody);
+        var connectionId = created.RootElement.GetProperty("id").GetString()!;
+        var configuration = (IConfigurationRoot)factory.Services.GetRequiredService<IConfiguration>();
+        configuration[$"Gateway:ConnectionCredentials:{connectionId}:Kind"] = "ClientCertificate";
+        configuration[$"Gateway:ConnectionCredentials:{connectionId}:CertificatePath"] = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.pem");
+
+        using var test = await admin.PostAsync($"/api/admin/connections/{connectionId}/test", null);
+        var testBody = await test.Content.ReadAsStringAsync();
+        Assert.True(test.StatusCode == HttpStatusCode.OK, testBody);
+        using var result = JsonDocument.Parse(testBody);
+        Assert.Equal("failed", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("credential_file_unavailable", result.RootElement.GetProperty("errorCode").GetString());
+        Assert.False(result.RootElement.GetProperty("liveVerified").GetBoolean());
+        Assert.DoesNotContain("missing-", testBody);
     }
 }
