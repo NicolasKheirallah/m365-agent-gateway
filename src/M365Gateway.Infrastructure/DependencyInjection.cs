@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,9 +47,32 @@ public static class DependencyInjection
         }
         services.AddDbContext<GatewayDbContext>(options => options.UseSqlite(connectionString));
 
-        services.AddDataProtection()
+        var keyRing = services.AddDataProtection()
             .SetApplicationName("M365Gateway")
             .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
+        var dataProtection = configuration.GetSection($"{GatewaySettings.SectionName}:DataProtection").Get<DataProtectionSettings>()
+            ?? new DataProtectionSettings();
+        if (!string.IsNullOrWhiteSpace(dataProtection.CertificatePath))
+        {
+            var certificatePath = Path.IsPathRooted(dataProtection.CertificatePath)
+                ? dataProtection.CertificatePath
+                : Path.GetFullPath(Path.Combine(contentRootPath, dataProtection.CertificatePath));
+            if (!File.Exists(certificatePath))
+            {
+                throw new InvalidOperationException("Gateway:DataProtection:CertificatePath does not identify an existing certificate file.");
+            }
+            var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                certificatePath, dataProtection.CertificatePassword, X509KeyStorageFlags.DefaultKeySet);
+            if (!certificate.HasPrivateKey)
+            {
+                throw new InvalidOperationException("Gateway:DataProtection:CertificatePath must identify a certificate with a private key.");
+            }
+            keyRing.ProtectKeysWithCertificate(certificate);
+        }
+        else if (dataProtection.RequireEncryptedKeyRing)
+        {
+            throw new InvalidOperationException("Gateway:DataProtection:RequireEncryptedKeyRing requires CertificatePath and CertificatePassword for a private-key certificate.");
+        }
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPayloadProtector, DataProtectionPayloadProtector>();
         services.AddSingleton<AuditChainGate>();

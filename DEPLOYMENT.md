@@ -126,6 +126,12 @@ Environment variables use double underscores for configuration sections. See
 [.env.example](.env.example) for the complete annotated template and
 [docs/OPERATIONS.md](docs/OPERATIONS.md) for the runbook.
 
+- **Data Protection key ring (recommended certificate encryption in Production):**
+  `Gateway__DataProtection__CertificatePath` (PKCS#12 with private key; absolute or content-root
+  relative), `Gateway__DataProtection__CertificatePassword`, and
+  `Gateway__DataProtection__RequireEncryptedKeyRing=true` to refuse startup without a usable
+  certificate. Without these the persisted key ring is unencrypted; protect the data volume and
+  backups independently or configure certificate encryption. The PFX/password are secret inputs.
 - **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
   enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or
   creation, rotation resets the clock, and `0..3650` is accepted. Entra/OBO/delegated tokens are

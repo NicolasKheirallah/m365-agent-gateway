@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added optional certificate encryption for persisted Data Protection key ring: `Gateway:DataProtection:CertificatePath` loads PKCS#12 private-key certificate and calls `ProtectKeysWithCertificate`; `RequireEncryptedKeyRing=true` fails startup without usable certificate. Security tests generate self-signed PFX, verify key XML contains `encryptedKey` and payload protect/unprotect works; startup failure tests missing cert. Backend 124 tests (82 Security); mark THR-11/TT-02 partial, coverage 13/11/7; update auth/deployment/inventory/docs/changelog. Default remains unencrypted unless configured.
+
 - Extended agent-key rotation test: after rotating an expired key, the replacement authenticates while the old credential remains 401. No count change (122 tests / Security 80); update TT-06/changelog.
 
 - Extended MCP Origin Security coverage to verify normalizing uppercase scheme/host with explicit default port `HTTPS://GATEWAY.EXAMPLE.TEST:443` matches configured origin and reaches auth. No count change (122 tests / Security 80); update TT-26/changelog.

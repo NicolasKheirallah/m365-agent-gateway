@@ -427,6 +427,20 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   same maintenance worker (and opportunistically when new requests start), so abandoned sign-ins
   are bounded even if no new request begins.
 
+## Encrypting the persisted Data Protection key ring
+
+By default the ASP.NET Core Data Protection key ring is persisted under `<DataDirectory>/keys` and
+protects approval arguments, Mode A token caches and encrypted credential envelopes. The key ring
+itself is not certificate-encrypted unless configured. Supply a PKCS#12 (`.pfx`/`.p12`) certificate
+with an RSA private key via `Gateway__DataProtection__CertificatePath` and
+`Gateway__DataProtection__CertificatePassword`; loaded certificates encrypt new key-ring elements
+with `ProtectKeysWithCertificate` (existing keys remain readable until key-ring refresh). Set
+`Gateway__DataProtection__RequireEncryptedKeyRing=true` to fail startup if the certificate path,
+file or password-backed private key is absent. Certificate paths may be absolute or relative to the
+server content root. Production deployments should set these values and keep the PFX/password
+outside the data volume and source control. This optional protection does not replace file
+permissions, volume encryption, backup controls or HSM/KMS-backed key management.
+
 ## Token and secret handling checklist
 
 - Use HTTPS at the ingress; the gateway listens HTTP internally/by default.

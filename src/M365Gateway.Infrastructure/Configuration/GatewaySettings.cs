@@ -14,6 +14,7 @@ public sealed class GatewaySettings
     public McpOAuthMetadataSettings McpOAuthMetadata { get; set; } = new();
     public PolicySettings Policy { get; set; } = new();
     public TelemetrySettings Telemetry { get; set; } = new();
+    public DataProtectionSettings DataProtection { get; set; } = new();
     public RateLimitSettings RateLimit { get; set; } = new();
     public HttpSettings Http { get; set; } = new();
 }
@@ -24,6 +25,14 @@ public sealed class AgentKeyPolicySettings
     public int MaxAgeDays { get; set; }
     /// <summary>Optional source-IP/CIDR allowlist applied to local agent API keys. Empty disables source filtering.</summary>
     public string[] AllowedSourceCidrs { get; set; } = [];
+}
+
+/// <summary>Optional certificate encryption for the persisted ASP.NET Core Data Protection key ring.</summary>
+public sealed class DataProtectionSettings
+{
+    public string? CertificatePath { get; set; }
+    public string? CertificatePassword { get; set; }
+    public bool RequireEncryptedKeyRing { get; set; }
 }
 
 /// <summary>Opt-in RFC 9728 protected-resource metadata for browser/native MCP OAuth clients.</summary>

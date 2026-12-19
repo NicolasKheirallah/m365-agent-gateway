@@ -90,7 +90,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | THR-08 | T | TB6 | DB owner rewrites the whole audit chain | 2 | 4 | Medium (8) | P | AGW-OBS-002, AGW-OBS-003 | TT-10 |
 | THR-09 | T | TB2 | Single admin widens policy silently | 3 | 4 | High (12) | O | AGW-POL-004, AGW-POL-006, AGW-SEC-009 | TT-04 |
 | THR-10 | R | TB2 | Shared bootstrap key makes decisions non-attributable | 3 | 3 | Medium (9) | P | AGW-SEC-002, AGW-AUTH-017 | TT-11 |
-| THR-11 | I | TB6 | Key ring theft decrypts refresh tokens and approval arguments | 2 | 5 | High (10) | O | AGW-AUTH-002, AGW-FND-006 | TT-02 |
+| THR-11 | I | TB6 | Key ring theft decrypts refresh tokens and approval arguments | 2 | 5 | High (10) | P | AGW-AUTH-002, AGW-FND-006; optional PKCS#12 certificate key-ring encryption and `RequireEncryptedKeyRing` fail-fast verified; unencrypted default remains unless configured | TT-02 |
 | THR-12 | I | TB7 | Agent reaches another tenant’s data | 2 | 5 | Medium (M) | M | Structural tenant binding in pipeline and ingress | TT-12 |
 | THR-13 | I | TB1/TB4 | Exfiltration via approved email | 3 | 4 | High (12) | P | AGW-TOOL-003, AGW-APR-006 | TT-13 |
 | THR-14 | I/E | TB9 | Tool-output prompt injection steers agent | 4 | 3 | High (12) | P | AGW-TOOL-004, AGW-SEC-010, approvals | TT-14 |
@@ -175,7 +175,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | Tool output manipulation | THR-14, THR-24 | Outputs schema-validated; text not marked untrusted |
 | Policy bypass | THR-04, THR-23 | Structural invariants hold; Mode A agent choice is user-asserted |
 | Approval replay | THR-06, THR-07, THR-30 | Mitigated and tested |
-| Credential theft | THR-03, THR-11 | Open (key ring, non-expiring keys) |
+| Credential theft | THR-03, THR-11 | Partial for optional controls (key-ring certificate protection, global key lifetime/source CIDRs); unencrypted key-ring and disabled defaults remain unless operators enable them |
 | SSRF | THR-16 | Mitigated |
 | Data exfiltration | THR-13 | Partially mitigated |
 | Administrative privilege escalation | THR-01, THR-05, THR-09 | Open |
