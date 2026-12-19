@@ -1,49 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FluentProvider, webDarkTheme, webLightTheme } from '@fluentui/react-components';
+import { FluentProvider } from '@fluentui/react-components';
 import { BrowserRouter } from 'react-router-dom';
 import { AUTH_EXPIRED_EVENT, apiGet, errorMessage, getAdminKey, setAdminKey } from './lib/api';
 import type { SessionInfo } from './lib/types';
 import { AppShell } from './components/AppShell';
 import { LoginScreen } from './components/LoginScreen';
+import { appThemes } from './theme';
 
 export type ThemeMode = 'light' | 'dark';
 
 const THEME_STORAGE = 'm365-admin-theme';
-const FONT_STACK = "'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif";
-
-const lightTheme = {
-  ...webLightTheme,
-  fontFamilyBase: FONT_STACK,
-  colorBrandBackground: '#0f6cbd',
-  colorBrandBackgroundHover: '#115ea3',
-  colorBrandBackgroundPressed: '#0c3b5e',
-  colorBrandBackgroundSelected: '#0c3b5e',
-  colorBrandForeground1: '#0f548c',
-  colorBrandForegroundLink: '#0f548c',
-  colorBrandForegroundLinkHover: '#0c3b5e',
-  colorBrandStroke1: '#0f6cbd',
-  colorCompoundBrandBackground: '#0f6cbd',
-  colorCompoundBrandBackgroundHover: '#115ea3',
-  colorCompoundBrandBackgroundPressed: '#0c3b5e',
-  colorCompoundBrandForeground1: '#0f6cbd',
-};
-
-const darkTheme = {
-  ...webDarkTheme,
-  fontFamilyBase: FONT_STACK,
-  colorBrandBackground: '#479ef5',
-  colorBrandBackgroundHover: '#62abf5',
-  colorBrandBackgroundPressed: '#2886de',
-  colorBrandBackgroundSelected: '#2886de',
-  colorBrandForeground1: '#62abf5',
-  colorBrandForegroundLink: '#62abf5',
-  colorBrandForegroundLinkHover: '#8fc7fa',
-  colorBrandStroke1: '#479ef5',
-  colorCompoundBrandBackground: '#479ef5',
-  colorCompoundBrandBackgroundHover: '#62abf5',
-  colorCompoundBrandBackgroundPressed: '#2886de',
-  colorCompoundBrandForeground1: '#479ef5',
-};
 
 function initialTheme(): ThemeMode {
   try {
@@ -87,6 +53,7 @@ export function App() {
   useEffect(() => {
     if (!hasAdminKey || session) return;
     let active = true;
+    setSessionError(undefined);
     apiGet<SessionInfo>('/api/admin/session')
       .then((value) => {
         if (active) setSession(value);
@@ -126,10 +93,10 @@ export function App() {
   }, []);
 
   const toggleTheme = useCallback(() => setTheme((value) => (value === 'light' ? 'dark' : 'light')), []);
-  const activeTheme = theme === 'light' ? lightTheme : darkTheme;
+  const activeTheme = appThemes[theme];
 
   return (
-    <FluentProvider theme={activeTheme}>
+    <FluentProvider theme={activeTheme} className="fluent-root">
       {hasAdminKey ? (
         <BrowserRouter basename="/admin">
           <AppShell

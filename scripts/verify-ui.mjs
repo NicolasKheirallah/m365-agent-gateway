@@ -67,5 +67,5 @@ assert(existsSync(path.join(root, 'docs/screenshots/10-policy-simulation-dark.pn
 assert(existsSync(path.join(root, 'docs/screenshots/11-overview-mobile.png')), 'Missing mobile screenshot');
 
 console.log(`\nCompleted stages: ${stages.join(' → ')}`);
-console.log(`Playwright: ${passedMatch[1]} tests passed (including the stdio bridge end-to-end); screenshots captured: ${screenshots.length}; axe WCAG A/AA surfaces: 6.`);
+console.log(`Playwright: ${passedMatch[1]} tests passed (including the stdio bridge end-to-end); screenshots captured: ${screenshots.length}; axe WCAG A/AA surfaces scanned: 12 (sign-in, 10 console views, plus the policy builder).`);
 console.log('\nadmin console verification passed');

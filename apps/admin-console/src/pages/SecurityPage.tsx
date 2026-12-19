@@ -12,14 +12,41 @@ import {
   MessageBar,
   MessageBarBody,
   Option,
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
   Textarea,
 } from '@fluentui/react-components';
 import { ShieldCheckmark24Regular } from '@fluentui/react-icons';
-import { EmptyPanel, ErrorPanel, LoadingPanel, NoticeBar, PageIntro, PermissionChips, StatusBadge } from '../components/Feedback';
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoticeBar,
+  PageHeader,
+  PermissionChips,
+  StatusBadge,
+} from '../components/Feedback';
+import { TableSkeleton } from '../components/Primitives';
 import { apiGet, apiPost, errorMessage } from '../lib/api';
-import { authModeLabel, formatDateTime, formatTime, riskTone, sentenceCase, severityTone } from '../lib/format';
+import {
+  authModeLabel,
+  formatDateTime,
+  formatTime,
+  riskTone,
+  sentenceCase,
+  severityTone,
+} from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
-import type { AgentView, AuditVerification, DelegatedSessionView, SecurityOverview } from '../lib/types';
+import type {
+  AgentView,
+  AuditVerification,
+  DelegatedSessionView,
+  SecurityOverview,
+} from '../lib/types';
 
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
 const SESSION_PAGE_SIZE = 50;
@@ -79,7 +106,7 @@ export function SecurityPage() {
     agents.reload();
     setVerification(null);
     setVerifyError(undefined);
-  }, [security, sessions, agents]);
+  }, [security.reload, sessions.reload, agents.reload]);
   useRefreshEvent(refresh);
 
   const openRevoke = useCallback((session: DelegatedSessionView) => {
@@ -104,7 +131,7 @@ export function SecurityPage() {
     } finally {
       setRevoking(false);
     }
-  }, [revokeReason, revokeTarget, security, sessions]);
+  }, [revokeReason, revokeTarget, security.reload, sessions.reload]);
 
   const openLinkDialog = useCallback(() => {
     setSelectedAgentId(delegatedAgents[0]?.id ?? '');
@@ -124,18 +151,38 @@ export function SecurityPage() {
     }
   }, [signInLink]);
 
+  const header = (
+    <PageHeader
+      id="security-heading"
+      title="Security"
+      description="Review security findings, permission exposure, credential readiness, and delegated sessions. This local control-plane view complements—and does not replace—Microsoft Entra and tenant security reviews."
+      actions={
+        <>
+          <Button appearance="secondary" icon={<ShieldCheckmark24Regular />} onClick={() => void verify()} disabled={verifying}>
+            {verifying ? 'Verifying chain…' : 'Verify audit chain'}
+          </Button>
+          <Button appearance="secondary" onClick={refresh}>
+            Recompute findings
+          </Button>
+        </>
+      }
+    />
+  );
+
   if (security.loading && !security.data) {
     return (
-      <section className="page">
-        <PageIntro id="security-heading" title="Security posture and exposure" description="Loading findings, permission exposure, credential health, and audit integrity." />
-        <LoadingPanel label="Loading security overview…" />
+      <section className="page" aria-labelledby="security-heading">
+        {header}
+        <div className="panel">
+          <TableSkeleton label="Loading security overview…" rows={6} columns={4} />
+        </div>
       </section>
     );
   }
   if (security.error && !security.data) {
     return (
-      <section className="page">
-        <PageIntro id="security-heading" title="Security posture and exposure" description="Loading findings, permission exposure, credential health, and audit integrity." />
+      <section className="page" aria-labelledby="security-heading">
+        {header}
         <ErrorPanel message={security.error} onRetry={security.reload} />
       </section>
     );
@@ -147,24 +194,12 @@ export function SecurityPage() {
   const verifiedEvents = verification ? verification.eventsVerified : data.auditedEventsVerified;
   const firstBroken = verification ? verification.firstBrokenEventId : null;
   const totalFindings = data.findings.length;
+  const hasHighSeverity = Boolean(data.findingCounts.critical || data.findingCounts.high);
+  const activeDelegatedAgents = delegatedAgents.length;
 
   return (
     <section className="page" aria-labelledby="security-heading">
-      <PageIntro
-        id="security-heading"
-        title="Security posture and permission exposure"
-        description="A local control-plane view of gateway findings, the permission surface of assigned tools, credential readiness, and audit chain integrity. It complements, and does not replace, Microsoft Entra and tenant security reviews."
-        actions={
-          <>
-            <Button appearance="secondary" icon={<ShieldCheckmark24Regular />} onClick={() => void verify()} disabled={verifying}>
-              {verifying ? 'Verifying chain…' : 'Verify audit chain'}
-            </Button>
-            <Button appearance="secondary" onClick={refresh}>
-              Recompute findings
-            </Button>
-          </>
-        }
-      />
+      {header}
       {security.error && security.data && <ErrorPanel title="Refresh failed — showing last loaded security overview" message={security.error} onRetry={refresh} />}
       {verifyError && <ErrorPanel title="Audit chain verification could not run" message={verifyError} onRetry={() => void verify()} />}
       {verification && (
@@ -180,7 +215,7 @@ export function SecurityPage() {
       )}
 
       <div className="security-summary">
-        <div className={`integrity-card ${chainValid ? 'ok' : 'broken'}`}>
+        <section className={`panel integrity-card ${chainValid ? 'ok' : 'broken'}`} aria-label="Audit chain integrity">
           <span className="integrity-icon" aria-hidden="true">
             <ShieldCheckmark24Regular />
           </span>
@@ -188,12 +223,13 @@ export function SecurityPage() {
             <span className="metric-label">Audit chain integrity</span>
             <strong className="integrity-title">{chainValid ? 'Verified' : 'Verification failed'}</strong>
             <span className="integrity-detail">
-              {verifiedEvents} event{verifiedEvents === 1 ? '' : 's'} checked{firstBroken != null ? ` · first broken event ID ${firstBroken}` : ''} · generated {formatDateTime(data.generatedAt)}
+              {verifiedEvents} event{verifiedEvents === 1 ? '' : 's'} checked
+              {firstBroken != null ? ` · first broken event ID ${firstBroken}` : ''} · generated {formatDateTime(data.generatedAt)}
             </span>
             <span className="integrity-detail">{chainSummary}</span>
           </div>
-        </div>
-        <div className="severity-card">
+        </section>
+        <section className="panel severity-card" aria-label="Findings by severity">
           <span className="metric-label">Findings by severity</span>
           <div className="severity-row">
             {SEVERITY_ORDER.map((severity) => (
@@ -206,32 +242,35 @@ export function SecurityPage() {
           <span className="field-help">
             {totalFindings} finding{totalFindings === 1 ? '' : 's'} from local configuration checks. An <code>info</code> finding can confirm expected local demo behaviour.
           </span>
-        </div>
+        </section>
       </div>
 
       <section className="panel" aria-labelledby="findings-heading">
         <div className="panel-header">
           <div>
-            <h3 id="findings-heading" className="panel-title">
-              Findings and recommended remediation
-            </h3>
+            <h2 id="findings-heading" className="panel-title">
+              Findings &amp; recommended remediation
+            </h2>
             <p className="panel-subtitle">Deterministic checks over persisted gateway configuration, policies, agents, and the audit chain.</p>
           </div>
-          <Badge appearance="tint" color={data.findingCounts.critical || data.findingCounts.high ? 'danger' : 'success'}>
-            {data.findingCounts.critical || data.findingCounts.high ? 'Action required' : 'No high-severity findings'}
+          <Badge appearance="tint" color={hasHighSeverity ? 'danger' : 'success'}>
+            {hasHighSeverity ? 'Action required' : 'No high-severity findings'}
           </Badge>
         </div>
         {data.findings.length === 0 ? (
-          <EmptyPanel title="No findings" description="The configured local checks did not identify issues. This does not establish that tenant consent, conditional access, or Graph permissions are correctly configured." />
+          <EmptyPanel
+            title="No findings"
+            description="The configured local checks did not identify issues. This does not establish that tenant consent, Conditional Access, or Graph permissions are correctly configured."
+          />
         ) : (
           <ul className="finding-list">
             {data.findings.map((finding) => (
               <li key={`${finding.code}-${finding.title}`} className={`finding-item finding-${finding.severity}`}>
                 <div className="finding-head">
-                  <Badge appearance="tint" color={severityTone(finding.severity)}>
+                  <Badge appearance="tint" color={severityTone(finding.severity)} size="small">
                     {sentenceCase(finding.severity)}
                   </Badge>
-                  <h4>{finding.title}</h4>
+                  <h3>{finding.title}</h3>
                   <code>{finding.code}</code>
                 </div>
                 <p>{finding.description}</p>
@@ -247,59 +286,63 @@ export function SecurityPage() {
       <section className="panel" aria-labelledby="exposure-heading">
         <div className="panel-header">
           <div>
-            <h3 id="exposure-heading" className="panel-title">
+            <h2 id="exposure-heading" className="panel-title">
               Permission exposure by agent
-            </h3>
-            <p className="panel-subtitle">Union of Microsoft Graph permissions required by each agent&apos;s assigned tools. Effective access is the intersection with policy rules, tenant, mode, and rate limits.</p>
+            </h2>
+            <p className="panel-subtitle">Union of Microsoft Graph permissions required by each agent’s assigned tools. Effective access is the intersection with policy rules, tenant, mode, and rate limits.</p>
           </div>
         </div>
         {data.permissionExposure.length === 0 ? (
-          <EmptyPanel title="No agents to evaluate" description="Permission exposure appears here after agents are registered." />
+          <EmptyPanel compact title="No agents to evaluate" description="Permission exposure appears here after agents are registered." />
         ) : (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Agent permission exposure table">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Agent</th>
-                  <th scope="col">Authentication</th>
-                  <th scope="col">Exposure</th>
-                  <th scope="col">Assigned tools</th>
-                  <th scope="col">Delegated permissions</th>
-                  <th scope="col">Application permissions</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="data-table" size="small">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Agent</TableHeaderCell>
+                  <TableHeaderCell>Authentication</TableHeaderCell>
+                  <TableHeaderCell>Exposure</TableHeaderCell>
+                  <TableHeaderCell>Assigned tools</TableHeaderCell>
+                  <TableHeaderCell>Delegated permissions</TableHeaderCell>
+                  <TableHeaderCell>Application permissions</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {data.permissionExposure.map((exposure) => (
-                  <tr key={exposure.agentId}>
-                    <td>
+                  <TableRow key={exposure.agentId}>
+                    <TableCell>
                       <span className="cell-primary">{exposure.name}</span>
-                      <span className="cell-secondary">{exposure.agentId}</span>
-                    </td>
-                    <td>
+                      <span className="cell-secondary mono-meta">{exposure.agentId}</span>
+                    </TableCell>
+                    <TableCell>
                       <Badge appearance="outline" color={exposure.authenticationMode === 'mockDelegated' ? 'informative' : 'warning'}>
                         {authModeLabel(exposure.authenticationMode)}
                       </Badge>
-                      <span className="cell-secondary">{exposure.connectionId}</span>
-                    </td>
-                    <td>
+                      <span className="cell-secondary mono-meta">{exposure.connectionId}</span>
+                    </TableCell>
+                    <TableCell>
                       <Badge appearance="tint" color={riskTone(exposure.risk)}>
                         {sentenceCase(exposure.risk)}
                       </Badge>
-                    </td>
-                    <td>
-                      <span className="cell-primary">{exposure.tools.length} tool{exposure.tools.length === 1 ? '' : 's'}</span>
-                      <span className="cell-secondary">{exposure.tools.join(', ')}</span>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
+                      <span className="cell-primary">
+                        {exposure.tools.length} tool{exposure.tools.length === 1 ? '' : 's'}
+                      </span>
+                      <span className="cell-secondary" title={exposure.tools.join(', ')}>
+                        {summarizeTools(exposure.tools)}
+                      </span>
+                    </TableCell>
+                    <TableCell>
                       <PermissionChips permissions={exposure.delegatedPermissions} />
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <PermissionChips permissions={exposure.applicationPermissions} />
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
         <p className="panel-footnote">
@@ -310,47 +353,54 @@ export function SecurityPage() {
       <section className="panel" aria-labelledby="credential-health-heading">
         <div className="panel-header">
           <div>
-            <h3 id="credential-health-heading" className="panel-title">
+            <h2 id="credential-health-heading" className="panel-title">
               Credential health
-            </h3>
+            </h2>
             <p className="panel-subtitle">Presence of server-side credential configuration. Values are never read into this response.</p>
           </div>
         </div>
         {data.credentialHealth.length === 0 ? (
-          <EmptyPanel title="No connections" description="Credential readiness appears here for each configured connection." />
+          <EmptyPanel compact title="No connections" description="Credential readiness appears here for each configured connection." />
         ) : (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Credential health table">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Connection</th>
-                  <th scope="col">Provider</th>
-                  <th scope="col">Credential</th>
-                  <th scope="col">Live verification</th>
-                  <th scope="col">Summary</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="data-table" size="small">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Connection</TableHeaderCell>
+                  <TableHeaderCell>Provider</TableHeaderCell>
+                  <TableHeaderCell>Credential</TableHeaderCell>
+                  <TableHeaderCell>Live verification</TableHeaderCell>
+                  <TableHeaderCell>Summary</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {data.credentialHealth.map((health) => (
-                  <tr key={health.connectionId}>
-                    <td>
+                  <TableRow key={health.connectionId}>
+                    <TableCell>
                       <span className="cell-primary">{health.name}</span>
-                      <span className="cell-secondary">{health.connectionId}</span>
-                    </td>
-                    <td>{health.provider === 'mock' ? 'Synthetic mock' : 'Microsoft Graph'}</td>
-                    <td>
-                      <StatusBadge value={health.credentialConfigured ? 'configured' : 'unconfigured'} tone={health.credentialConfigured ? 'success' : 'warning'} />
-                    </td>
-                    <td>
-                      <StatusBadge value={health.liveVerified ? 'live' : 'unverified'} label={health.liveVerified ? 'Live verified' : 'Not live verified'} tone={health.liveVerified ? 'success' : 'warning'} />
-                    </td>
-                    <td>
+                      <span className="cell-secondary mono-meta">{health.connectionId}</span>
+                    </TableCell>
+                    <TableCell>{health.provider === 'mock' ? 'Synthetic mock' : 'Microsoft Graph'}</TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        value={health.credentialConfigured ? 'configured' : 'unconfigured'}
+                        tone={health.credentialConfigured ? 'success' : 'warning'}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        value={health.liveVerified ? 'live' : 'unverified'}
+                        label={health.liveVerified ? 'Live verified' : 'Not live verified'}
+                        tone={health.liveVerified ? 'success' : 'warning'}
+                      />
+                    </TableCell>
+                    <TableCell>
                       <span className="cell-secondary cell-wide">{health.summary}</span>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
         <p className="panel-footnote">
@@ -361,14 +411,16 @@ export function SecurityPage() {
       <section className="panel" aria-labelledby="delegated-sessions-heading">
         <div className="panel-header">
           <div>
-            <h3 id="delegated-sessions-heading" className="panel-title">
+            <h2 id="delegated-sessions-heading" className="panel-title">
               Delegated sessions (Mode A)
-            </h3>
+            </h2>
             <p className="panel-subtitle">
-              Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list. Shows up to {sessionLimit} of the 200 most recent sessions matching the selected status and agent.
+              Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list.
             </p>
           </div>
-          <div className="panel-actions">
+        </div>
+        <div className="session-toolbar">
+          <div className="session-filters">
             <Dropdown
               aria-label="Filter delegated sessions by status"
               value={sessionStatus === 'all' ? 'All statuses' : sentenceCase(sessionStatus)}
@@ -377,7 +429,7 @@ export function SecurityPage() {
                 setSessionStatus((data.optionValue as 'all' | 'active' | 'expired' | 'revoked') ?? 'all');
                 setSessionLimit(SESSION_PAGE_SIZE);
               }}
-              style={{ minWidth: '150px' }}
+              className="session-filter"
             >
               <Option value="all">All statuses</Option>
               <Option value="active">Active</Option>
@@ -392,11 +444,13 @@ export function SecurityPage() {
                 setSessionAgentId(data.optionValue ?? '');
                 setSessionLimit(SESSION_PAGE_SIZE);
               }}
-              style={{ minWidth: '170px' }}
+              className="session-filter session-filter-agent"
             >
               <Option value="">All agents</Option>
               {(agents.data ?? []).map((agent) => (
-                <Option key={agent.id} value={agent.id}>{agent.name}</Option>
+                <Option key={agent.id} value={agent.id}>
+                  {agent.name}
+                </Option>
               ))}
             </Dropdown>
             {sessions.data && (
@@ -404,12 +458,17 @@ export function SecurityPage() {
                 {sessions.data.filter((session) => session.status === 'active').length} active in view
               </Badge>
             )}
+          </div>
+          <div className="session-toolbar-actions">
+            <span className="field-help">
+              Showing up to {sessionLimit} of the 200 most recent matching sessions
+            </span>
             <Button
               appearance="secondary"
               size="small"
               onClick={openLinkDialog}
-              disabled={delegatedAgents.length === 0}
-              title={delegatedAgents.length === 0 ? 'Create an active agent on a Delegated Graph connection first.' : undefined}
+              disabled={activeDelegatedAgents === 0}
+              title={activeDelegatedAgents === 0 ? 'Create an active agent on a Delegated Graph connection first.' : undefined}
             >
               Get sign-in link
             </Button>
@@ -423,46 +482,51 @@ export function SecurityPage() {
         {sessions.data && sessions.data.length === 0 ? (
           <EmptyPanel
             title={sessionStatus === 'all' && !sessionAgentId ? 'No delegated sessions' : 'No delegated sessions match these filters'}
-            description={sessionStatus === 'all' && !sessionAgentId
-              ? 'Interactive Mode A sign-in is opt-in. When enabled, a user who completes Entra consent receives a one-time gateway session credential; the session appears here until it expires or is revoked.'
-              : 'No sessions match the selected status and agent. Choose “All statuses” and “All agents” to view other sessions.'}
+            description={
+              sessionStatus === 'all' && !sessionAgentId
+                ? 'Interactive Mode A sign-in is opt-in. When enabled, a user who completes Entra consent receives a one-time gateway session credential; the session appears here until it expires or is revoked.'
+                : 'No sessions match the selected status and agent. Choose “All statuses” and “All agents” to view other sessions.'
+            }
           />
         ) : sessions.data ? (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Delegated sessions table">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">User</th>
-                  <th scope="col">Agent and connection</th>
-                  <th scope="col">Delegated permissions</th>
-                  <th scope="col">Created</th>
-                  <th scope="col">Expires</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Action</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="data-table" size="small">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>User</TableHeaderCell>
+                  <TableHeaderCell>Agent &amp; connection</TableHeaderCell>
+                  <TableHeaderCell>Delegated permissions</TableHeaderCell>
+                  <TableHeaderCell>Created</TableHeaderCell>
+                  <TableHeaderCell>Expires</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell>Action</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {sessions.data.map((session) => {
                   const userLabel = session.userPrincipalName ?? session.userObjectId;
                   return (
-                    <tr key={session.id}>
-                      <td>
+                    <TableRow key={session.id}>
+                      <TableCell>
                         <span className="cell-primary">{session.displayName ?? 'Delegated user'}</span>
                         <span className="cell-secondary">{userLabel}</span>
-                        <span className="cell-secondary">{session.userObjectId}</span>
-                      </td>
-                      <td>
+                        <span className="cell-secondary mono-meta">{session.userObjectId}</span>
+                      </TableCell>
+                      <TableCell>
                         <span className="cell-primary">{session.agentName ?? session.agentId}</span>
                         <span className="cell-secondary">{session.connectionName ?? session.connectionId}</span>
-                        <span className="cell-secondary">Client app {session.clientAppId}</span>
-                      </td>
-                      <td>
+                        <span className="cell-secondary mono-meta">Client app {session.clientAppId}</span>
+                      </TableCell>
+                      <TableCell>
                         <PermissionChips permissions={session.scopes} />
-                      </td>
-                      <td>{formatDateTime(session.createdAt)}</td>
-                      <td>{formatDateTime(session.expiresAt)}</td>
-                      <td>
-                        <Badge appearance="tint" color={session.status === 'active' ? 'success' : session.status === 'revoked' ? 'danger' : 'warning'}>
+                      </TableCell>
+                      <TableCell>{formatDateTime(session.createdAt)}</TableCell>
+                      <TableCell>{formatDateTime(session.expiresAt)}</TableCell>
+                      <TableCell>
+                        <Badge
+                          appearance="tint"
+                          color={session.status === 'active' ? 'success' : session.status === 'revoked' ? 'danger' : 'warning'}
+                        >
                           {sentenceCase(session.status)}
                         </Badge>
                         {session.revokedAt && (
@@ -471,8 +535,8 @@ export function SecurityPage() {
                           </span>
                         )}
                         {session.revokeReason && <span className="cell-secondary">{session.revokeReason}</span>}
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <Button
                           appearance="secondary"
                           size="small"
@@ -482,16 +546,16 @@ export function SecurityPage() {
                         >
                           Revoke
                         </Button>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         ) : null}
         {sessions.data && sessions.data.length >= sessionLimit && sessionLimit < SESSION_MAX_LIMIT && (
-          <div className="panel-actions" style={{ marginTop: '0.75rem', justifyContent: 'space-between' }}>
+          <div className="load-more-row">
             <span className="panel-footnote">Showing {sessions.data.length} sessions; more may exist on the server.</span>
             <Button
               appearance="secondary"
@@ -507,6 +571,7 @@ export function SecurityPage() {
           Revoking a session blocks subsequent MCP requests using that session; the user must complete Entra sign-in again. Session activity and revocation are recorded in the audit chain. Microsoft-side refresh tokens cannot be revoked from this console.
         </p>
       </section>
+
       <Dialog open={revokeTarget !== null} onOpenChange={(_, data) => !data.open && !revoking && setRevokeTarget(null)}>
         <DialogSurface className="form-dialog" aria-label="Confirm delegated session revocation">
           <DialogBody>
@@ -547,6 +612,7 @@ export function SecurityPage() {
           </DialogBody>
         </DialogSurface>
       </Dialog>
+
       <Dialog open={linkOpen} onOpenChange={(_, data) => !data.open && setLinkOpen(false)}>
         <DialogSurface className="form-dialog" aria-label="Delegated sign-in link">
           <DialogBody>
@@ -555,7 +621,7 @@ export function SecurityPage() {
               <p className="dialog-lede">
                 Send this link only to the intended user. They sign in to Microsoft Entra as themselves and receive a one-time gateway session credential after consent. The URL contains only the agent identifier, never an API key or secret.
               </p>
-              {delegatedAgents.length > 1 ? (
+              {activeDelegatedAgents > 1 ? (
                 <div className="form-row">
                   <label className="field-label" htmlFor="delegated-signin-agent">
                     Delegated agent
@@ -608,6 +674,7 @@ export function SecurityPage() {
           </DialogBody>
         </DialogSurface>
       </Dialog>
+
       {!chainValid && (
         <MessageBar intent="error" layout="multiline">
           <MessageBarBody>
@@ -617,4 +684,9 @@ export function SecurityPage() {
       )}
     </section>
   );
+}
+function summarizeTools(tools: string[]): string {
+  const short = tools.map((name) => name.replace(/^m365_/, ''));
+  if (short.length <= 3) return short.join(', ') || 'None assigned';
+  return `${short.slice(0, 3).join(', ')} +${short.length - 3} more`;
 }

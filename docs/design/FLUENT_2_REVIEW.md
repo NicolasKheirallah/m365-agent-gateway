@@ -1,5 +1,7 @@
 # Fluent 2 compliance review
 
+> **Historical baseline — superseded 2026-12-19.** This was the pre-redesign Fluent 2 gap review. Current alignment, evidence, and limitations are documented in [FLUENT_2_COMPLIANCE.md](FLUENT_2_COMPLIANCE.md) and [FIRST_PARTY_MICROSOFT_GUIDELINES.md](FIRST_PARTY_MICROSOFT_GUIDELINES.md).
+
 **Date:** 2026-12-19. Scope: `apps/admin-console` (React 19, `@fluentui/react-components` v9).
 Counts are from `grep` over `src/` on this date.
 

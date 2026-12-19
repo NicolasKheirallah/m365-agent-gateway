@@ -1,5 +1,7 @@
 # UX audit
 
+> **Historical baseline — superseded 2026-12-19.** This is the pre-redesign audit retained as evidence of the starting state. Current direction, implementation rules, per-screen outcome, and evidence live in [DESIGN_VISION.md](DESIGN_VISION.md), [SCREEN_BY_SCREEN_AUDIT.md](SCREEN_BY_SCREEN_AUDIT.md), [UX_IMPROVEMENTS.md](UX_IMPROVEMENTS.md), and [DESIGN_SCORECARD.md](DESIGN_SCORECARD.md). The screenshots in this repository were regenerated after the redesign.
+
 **Date:** 2026-12-19. **Method:** source review of `apps/admin-console/src` (10 pages, 6,228 lines of
 TSX including tests, 3,169-line `styles.css`), the 13 screenshots in
 [docs/screenshots](../screenshots/README.md), and the existing Playwright/axe and Vitest suites.
