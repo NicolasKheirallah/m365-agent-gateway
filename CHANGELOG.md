@@ -197,6 +197,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Registry audit-failure rollback test now also clears the failure switch and appends a subsequent audit event under a 2s bound, proving `ExecuteSerializedAsync` releases the semaphore on exception and the scoped AuditService is reusable (85 backend tests pass).
 
+- Added policy update audit-failure rollback regression: updating an active policy's description/note while audit append fails throws and rolls back version, description, updater, new revision row and `policy.updated` event; chain remains valid (86 backend tests / 46 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

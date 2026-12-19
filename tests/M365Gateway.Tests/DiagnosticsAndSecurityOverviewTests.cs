@@ -443,6 +443,35 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.True((await audit.VerifyChainAsync()).Valid);
         Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "approval.approved"));
     }
+
+    [Fact]
+    public async Task Policy_update_version_and_revision_roll_back_when_audit_append_fails()
+    {
+        var auditSwitch = new AuditFailureSwitch();
+        using var factory = new TestGatewayFactory(configureServices: services =>
+        {
+            services.RemoveAll<IAuditService>();
+            services.AddScoped<AuditService>();
+            services.AddScoped<IAuditService>(provider => new SwitchableAuditService(provider.GetRequiredService<AuditService>(), auditSwitch));
+        });
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var existing = await db.Policies.AsNoTracking().FirstAsync(policy => policy.IsActive);
+        var registry = scope.ServiceProvider.GetRequiredService<RegistryService>();
+        var draft = new PolicyUpdateDraft(existing.Version, "Rollback fixture description", existing.DocumentJson, "Rollback fixture note");
+        auditSwitch.Fail = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => registry.UpdatePolicyAsync(existing.Id, draft, "fixture-admin", CancellationToken.None));
+        db.ChangeTracker.Clear();
+        var current = await db.Policies.AsNoTracking().SingleAsync(policy => policy.Id == existing.Id);
+        Assert.Equal(existing.Version, current.Version);
+        Assert.Equal(existing.Description, current.Description);
+        Assert.Equal(existing.UpdatedBy, current.UpdatedBy);
+        Assert.False(await db.PolicyRevisions.AsNoTracking().AnyAsync(revision => revision.PolicyId == existing.Id && revision.Version == existing.Version + 1));
+        Assert.False(await db.AuditEvents.AsNoTracking().AnyAsync(entry => entry.EventType == "policy.updated"));
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+        Assert.True((await audit.VerifyChainAsync()).Valid);
+    }
 }
 
 public sealed class AuditFailureSwitch
