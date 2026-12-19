@@ -14,7 +14,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 201 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 203 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
@@ -140,9 +140,16 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   residual app/SP), temp secrets/data removed. Graph DELETE attempt returned `404 NotFound`; one
   synthetic message remains for operator cleanup. All eleven reviewed tools now live-exercised.
   Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+- **Seventh run — live consent denial:** dedicated ephemeral Mode A app with only delegated
+  `User.Read`; real Entra consent declined via Avbryt/Cancel; callback page reported Delegated
+  sign-in failed / cancelled or denied / no session issued; admin session list empty; audit chain
+  valid with 6 events including `delegated.authorization_requested` and
+  `delegated.authorization_failed`; zero JWT markers; app deleted (`204`, zero residual app/SP),
+  temp secrets/config/data removed. User consent denial is now live-validated. Record:
+  [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
 - **Still live-unverified:** broader Teams workflows (replies/attachments/edits/deletes);
   managed-identity credential kind (no Azure endpoint on this non-Azure host);
-  Gateway.Administrator Entra-role onboarding; Conditional Access/MFA/consent-denial/expiry-sweep
+  Gateway.Administrator Entra-role onboarding; Conditional Access/MFA challenge/denial and expiry-sweep
   paths; wrong-tenant rejection; other tenants/LLMs; multi-replica coordination/rate limiting;
   reverse-proxy trusted headers; Work IQ; and Docker/Compose/Kubernetes/CI execution.
 
@@ -152,7 +159,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   2026-12-19 supplemental runs live-validated core Mode A, B (gateway Entra JWT validation + OBO),
   and C (application permissions), covering all eleven reviewed tools in one private tenant
   (including one approval-gated Teams channel message with only `ChannelMessage.Send`).
-  Broader Teams workflows, Work IQ, CA/MFA/denial-path validation, managed-identity credential kind, other tenants, multi-node
+  Broader Teams workflows, Work IQ, MFA/CA challenge-denial and expiry/wrong-tenant validation, managed-identity credential kind, other tenants, multi-node
   behavior, and production runtime remain unverified. They are required, documented steps and are
   scored as unverified; they are NOT marked as passing gates and no test substitutes mocks for them.
 - Docker, Kubernetes, and `az`-based deployment execution are unavailable on this host. Assets may be validated statically and Helm rendered offline only; cluster deployment is not claimed.

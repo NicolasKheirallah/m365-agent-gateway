@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Six sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Seven sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -254,3 +254,24 @@ live-unverified. Overall status remains **not production-ready**.
   one channel message only (no replies/attachments/edits/deletes), other tenants, CA/MFA/consent
   denial, expiry sweep, managed identity, Work IQ, local-LLM hosts, and multi-node/runtime
   deployment remain live-unverified. Overall status remains **not production-ready**.
+
+
+## Seventh run — live user consent denial via Mode A (2026-12-19, 01:41–01:45 UTC)
+
+- **Setup:** dedicated ephemeral app with one loopback Mode A callback and only delegated
+  `User.Read`; isolated gateway on loopback 5096 with fresh data, Mode A enabled, one agent/policy
+  exposing only `m365_user_profile`. The real Entra authorization request was opened in the
+  operator Chrome session; the consent prompt was declined with **Avbryt (Cancel)** rather than
+  Accept. No credential was issued.
+- **Observed:** gateway callback page rendered **“Delegated sign-in failed — Microsoft Entra
+  sign-in was cancelled or denied. No delegated session was issued.”** Admin delegated-session
+  list was empty; audit chain valid with 6 events including `delegated.authorization_requested`
+  and `delegated.authorization_failed`; no session/credential persisted and zero `eyJ` markers in
+  audit/data files.
+- **Cleanup:** ephemeral app deleted (`204`; zero residual app/service principal); gateway stopped;
+  all temporary app secret/config/agent/data removed; listener closed; Chrome restored. No session,
+  token, email, or Teams message was created by this run.
+- **Coverage:** user consent denial is now live-validated. MFA/Conditional Access challenge/denial,
+  wrong-tenant/issuer tokens, real-time access-token expiry/revocation sweep, Gateway.Administrator
+  Entra-role tokens, managed identity and other tenants remain live-unverified. Overall status
+  remains **not production-ready**.

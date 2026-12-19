@@ -5,9 +5,9 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 
 > **Alpha / private-preview quality.** This repository is **not production-ready**. The
 > offline-verifiable slice is built and tested. Core Mode A (delegated OAuth), Mode B (Entra JWT +
-> OBO), and Mode C (application permissions, client secret and client certificate credentials) paths were live-validated on 2026-12-19 in one private
+> OBO), and Mode C (application permissions, client secret, certificate and assertion credentials) paths were live-validated on 2026-12-19 in one private
 > tenant using ephemeral apps that were deleted afterward ([sanitized report](docs/LIVE_VALIDATION.md)).
-> All eleven reviewed tools are now live-exercised (including an approval-gated Teams channel message); broader Teams workflows, Work IQ, denial/MFA/CA
+> All eleven reviewed tools are now live-exercised (including an approval-gated Teams channel message); broader Teams workflows, Work IQ, MFA/CA challenge-denial
 > paths and other tenants are unverified, and Docker/Compose/Helm/Kubernetes runtime was **not run**.
 > Read [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) before relying on it.
 
@@ -71,8 +71,8 @@ Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QU
 
 ## Not implemented / not claimed
 
-- Live-tenant verification beyond the recorded 2026-12-19 core Mode A/B/C validation: MFA/CA and
-  consent-denial paths, cross-tenant rejection, Gateway.Administrator Entra tokens, managed-identity
+- Live-tenant verification beyond the recorded 2026-12-19 core Mode A/B/C validation: MFA/CA
+  challenge/denial paths (live user consent denial is validated), cross-tenant rejection, Gateway.Administrator Entra tokens, managed-identity
   credential kind (ClientSecret, ClientCertificate and ClientAssertionFile are live-validated),
   broader Teams workflows beyond one message, other tenants, and
   your own deployment configuration remain unverified.

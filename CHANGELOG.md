@@ -143,6 +143,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Connection test (`POST /api/admin/connections/{id}/test`) now fails fast with the specific safe credential-file/certificate/assertion health code and message before attempting token acquisition for blocking findings (missing/unreadable/expired); expiring-soon warnings do not block a still-valid credential. This avoids unnecessary token endpoint calls and gives operators the actionable fix. Integration test now creates an Application connection, configures a missing certificate path, calls connection test and asserts failed/credential_file_unavailable with no path leakage (79 backend / 41 Security total).
 
+- Seventh private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): real user consent prompt declined with Cancel; gateway callback reported Delegated sign-in failed / cancelled or denied / no session issued; admin session list empty; audit chain valid with 6 events including `delegated.authorization_requested` and `delegated.authorization_failed`; zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP) and temp secrets/config/data removed. Live user consent denial now validated; MFA/CA challenge-denial, wrong-tenant/expiry sweep, ManagedIdentity and other tenants remain unverified.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
