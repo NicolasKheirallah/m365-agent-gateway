@@ -109,4 +109,19 @@ public sealed class McpOAuthMetadataTests
         var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
         Assert.Contains("McpOAuthMetadata", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Production_metadata_requires_https_canonical_origin_at_startup()
+    {
+        await using var factory = new TestGatewayFactory(
+            extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:McpOAuthMetadata:Enabled"] = "true",
+                ["Gateway:PublicBaseUrl"] = "http://127.0.0.1:5080",
+                ["AllowedHosts"] = "localhost;127.0.0.1;[::1]",
+            },
+            environmentName: "Production");
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("McpOAuthMetadata", error.Message, StringComparison.Ordinal);
+    }
 }

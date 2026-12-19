@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added Production metadata startup regression: enabled `McpOAuthMetadata` with HTTP loopback `PublicBaseUrl` throws InvalidOperationException even with valid strict AllowedHosts. Backend 117 tests (75 Security); update counts/evidence, inventory and changelog. Full docs verifier may remain blocked by parallel untracked docs/design broken links outside this change.
+
 - Added per-agent pending approval queue cap of 20 unexpired requests in `ApprovalService.CreatePendingAsync` under the serialized audit gate. Identical pending binding still reuses existing request before capacity check; 21st distinct pending request throws `ApprovalCapacityExceededException`. Pipeline catches it as denied `approval_queue_full` with retry-after-resolution guidance. Added Security persistence test creating 20, verifying reuse does not consume capacity, and 21st refused with count unchanged. Backend 115 tests (74 Security); mark THR-18 mitigated/TT-18 Exists, coverage 12/10/9; update inventory, counts/evidence and changelog. Added official MCP client integration seeding 20 pending then writing a 21st distinct request: no provider execution, envelope Denied approval_queue_full, pending remains 20. Backend now 116 tests (MCP 11, Security 74); update counts and TT-18 evidence.
 
 - Added Production startup validation: `AllowedHosts` must be nonempty and cannot contain `*`; wildcard or whitespace-only values throw `InvalidOperationException`. Security regression covers `localhost;*` and blank values in Production while existing Development tests stay green. Backend 114 tests (73 Security); update Host-filtering docs, THR-26/TT-26 evidence, inventory and changelog.
