@@ -378,7 +378,8 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   is emitted for direct HTTPS requests and for plain-HTTP requests only when the direct peer
   matches `TrustedProxies` and the rightmost (proxy-appended) `X-Forwarded-Proto` value is
   exactly `https`. Otherwise rely on ingress-level HSTS. Cross-origin opener/resource policies
-  are emitted on all responses, with `X-Robots-Tag: noindex, nofollow`; API, MCP and
+  are emitted on all responses, with `X-Robots-Tag: noindex, nofollow` and
+  `X-Permitted-Cross-Domain-Policies: none`; API, MCP and
   `/oauth` responses also carry `Cache-Control: no-store` as defense in depth for one-time
   session HTML/callbacks.
   Consuming a one-time authorization state clears its protected PKCE verifier in the same

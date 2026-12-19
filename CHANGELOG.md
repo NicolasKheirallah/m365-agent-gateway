@@ -221,6 +221,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Synced `docs/architecture/FEATURE_INVENTORY.md` with latest verified hardening: malformed policy validation, atomic audit/state rollback tests, rate-limiter lock-order concurrency test, export exact-boundary coverage, credential health/startup wiring and 25 Vitest across 7 files.
 
+- Added `X-Permitted-Cross-Domain-Policies: none` to all gateway responses (blocks legacy cross-domain policy-file loading); header regression asserts it alongside X-Robots/no-store/COOP/CORP/HSTS (89 backend tests pass).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

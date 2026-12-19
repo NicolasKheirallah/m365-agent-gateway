@@ -291,6 +291,7 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.False(http.Response.Headers.ContainsKey("Strict-Transport-Security"));
         Assert.Contains("default-src 'self'", http.Response.Headers.ContentSecurityPolicy.ToString());
         Assert.Equal("noindex, nofollow", http.Response.Headers["X-Robots-Tag"].ToString());
+        Assert.Equal("none", http.Response.Headers["X-Permitted-Cross-Domain-Policies"].ToString());
 
         var https = new DefaultHttpContext();
         https.Request.Scheme = "https";

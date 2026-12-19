@@ -20,6 +20,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<Gat
         headers["X-Content-Type-Options"] = "nosniff";
         headers["X-Frame-Options"] = "DENY";
         headers["X-Robots-Tag"] = "noindex, nofollow";
+        headers["X-Permitted-Cross-Domain-Policies"] = "none";
         headers["Referrer-Policy"] = "no-referrer";
         headers["Cross-Origin-Opener-Policy"] = "same-origin";
         headers["Cross-Origin-Resource-Policy"] = "same-origin";
