@@ -231,6 +231,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Extended admin shell `Cache-Control: no-store` coverage to the no-trailing-slash `/admin` path and added a header regression assertion; 89 backend tests pass.
 
+- Hardened Entra authority configuration: startup rejects missing/non-HTTPS `Gateway:Entra:AuthorityHost`, credentials/userinfo, query, fragment or extra path (must be explicit HTTPS origin); new `EntraAuthorityValidation` unit test covers valid tenant-cloud origins and invalid forms (90 backend tests / 50 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

@@ -61,6 +61,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 var earlySettings = builder.Configuration.GetSection(GatewaySettings.SectionName).Get<GatewaySettings>() ?? new GatewaySettings();
+if (!EntraAuthorityValidation.IsValidHttpsAuthority(earlySettings.Entra.AuthorityHost))
+{
+    throw new InvalidOperationException("Gateway:Entra:AuthorityHost must be an absolute HTTPS URL without credentials, query, or fragment.");
+}
 var otlpEndpoint = earlySettings.Telemetry.OtlpEndpoint;
 var otlpUri = !string.IsNullOrWhiteSpace(otlpEndpoint) && Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var parsedOtlp) ? parsedOtlp : null;
 

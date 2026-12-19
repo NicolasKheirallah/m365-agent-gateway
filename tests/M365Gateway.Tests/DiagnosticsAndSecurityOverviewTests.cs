@@ -510,6 +510,20 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
         Assert.True((await audit.VerifyChainAsync()).Valid);
     }
+
+    [Fact]
+    public void Entra_authority_host_requires_https_without_credentials_query_or_fragment()
+    {
+        Assert.True(EntraAuthorityValidation.IsValidHttpsAuthority("https://login.microsoftonline.com"));
+        Assert.True(EntraAuthorityValidation.IsValidHttpsAuthority("https://login.microsoftonline.us/"));
+        Assert.False(EntraAuthorityValidation.IsValidHttpsAuthority("http://login.microsoftonline.com"));
+        Assert.False(EntraAuthorityValidation.IsValidHttpsAuthority("https://user:pass@login.microsoftonline.com"));
+        Assert.False(EntraAuthorityValidation.IsValidHttpsAuthority("https://login.microsoftonline.com?tenant=evil"));
+        Assert.False(EntraAuthorityValidation.IsValidHttpsAuthority("https://login.microsoftonline.com#fragment"));
+        Assert.False(EntraAuthorityValidation.IsValidHttpsAuthority("https://login.microsoftonline.com/extra"));
+        Assert.False(EntraAuthorityValidation.IsValidHttpsAuthority(""));
+        Assert.False(EntraAuthorityValidation.IsValidHttpsAuthority(null));
+    }
 }
 
 public sealed class AuditFailureSwitch
