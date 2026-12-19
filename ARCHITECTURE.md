@@ -100,7 +100,7 @@ project built into `src/M365Gateway.Server/wwwroot/admin` (generated artifact, n
     success but whose response fails validation is `Indeterminate` with guidance to verify the target.
 12. **Audit and closure.** Approval reaches Completed/Failed/Indeterminate; a terminal
     `tool.invocation` event is appended. Post-action audit failure is logged critically and cannot
-    be transacted back; pre-action audit failures fail closed. The MCP envelope contains safe data
+    be transacted back; pre-action audit failures fail closed. Admin registry mutations (agents, connections, policies/revisions), approval state transitions, and Mode A authorization-request/session/revocation changes acquire the audit gate before opening a DB write transaction and commit their state plus audit event atomically; an audit or transaction failure rolls the state change back. The MCP envelope contains safe data
     and metadata only.
 
 ## Trust boundaries and data

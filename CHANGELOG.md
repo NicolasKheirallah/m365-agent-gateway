@@ -213,6 +213,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Post-header-hardening full UI verification passed: 25 Vitest over 7 files, 13 Playwright E2E including mobile inert/focus, accessibility, approval, policy simulator and export download flows; 0 Axe violations on 6 surfaces; 13 screenshots refreshed. Backend 89 tests remain passing.
 
+- Documented in `ARCHITECTURE.md` that admin registry mutations, approval transitions and Mode A request/session/revocation state changes acquire the serialized audit gate before DB write transactions and commit state + audit atomically with rollback on audit/transaction failure.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
