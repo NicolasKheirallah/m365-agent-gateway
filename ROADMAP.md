@@ -82,6 +82,9 @@ least-privilege permissions, plus negative consent/role tests. Until then all Gr
       scoping), Conditional Access/CAE claim handling documentation.
 - [ ] Harden token validation configuration: explicit HTTPS-only authority hosts, key rotation/
       refresh tests, OpenID metadata failure behaviour, optional downstream proof-of-possession.
+      Progress (2026-12-19): HTTPS-only authority origin validation and unknown-signing-key
+      metadata refresh tests are implemented; OpenID metadata failure tests and optional DPoP
+      remain open.
 
 ## Phase 4: Persistence and scale-out
 

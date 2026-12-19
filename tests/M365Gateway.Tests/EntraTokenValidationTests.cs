@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 using M365Gateway.Core.Auth;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Security;
@@ -68,6 +70,41 @@ public sealed class EntraTokenValidationTests : IDisposable
         var result = await Validate(forged);
         Assert.False(result.Success);
         Assert.Equal("invalid_token", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Unknown_signing_key_triggers_one_metadata_refresh_but_known_key_bad_signature_does_not()
+    {
+        using var rolloverAuthority = new TestSigningAuthority();
+        using var newSigner = RSA.Create(2048);
+        var initial = rolloverAuthority.CreateConfiguration(TenantA);
+        var refreshed = rolloverAuthority.CreateConfiguration(TenantA);
+        refreshed.SigningKeys.Add(new RsaSecurityKey(newSigner) { KeyId = "test-signing-key-2" });
+        var source = new RolloverConfigurationSource(initial, refreshed);
+        var settings = new GatewaySettings
+        {
+            Entra = new EntraSettings
+            {
+                AuthorityHost = "https://login.microsoftonline.com",
+                GatewayAudience = Audience,
+                ApiScope = "access_as_user",
+                AllowedClientIds = [Client],
+            },
+        };
+        var validator = new EntraTokenValidator(source, Options.Create(settings), TimeProvider.System, NullLogger<EntraTokenValidator>.Instance);
+        using var attackerKey = RSA.Create(2048);
+        var badSignature = rolloverAuthority.CreateToken(TenantA, Audience, Client, signingKey: attackerKey);
+
+        var rejected = await validator.ValidateAsync(badSignature, Tenants, Clients, false, CancellationToken.None);
+        Assert.Equal("invalid_token", rejected.ErrorCode);
+        Assert.Equal(0, source.Refreshes);
+
+        var rolled = rolloverAuthority.CreateToken(
+            TenantA, Audience, Client, signingKey: newSigner, keyId: "test-signing-key-2");
+        var accepted = await validator.ValidateAsync(rolled, Tenants, Clients, false, CancellationToken.None);
+        Assert.True(accepted.Success, accepted.ErrorCode);
+        Assert.Equal(1, source.Refreshes);
+        Assert.Equal(rolled, accepted.Token!.RawToken);
     }
 
     [Fact]
@@ -199,4 +236,16 @@ public sealed class EntraTokenValidationTests : IDisposable
     }
 
     public void Dispose() => _authority.Dispose();
+
+    private sealed class RolloverConfigurationSource(
+        OpenIdConnectConfiguration initial,
+        OpenIdConnectConfiguration refreshed) : IEntraConfigurationSource
+    {
+        public int Refreshes { get; private set; }
+
+        public Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(Refreshes > 0 ? refreshed : initial);
+
+        public void RequestRefresh(string tenantId) => Refreshes++;
+    }
 }

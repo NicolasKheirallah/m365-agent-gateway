@@ -36,6 +36,8 @@ public sealed record EntraValidationResult(bool Success, ValidatedEntraToken? To
 public interface IEntraConfigurationSource
 {
     Task<OpenIdConnectConfiguration> GetConfigurationAsync(string tenantId, CancellationToken cancellationToken);
+    /// <summary>Requests a fresh metadata/key download after an unknown signing key is seen.</summary>
+    void RequestRefresh(string tenantId) { }
 }
 
 /// <summary>Fetches tenant-specific OpenID Connect metadata with automatic key refresh.</summary>
@@ -50,8 +52,16 @@ public sealed class EntraConfigurationSource(IOptions<GatewaySettings> settings)
             new ConfigurationManager<OpenIdConnectConfiguration>(
                 $"{authority}/{id}/v2.0/.well-known/openid-configuration",
                 new OpenIdConnectConfigurationRetriever(),
-                new HttpDocumentRetriever { RequireHttps = authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase) }));
+                new HttpDocumentRetriever { RequireHttps = authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase) })
+            {
+                RefreshInterval = TimeSpan.FromMinutes(5),
+            });
         return manager.GetConfigurationAsync(cancellationToken);
+    }
+
+    public void RequestRefresh(string tenantId)
+    {
+        if (_managers.TryGetValue(tenantId, out var manager)) manager.RequestRefresh();
     }
 }
 
@@ -144,6 +154,30 @@ public sealed class EntraTokenValidator(
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or InvalidOperationException)
         {
             return Fail("invalid_token", "The bearer token is invalid.");
+        }
+        if (!result.IsValid && result.Exception is SecurityTokenSignatureKeyNotFoundException)
+        {
+            // Key rollover: refresh metadata once when the signed token names a key the cached
+            // configuration does not contain. Do not refresh for a present-but-invalid signature.
+            configurationSource.RequestRefresh(tid);
+            try
+            {
+                configuration = await configurationSource.GetConfigurationAsync(tid, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Unable to refresh OpenID Connect metadata for tenant {TenantId}: {ErrorType}", tid, ex.GetType().Name);
+                return Fail("configuration_unavailable", "Signing metadata is unavailable for this tenant.");
+            }
+            validationParameters.IssuerSigningKeys = configuration.SigningKeys;
+            try
+            {
+                result = await _handler.ValidateTokenAsync(rawToken, validationParameters);
+            }
+            catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or InvalidOperationException)
+            {
+                return Fail("invalid_token", "The bearer token is invalid.");
+            }
         }
 
         if (!result.IsValid)

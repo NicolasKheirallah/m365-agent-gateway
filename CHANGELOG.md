@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Hardened Entra signing-key rollover: `EntraTokenValidator` requests one OpenID metadata refresh only when validation throws `SecurityTokenSignatureKeyNotFoundException`, then retries against refreshed keys; known-key bad signatures do not trigger refresh. `EntraConfigurationSource` sets a five-minute refresh interval and exposes manager refresh requests. Added Security test covering unknown-key rollover success, exactly one refresh, and zero refresh for a present-key bad signature. Backend suite now 92 tests (51 Security).
+
 - Added backend regression `Failed_audit_save_detaches_entity_so_retry_in_same_context_succeeds_without_duplicate` using a `SaveChangesInterceptor` that throws once: failed audit append detaches the Added entity, leaves no row, and a retry in the same DbContext commits one event with valid hash chain. Backend suite now 91 tests (12 untagged).
 
 - Added ADR 0012 defining the Work IQ integration boundary from the live probe: separate provider and delegated token audience, read-only-only first scope, fixed gateway schemas, untrusted outputs, fail-closed billing/permission errors and required live validation before any claim. Work IQ remains absent from the alpha catalog.

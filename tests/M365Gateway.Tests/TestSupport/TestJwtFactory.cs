@@ -37,6 +37,7 @@ public sealed class TestSigningAuthority : IDisposable
         string? issuer = null,
         string? tenantOverride = null,
         RSA? signingKey = null,
+        string? keyId = null,
         string? algorithm = null,
         string? authority = "https://login.microsoftonline.com",
         IDictionary<string, object>? extraClaims = null)
@@ -74,7 +75,7 @@ public sealed class TestSigningAuthority : IDisposable
         else
         {
             descriptor.SigningCredentials = new SigningCredentials(
-                new RsaSecurityKey(signingKey ?? _rsa) { KeyId = Kid },
+                new RsaSecurityKey(signingKey ?? _rsa) { KeyId = keyId ?? Kid },
                 SecurityAlgorithms.RsaSha256);
         }
         return new JsonWebTokenHandler().CreateToken(descriptor);
