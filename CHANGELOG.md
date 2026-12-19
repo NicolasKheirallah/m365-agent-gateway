@@ -102,6 +102,13 @@ schemas, and behavior may change. This is **not** a production release.
   `Files.Read.All` app role; audit chain valid, no persisted JWT/tokens, ephemeral app/certificate
   removed. `ClientAssertionFile` and `ManagedIdentity` remain live-unverified.
 
+- Fifth private-tenant Mode C validation (`docs/LIVE_VALIDATION.md`): **ClientAssertionFile**
+  connection using a short-lived RS256 assertion signed by an ephemeral app certificate with only
+  `Sites.Read.All` completed app-only `m365_list_sites` (5) and `m365_get_site` through the
+  official TypeScript MCP SDK; audit chain valid, zero JWT/persisted-token markers; ephemeral
+  app/certificate/assertion removed. ManagedIdentity remains live-unverified (no Azure endpoint
+  on this workstation); all other credential kinds are now live-exercised.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

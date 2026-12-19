@@ -126,7 +126,9 @@ describe('SecurityPage delegated sessions', () => {
     await waitFor(() => expect(sessionRequests.some((url) => url.includes('/api/admin/delegated-sessions?') && url.includes('agentId=agt_fixture'))).toBe(true));
     expect(await screen.findByText('No delegated sessions match these filters')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Get sign-in link' }));
+    const signInLinkButton = screen.getByRole('button', { name: 'Get sign-in link' });
+    await waitFor(() => expect(signInLinkButton).toBeEnabled());
+    await user.click(signInLinkButton);
     const linkDialog = await screen.findByRole('dialog', { name: 'Delegated sign-in link' });
     expect(linkDialog).toHaveTextContent('The URL contains only the agent identifier');
     expect(screen.getByLabelText('Sign-in URL')).toHaveValue(

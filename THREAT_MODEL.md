@@ -60,7 +60,7 @@ certification exists.
 
 **Critical/blocking for any real deployment:** core Mode A/B/C paths were live-validated only in
 one isolated private tenant (2026-12-19, [LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md)), while
-denial/revocation paths, the Teams channel write, client-assertion-file/managed-identity credential kinds/tenants, and runtime deployment
+denial/revocation paths, the Teams channel write, managed-identity credential kind/other tenants, and runtime deployment
 remain unverified; Production onboarding requires temporary bootstrap admin; no external
 penetration test or certification; runtime packaging and cluster operation unverified. These
 block a "production-ready" claim.

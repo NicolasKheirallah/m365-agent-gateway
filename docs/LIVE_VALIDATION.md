@@ -201,3 +201,24 @@ not fall back to secret or any other credential). Tool coverage remains ten of e
 `m365_post_teams_message` is unexercised. CA/MFA/denial paths, other tenants, Gateway.Administrator
 Entra-role onboarding, Work IQ, local-LLM hosts, and containers/cluster runtime remain
 live-unverified. Overall status remains **not production-ready**.
+
+## Fifth run — Mode C with ClientAssertionFile (2026-12-19, 01:09–01:14 UTC)
+
+- **Setup:** dedicated ephemeral app with a locally generated self-signed X.509 signing
+  certificate, loopback reply address, and required Graph application role `Sites.Read.All`.
+  Admin consent returned `admin_consent=True`. A short-lived RS256 client assertion JWT
+  (`aud` tenant token endpoint, `iss`/`sub` app ID, `jti`, `nbf`, `exp` +540s, `x5t` certificate
+  thumbprint) was signed locally with the private key and stored only in mode-`0600` `/tmp`.
+  Gateway ran isolated on loopback 5098 with a fresh DB and Application connection
+  `Kind=ClientAssertionFile` + `ClientAssertionFile` path (no secret/certificate credential).
+  The app was deleted afterward (`204`; zero residual app/service principal).
+- **Observed:** official TypeScript MCP SDK `tools/list` returned exactly `m365_list_sites` and
+  `m365_get_site`; both completed (`ok=true`, count 5 sites; site metadata keys `id`, `name`,
+  `displayName`, `webUrl`, `description`). Audit chain valid with 6 events (4 config/seed + 2
+  tool invocations), zero `eyJ` markers in audit/data files, no persisted tokens. Certificate,
+  private key, assertion JWT, app/agent keys and isolated data removed; listeners closed; Chrome
+  restored. No write attempted.
+- **Coverage:** live credential kinds now include ClientSecret, ClientCertificate and
+  **ClientAssertionFile**. Only **ManagedIdentity** remains live-unverified because no Azure
+  managed-identity endpoint exists on this non-Azure workstation. Tool coverage remains ten of
+  eleven (only `m365_post_teams_message` unexercised). Overall **not production-ready**.

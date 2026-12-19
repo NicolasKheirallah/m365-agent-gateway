@@ -12,7 +12,7 @@ five reads and approval-gated self-email; Mode C app-only `list_sites`/`get_site
 with a client secret and `list_sites`/`get_site` with a **client certificate** (and a correctly
 denied `list_drives` without `Files.Read.All`). Ten of eleven tools are live-exercised.
 Conditional Access/MFA and consent-denial paths, the Teams channel write,
-client-assertion-file/managed-identity credential kinds, Gateway.Administrator Entra tokens, and
+managed-identity credential kind (ClientAssertionFile is now live-validated), Gateway.Administrator Entra tokens, and
 other tenants remain **live-unverified**. **Not implemented:** Work IQ tools; that path fails
 closed.
 
@@ -210,9 +210,11 @@ A third restricted Mode A run validated `m365_search_files`, `m365_get_file_meta
 `m365_list_mail_metadata`, and `m365_get_message_metadata` with exactly `Files.Read` +
 `Mail.ReadBasic`. A fourth run validated the **ClientCertificate** credential kind for app-only
 `m365_list_sites`/`m365_get_site` with only `Sites.Read.All`; `m365_list_drives` was correctly
-denied for missing `Files.Read.All`. Ten of eleven tools are now live-exercised. See
+denied for missing `Files.Read.All`. A fifth run validated **ClientAssertionFile** with a
+short-lived RS256 assertion for app-only `m365_list_sites`/`m365_get_site`. Ten of eleven tools
+are now live-exercised. See
 [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). Not yet live-validated:
-`m365_post_teams_message`/Teams writes, `ClientAssertionFile`/`ManagedIdentity` credentials,
+`m365_post_teams_message`/Teams writes, `ManagedIdentity` credentials,
 Gateway.Administrator Entra tokens, MFA/Conditional Access/expiry/revocation denial paths,
 other tenants, and multi-node/runtime deployment.
 

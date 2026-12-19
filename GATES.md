@@ -14,7 +14,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 197 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 199 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
@@ -123,8 +123,15 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   for missing `Files.Read.All`; audit chain valid (7 events), zero JWT markers/persisted tokens;
   app deleted (`204`, zero residual app/SP), certificate/key/temp files removed. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
-- **Still live-unverified:** `m365_post_teams_message` (Teams channel write); client-assertion-file
-  and managed-identity credential kinds;
+- **Fifth run — Mode C with ClientAssertionFile:** dedicated ephemeral app with self-signed signing
+  cert, loopback reply, admin consent `True`, only `Sites.Read.All`; short-lived RS256 assertion
+  (`aud` token endpoint, `iss`/`sub` app ID, `jti`, `nbf`, `exp` +540s, `x5t`) signed privately;
+  isolated gateway connection `Kind=ClientAssertionFile`; official TypeScript SDK listed exactly
+  `m365_list_sites` and `m365_get_site`; both completed (`list_sites` count 5); audit chain valid
+  with 6 events, zero JWT markers/persisted tokens; app deleted (`204`, zero residual app/SP),
+  assertion/key/cert/temp data removed. Record: [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+- **Still live-unverified:** `m365_post_teams_message` (Teams channel write); managed-identity
+  credential kind (no Azure endpoint on this non-Azure host);
   Gateway.Administrator Entra-role onboarding; Conditional Access/MFA/consent-denial/expiry-sweep
   paths; wrong-tenant rejection; other tenants/LLMs; multi-replica coordination/rate limiting;
   reverse-proxy trusted headers; Work IQ; and Docker/Compose/Kubernetes/CI execution.
@@ -134,7 +141,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - Live Microsoft Graph/OBO/application/Work IQ validation is **not** generally met. The recorded
   2026-12-19 supplemental runs live-validated core Mode A, B (gateway Entra JWT validation + OBO),
   and C (application permissions), covering ten of eleven Graph tools in one private tenant.
-  The Teams channel write, Work IQ, CA/MFA/denial-path validation, client-assertion-file/managed-identity credentials, other tenants, multi-node
+  The Teams channel write, Work IQ, CA/MFA/denial-path validation, managed-identity credential kind, other tenants, multi-node
   behavior, and production runtime remain unverified. They are required, documented steps and are
   scored as unverified; they are NOT marked as passing gates and no test substitutes mocks for them.
 - Docker, Kubernetes, and `az`-based deployment execution are unavailable on this host. Assets may be validated statically and Helm rendered offline only; cluster deployment is not claimed.
