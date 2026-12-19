@@ -24,6 +24,7 @@ public sealed record ApprovalBinding(
     string ArgumentsHash);
 
 public sealed record ApprovalOperationResult(bool Success, ApprovalEntity? Approval, string ReasonCode, string Message);
+public sealed class ApprovalCapacityExceededException() : Exception("The agent has reached the pending approval limit.");
 
 public sealed record ApprovalDetails(ApprovalEntity Approval, string ArgumentsJson);
 
@@ -91,6 +92,7 @@ public sealed class ApprovalService(
     IAuditService audit)
 {
     private const string ArgumentPurpose = "approval-arguments-v1";
+    public const int MaxPendingPerAgent = 20;
 
     public static bool IsSelfApproval(ApprovalEntity approval, string adminId) =>
         !string.IsNullOrWhiteSpace(approval.UserObjectId) &&
@@ -129,6 +131,9 @@ public sealed class ApprovalService(
             var now = timeProvider.GetUtcNow();
             var existing = await FindReusablePendingAsync(binding, ct);
             if (existing is not null) return existing;
+            var pendingCount = await db.Approvals.CountAsync(
+                a => a.AgentId == binding.AgentId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now, ct);
+            if (pendingCount >= MaxPendingPerAgent) throw new ApprovalCapacityExceededException();
 
             var entity = new ApprovalEntity
             {

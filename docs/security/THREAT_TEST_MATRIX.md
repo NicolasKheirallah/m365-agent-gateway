@@ -1,7 +1,7 @@
 # Threat-to-test traceability matrix
 
 **Date:** 2026-12-19. Threats from [THREAT_MODEL.md](THREAT_MODEL.md). Existing tests are named by
-their xUnit method in `tests/M365Gateway.Tests/` (all 114 passed on 2026-12-19) or by E2E spec in
+their xUnit method in `tests/M365Gateway.Tests/` (all 115 passed on 2026-12-19) or by E2E spec in
 `apps/admin-console/e2e/`. "Missing" tests are acceptance criteria for the listed feature.
 
 | Test | Threat | Type | Existing evidence | Status | Owner feature |
@@ -23,7 +23,7 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 114 passed on 2026-12-19) 
 | TT-15 | THR-15 | Unit + E2E | `Valid_obo_user_token_exchanges_server_side_and_returns_no_tokens`; `Authorize_uses_pkce_form_post_and_callback_shows_gateway_session_once_without_upstream_tokens`; E2E token-absence checks in `admin-console.spec.ts` | Exists | Add log-capture test asserting no `eyJ` strings in logs (TD-016) |
 | TT-16 | THR-16 | Unit: non-allowlisted Graph host, non-HTTPS, malformed URLs, redirect responses | `Non_global_malformed_or_unapproved_base_urls_are_refused_before_network` (eight host/scheme/path/userinfo/query cases; redirects disabled statically, no HTTP redirect test) | Partial | TD-016 |
 | TT-17 | THR-17 | Load: 1,000 invalid tokens/s from one IP are limited before DB access | `Authentication_failure_audit_writes_are_bounded_per_client_and_globally_with_suppression_counts` (audit writes only) | Partial | AGW-SEC-012 |
-| TT-18 | THR-18 | Integration: 21st pending approval per agent refused | none | Missing | AGW-APR-003 |
+| TT-18 | THR-18 | Integration: 21st pending approval per agent refused | `Twenty_pending_approvals_per_agent_are_allowed_and_the_twenty_first_is_refused_while_reuse_still_works` (real SQLite/service cap and identical-binding reuse; pipeline catch for `approval_queue_full` not directly integration-tested) | Exists | — |
 | TT-19 | THR-19 | Load: p95 tool latency with 50 concurrent agents and audit enabled | none | Missing | AGW-PERF-001, AGW-PERF-002 |
 | TT-20 | THR-20 | Integration: per-agent in-flight limit; Retry-After honoured | `Per_agent_rate_limit_returns_retry_after_and_recovers_in_next_window` (per-minute only) | Partial | AGW-PERF-004, AGW-GRAPH-002 |
 | TT-21 | THR-21 | Integration | `Failed_obo_exchange_fails_closed_without_application_fallback_and_agent_key_cannot_downgrade_obo`; `Application_mode_requires_explicit_config_and_rejects_user_tokens` | Exists | — |
@@ -42,9 +42,9 @@ their xUnit method in `tests/M365Gateway.Tests/` (all 114 passed on 2026-12-19) 
 
 | Status | Count |
 |---|---:|
-| Exists | 11 |
+| Exists | 12 |
 | Partial | 10 |
-| Missing | 10 |
+| Missing | 9 |
 
 All "Missing" tests for High threats (TT-01 to TT-04, TT-06, TT-13) are exit criteria for Phase 1 or
 Phase 3 in [PHASES.md](../planning/PHASES.md).

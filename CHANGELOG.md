@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added per-agent pending approval queue cap of 20 unexpired requests in `ApprovalService.CreatePendingAsync` under the serialized audit gate. Identical pending binding still reuses existing request before capacity check; 21st distinct pending request throws `ApprovalCapacityExceededException`. Pipeline catches it as denied `approval_queue_full` with retry-after-resolution guidance. Added Security persistence test creating 20, verifying reuse does not consume capacity, and 21st refused with count unchanged. Backend 115 tests (74 Security); mark THR-18 mitigated/TT-18 Exists, coverage 12/10/9; update inventory, counts/evidence and changelog.
+
 - Added Production startup validation: `AllowedHosts` must be nonempty and cannot contain `*`; wildcard or whitespace-only values throw `InvalidOperationException`. Security regression covers `localhost;*` and blank values in Production while existing Development tests stay green. Backend 114 tests (73 Security); update Host-filtering docs, THR-26/TT-26 evidence, inventory and changelog.
 
 - Explicitly registered app-level `UseHostFiltering()` before security/auth middleware and verified Release Kestrel with strict server appsettings: foreign Host 400, localhost 200, foreign/opaque MCP Origin 403, same/no Origin reach auth 401, no unhandled log error. Temp process/data removed. Record local smoke in GATES/scorecard (Compose/Helm runtime still unverified).

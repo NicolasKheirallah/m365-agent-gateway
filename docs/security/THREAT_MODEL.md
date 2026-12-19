@@ -97,7 +97,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | THR-15 | I | TB6 | Tokens or arguments leak into logs, audit or telemetry | 2 | 5 | Medium (M) | M | Explicit audit metadata, ToString overrides | TT-15 |
 | THR-16 | I | TB4/TB5 | SSRF via configurable Graph or OPA URL | 1 | 4 | Low | M | Graph host allowlist; OPA URL is operator config | TT-16 |
 | THR-17 | D | TB1 | Unauthenticated request flood | 3 | 3 | Medium (9) | P | AGW-SEC-012 | TT-17 |
-| THR-18 | D | TB1 | Approval queue flood / approval fatigue | 3 | 3 | Medium (9) | O | AGW-APR-003 | TT-18 |
+| THR-18 | D | TB1 | Approval queue flood / approval fatigue | 3 | 3 | Medium (9) | M | AGW-APR-003; per-agent cap of 20 pending unexpired approvals enforced under audit gate, 21st refused with `approval_queue_full`, identical pending binding still reused | TT-18 |
 | THR-19 | D | TB6 | Audit lock contention starves tool calls | 2 | 3 | Medium (6) | O | AGW-PERF-002 | TT-19 |
 | THR-20 | D | TB4 | One agent exhausts Graph throttling budget | 3 | 2 | Medium (6) | P | AGW-PERF-004, AGW-GRAPH-002 | TT-20 |
 | THR-21 | E | TB1 | Agent key used against OBO/delegated connection (downgrade) | 2 | 5 | Medium (M) | M | Ingress + pipeline mode binding | TT-21 |

@@ -476,7 +476,19 @@ public sealed class ToolExecutionPipeline(
             approvedToConsume = await approvals.FindApprovedForExecutionAsync(binding, cancellationToken);
             if (approvedToConsume is null)
             {
-                var pending = await approvals.CreatePendingAsync(binding, canonicalJson, document.ApprovalTtlMinutes, correlation, cancellationToken);
+                ApprovalEntity pending;
+                try
+                {
+                    pending = await approvals.CreatePendingAsync(binding, canonicalJson, document.ApprovalTtlMinutes, correlation, cancellationToken);
+                }
+                catch (ApprovalCapacityExceededException)
+                {
+                    reasonCode = "approval_queue_full";
+                    return await FinishAsync(
+                        ToolResultStatuses.Denied,
+                        new ToolError("approval_queue_full", "This agent has reached the limit of pending approval requests. Resolve or wait for existing approvals to expire before requesting more.", "approval"),
+                        null, null, "gateway", false, null, "policy_denied");
+                }
                 reasonCode = "approval_required";
                 approvalId = pending.Id;
                 return await FinishAsync(

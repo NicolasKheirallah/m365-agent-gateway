@@ -105,6 +105,34 @@ public sealed class AuditAndApprovalUnitTests
             e => e.EventType == "approval.self_approval_denied" && e.ReasonCode == "self_approval_forbidden");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Twenty_pending_approvals_per_agent_are_allowed_and_the_twenty_first_is_refused_while_reuse_still_works()
+    {
+        using var factory = new TestGatewayFactory();
+        using var _ = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var agent = await db.Agents.AsNoTracking().FirstAsync();
+        ApprovalBinding Binding(int index) => new(
+            agent.Id, agent.PolicyId, 1, agent.ConnectionId, "tenant-queue-test", "queue-user",
+            "queue-client", AuthenticationMode.OnBehalfOf, "m365_send_email", "1.0.0", $"queue-hash-{index}");
+
+        for (var index = 0; index < ApprovalService.MaxPendingPerAgent; index++)
+        {
+            await approvals.CreatePendingAsync(Binding(index), "{}", 15, $"queue-{index}", CancellationToken.None);
+        }
+        // Repeating an existing binding returns the pending request and does not consume capacity.
+        var reused = await approvals.CreatePendingAsync(Binding(0), "{}", 15, "queue-reuse", CancellationToken.None);
+        Assert.NotNull(reused);
+
+        await Assert.ThrowsAsync<ApprovalCapacityExceededException>(() =>
+            approvals.CreatePendingAsync(Binding(20), "{}", 15, "queue-overflow", CancellationToken.None));
+        Assert.Equal(ApprovalService.MaxPendingPerAgent, await db.Approvals.CountAsync(a =>
+            a.AgentId == agent.Id && a.Status == ApprovalStatus.Pending));
+    }
+
     private sealed class FailOnceSaveInterceptor : SaveChangesInterceptor
     {
         public bool Fail { get; set; }
