@@ -124,4 +124,46 @@ public sealed class AuditorRoleTests : IDisposable
         using var impostorResponse = await impostor.GetAsync("/api/admin/audit");
         Assert.Equal(HttpStatusCode.Unauthorized, impostorResponse.StatusCode);
     }
+
+    [Fact]
+    public async Task Custom_configured_admin_role_maps_to_canonical_admin_without_granting_auditor_only_tokens_admin_access()
+    {
+        await using var customFactory = new TestGatewayFactory(services =>
+        {
+            services.RemoveAll<IEntraConfigurationSource>();
+            services.AddSingleton<IEntraConfigurationSource>(_configSource);
+        }, new Dictionary<string, string?>
+        {
+            ["Gateway:Admin:AdministratorRole"] = "Contoso.GatewayAdministrator",
+            ["Gateway:Entra:AllowedTenants:0"] = ToolCatalog.MockTenantId,
+        });
+        customFactory.Clock.Set(DateTimeOffset.UtcNow);
+        using var admin = customFactory.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _authority.CreateToken(ToolCatalog.MockTenantId, TestGatewayFactory.TestAudience,
+                TestGatewayFactory.TestClientId, roles: ["Contoso.GatewayAdministrator"]));
+        using var session = await admin.GetAsync("/api/admin/session");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+
+        using var auditor = customFactory.CreateClient();
+        auditor.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(GatewayRoles.Auditor));
+        using var audit = await auditor.GetAsync("/api/admin/audit");
+        Assert.Equal(HttpStatusCode.OK, audit.StatusCode);
+        using var deniedSession = await auditor.GetAsync("/api/admin/session");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedSession.StatusCode);
+    }
+
+    [Fact]
+    public async Task Empty_or_reserved_configured_administrator_roles_fail_startup()
+    {
+        foreach (var role in new[] { "", " ", GatewayRoles.Agent, GatewayRoles.Auditor })
+        {
+            await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+            {
+                ["Gateway:Admin:AdministratorRole"] = role,
+            });
+            var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+            Assert.Contains("AdministratorRole", error.Message, StringComparison.Ordinal);
+        }
+    }
 }

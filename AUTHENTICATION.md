@@ -154,8 +154,13 @@ administrator role) maps to a read-only audit principal allowed only to query/ex
 metadata and list approval metadata (which excludes decrypted arguments). Approval detail with
 decrypted arguments, all mutations, security/diagnostics/settings/agent/policy views and the rest of
 `/api/admin/*` still require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`) applies
-to both roles. Both tokens still require allowed client and tenant validation; any other valid user
-token is considered for OBO agent mapping.
+to both roles. The administrator role name is configured by `Gateway:Admin:AdministratorRole` (default
+`Gateway.Administrator`); validated administrator tokens are canonicalized to the gateway's
+internal administrator role for authorization, independent of custom alias naming. Empty,
+whitespace, `Gateway.Agent`, or `Gateway.Auditor` values for `AdministratorRole` fail startup so
+auditor tokens cannot be elevated by misconfiguration. Auditors always use the fixed exact
+`Gateway.Auditor` role. Both token types still require allowed client and tenant validation; any
+other valid user token is considered for OBO agent mapping.
 
 ### OBO agent mapping and exchange (Mode B)
 

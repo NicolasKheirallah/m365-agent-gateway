@@ -89,6 +89,11 @@ if (earlySettings.Concurrency.MaxInFlightPerAgent is < 0 or > 1000)
 {
     throw new InvalidOperationException("Gateway:Concurrency:MaxInFlightPerAgent must be between 0 (disabled) and 1000.");
 }
+if (string.IsNullOrWhiteSpace(earlySettings.Admin.AdministratorRole) ||
+    earlySettings.Admin.AdministratorRole is M365Gateway.Core.Auth.GatewayRoles.Agent or M365Gateway.Core.Auth.GatewayRoles.Auditor)
+{
+    throw new InvalidOperationException("Gateway:Admin:AdministratorRole must be a non-empty role name distinct from Gateway.Agent and Gateway.Auditor.");
+}
 if (earlySettings.McpOAuthMetadata.Enabled &&
     OAuthProtectedResourceMetadata.TryCreate(earlySettings, builder.Environment.IsDevelopment(), out _) is null)
 {

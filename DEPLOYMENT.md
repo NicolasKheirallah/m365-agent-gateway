@@ -226,7 +226,11 @@ Not executed in this repository; complete in your tenant and record evidence:
    administrator app/identity if using Entra admin tokens. Optionally define `Gateway.Auditor`
    and assign it only to dedicated audit identities; auditors can read/export/verify audit metadata
    and list approval metadata but cannot open decrypted approval arguments or mutate state. Roles
-   are exact (no wildcard/prefix); `AdminTenantIds` pinning applies to both roles.
+   are exact (no wildcard/prefix); `AdminTenantIds` pinning applies to both roles. The admin role
+   name defaults to `Gateway.Administrator` and can be customized with
+   `Gateway__Admin__AdministratorRole`; custom administrator tokens are canonicalized internally,
+   and empty/reserved names (`Gateway.Agent`, `Gateway.Auditor`) fail startup. The auditor role is
+   fixed as `Gateway.Auditor`.
 4. For each Graph OBO connection: configure gateway client credential out of band; add delegated
    Microsoft Graph permissions required by the tools the agent will use and grant tenant/user
    consent; create the agent with `entraClientId` = calling client app's client ID (unique).

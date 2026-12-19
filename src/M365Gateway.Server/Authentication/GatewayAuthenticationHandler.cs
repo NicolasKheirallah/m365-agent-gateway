@@ -288,14 +288,16 @@ public sealed class GatewayAuthenticationHandler(
                 UserPrincipalName = validated.UserPrincipalName,
                 ClientAppId = validated.ClientAppId,
                 Scopes = validated.Scopes,
-                Roles = validated.Roles,
+                Roles = isAdmin
+                    ? new HashSet<string>(validated.Roles, StringComparer.Ordinal) { GatewayRoles.Administrator }
+                    : validated.Roles,
                 TokenId = validated.TokenId,
                 CredentialId = validated.TokenId,
             };
             return Success(admin,
             [
                 new Claim(ClaimTypes.NameIdentifier, validated.ObjectId),
-                new Claim(ClaimTypes.Role, isAdmin ? settings.Value.Admin.AdministratorRole : GatewayRoles.Auditor),
+                new Claim(ClaimTypes.Role, isAdmin ? GatewayRoles.Administrator : GatewayRoles.Auditor),
                 new Claim("admin_id", validated.ObjectId),
             ]);
         }
