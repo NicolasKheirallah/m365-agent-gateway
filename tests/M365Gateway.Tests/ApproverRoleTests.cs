@@ -180,4 +180,42 @@ public sealed class ApproverRoleTests : IDisposable
             Assert.Equal(HttpStatusCode.Forbidden, security.StatusCode);
         }
     }
+
+    [Fact]
+    public async Task Admin_tenant_pinning_rejects_approver_and_auditor_tokens_from_other_allowed_tenant()
+    {
+        const string otherTenant = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+        await using var pinnedFactory = new TestGatewayFactory(services =>
+        {
+            services.RemoveAll<IEntraConfigurationSource>();
+            services.AddSingleton<IEntraConfigurationSource>(_configSource);
+        }, new Dictionary<string, string?>
+        {
+            ["Gateway:Entra:AllowedTenants:0"] = ToolCatalog.MockTenantId,
+            ["Gateway:Entra:AllowedTenants:1"] = otherTenant,
+            ["Gateway:Entra:AdminTenantIds:0"] = ToolCatalog.MockTenantId,
+        });
+        pinnedFactory.Clock.Set(DateTimeOffset.UtcNow);
+
+        using var otherApprover = pinnedFactory.CreateClient();
+        otherApprover.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _authority.CreateToken(otherTenant, TestGatewayFactory.TestAudience,
+                TestGatewayFactory.TestClientId, roles: [GatewayRoles.Approver]));
+        using var deniedApprovalList = await otherApprover.GetAsync("/api/admin/approvals");
+        Assert.Equal(HttpStatusCode.Unauthorized, deniedApprovalList.StatusCode);
+
+        using var otherAuditor = pinnedFactory.CreateClient();
+        otherAuditor.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _authority.CreateToken(otherTenant, TestGatewayFactory.TestAudience,
+                TestGatewayFactory.TestClientId, roles: [GatewayRoles.Auditor]));
+        using var deniedAudit = await otherAuditor.GetAsync("/api/admin/audit");
+        Assert.Equal(HttpStatusCode.Unauthorized, deniedAudit.StatusCode);
+
+        using var pinnedApprover = pinnedFactory.CreateClient();
+        pinnedApprover.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            _authority.CreateToken(ToolCatalog.MockTenantId, TestGatewayFactory.TestAudience,
+                TestGatewayFactory.TestClientId, roles: [GatewayRoles.Approver]));
+        using var allowedApprovalList = await pinnedApprover.GetAsync("/api/admin/approvals");
+        Assert.Equal(HttpStatusCode.OK, allowedApprovalList.StatusCode);
+    }
 }

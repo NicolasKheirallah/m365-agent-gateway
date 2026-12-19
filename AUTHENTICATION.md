@@ -160,7 +160,8 @@ other admin route. A token with exact `Gateway.Auditor` (without administrator/a
 to a read-only audit principal allowed only to query/export/verify audit metadata and list approval
 metadata (which excludes decrypted arguments); it cannot open decrypted approval detail, decide
 approvals or access other admin views. All mutations and all other `/api/admin/*` routes still
-require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`) applies to all three roles.
+require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`) applies to all three roles; approver/auditor tokens from a different
+allowed tenant are rejected `401`.
 Approval decisions use the validated Entra object ID as actor identity and record `actorType=Approver` for dedicated approver tokens (or `Administrator` for admin tokens) in approval/self-denial audit events. The admin/approver/auditor endpoint minimum-role matrix is maintained in [docs/API.md](docs/API.md). The administrator role name is configured by `Gateway:Admin:AdministratorRole` (default
 `Gateway.Administrator`); validated administrator tokens are canonicalized to the gateway's
 internal administrator role for authorization, independent of custom alias naming. Empty,

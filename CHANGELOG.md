@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added Security regression for AdminTenantIds pinning on scoped roles: approver and auditor tokens from another explicitly allowed onboarding tenant return401, pinned approver lists approvals200. Backend147 tests (105 Security); update counts/evidence/auth/inventory/changelog.
+
 - Strengthened recipient allowlist regression: seed a valid Approved external-recipient binding via ApprovalService, then call m365_send_email through MCP; guard denies recipient_domain_not_allowed and binding remains Approved with ConsumedAt null, proving tightened guard runs before approval lookup/consume. Backend146 tests (104 Security) unchanged; update TT13/inventory/deployment/ADR15/operations/changelog.
 
 - Updated ADR 0014 to record approval audit actorType attribution (Approver vs Administrator/bootstrap) and highest-scope-only role effect alongside self-approval guard. No code/test-count change (146 tests / 104 Security); static docs verifiers pass.
