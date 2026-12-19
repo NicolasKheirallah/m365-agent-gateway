@@ -65,6 +65,14 @@ if (!EntraAuthorityValidation.IsValidHttpsAuthority(earlySettings.Entra.Authorit
 {
     throw new InvalidOperationException("Gateway:Entra:AuthorityHost must be an absolute HTTPS URL without credentials, query, or fragment.");
 }
+var configuredAllowedHosts = builder.Configuration["AllowedHosts"];
+if (builder.Environment.IsProduction() &&
+    (string.IsNullOrWhiteSpace(configuredAllowedHosts) ||
+     configuredAllowedHosts.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+         .Contains("*", StringComparer.Ordinal)))
+{
+    throw new InvalidOperationException("AllowedHosts must list exact hostnames in Production; wildcard or empty values are refused.");
+}
 if (earlySettings.McpOAuthMetadata.Enabled &&
     OAuthProtectedResourceMetadata.TryCreate(earlySettings, builder.Environment.IsDevelopment(), out _) is null)
 {

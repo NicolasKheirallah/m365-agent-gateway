@@ -68,4 +68,20 @@ public sealed class HostFilteringTests
         using var nonBrowser = await client.SendAsync(Mcp(null));
         Assert.Equal(HttpStatusCode.Unauthorized, nonBrowser.StatusCode);
     }
+
+    [Fact]
+    public async Task Production_refuses_wildcard_or_empty_allowed_hosts_at_startup()
+    {
+        await using var wildcard = new TestGatewayFactory(
+            extraConfig: new Dictionary<string, string?> { ["AllowedHosts"] = "localhost;*" },
+            environmentName: "Production");
+        var wildcardError = Assert.Throws<InvalidOperationException>(() => wildcard.CreateClient());
+        Assert.Contains("AllowedHosts", wildcardError.Message, StringComparison.Ordinal);
+
+        await using var empty = new TestGatewayFactory(
+            extraConfig: new Dictionary<string, string?> { ["AllowedHosts"] = " " },
+            environmentName: "Production");
+        var emptyError = Assert.Throws<InvalidOperationException>(() => empty.CreateClient());
+        Assert.Contains("AllowedHosts", emptyError.Message, StringComparison.Ordinal);
+    }
 }
