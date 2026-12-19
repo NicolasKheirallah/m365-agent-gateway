@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { assert, fail, filesIn, root, run } from './lib/common.mjs';
 
 // G1.5: admin console typecheck, Vitest, production build, and Playwright E2E (includes screenshots/Axe/mobile).
@@ -25,6 +26,28 @@ const unit = stage('Vitest unit and component tests', 'pnpm', ['--dir', app, 'te
 assert(/Tests\s+25 passed/.test(unit.stdout + unit.stderr), 'Expected 25 Vitest tests to pass (update verification evidence if counts changed)');
 stage('Production Vite build', 'pnpm', ['--dir', app, 'build']);
 assert(existsSync(path.join(root, 'src/M365Gateway.Server/wwwroot/admin/index.html')), 'Admin console build was not emitted to Server/wwwroot/admin');
+const emittedAssets = readdirSync(path.join(root, 'src/M365Gateway.Server/wwwroot/admin/assets'));
+let emittedJsBytes = 0;
+let emittedJsGzipBytes = 0;
+let emittedCssBytes = 0;
+let largestJsBytes = 0;
+for (const asset of emittedAssets) {
+  if (!/\.(?:js|css)$/.test(asset)) continue;
+  const bytes = readFileSync(path.join(root, 'src/M365Gateway.Server/wwwroot/admin/assets', asset));
+  if (asset.endsWith('.js')) {
+    emittedJsBytes += bytes.length;
+    emittedJsGzipBytes += gzipSync(bytes).length;
+    largestJsBytes = Math.max(largestJsBytes, bytes.length);
+  } else {
+    emittedCssBytes += bytes.length;
+  }
+}
+const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
+assert(emittedJsBytes <= 950 * 1024, `Admin JS budget exceeded: ${kib(emittedJsBytes)} > 950.0 KiB`);
+assert(emittedJsGzipBytes <= 350 * 1024, `Admin gzip JS budget exceeded: ${kib(emittedJsGzipBytes)} > 350.0 KiB`);
+assert(largestJsBytes <= 640 * 1024, `Largest admin JS chunk budget exceeded: ${kib(largestJsBytes)} > 640.0 KiB`);
+assert(emittedCssBytes <= 64 * 1024, `Admin CSS budget exceeded: ${kib(emittedCssBytes)} > 64.0 KiB`);
+console.log(`Admin asset budget passed: JS ${kib(emittedJsBytes)} (${kib(emittedJsGzipBytes)} gzip, largest ${kib(largestJsBytes)}), CSS ${kib(emittedCssBytes)}`);
 run('dotnet', ['build', 'src/M365Gateway.Server/M365Gateway.Server.csproj', '-c', 'Release', '--no-incremental', '--nologo'], { quiet: true });
 const e2e = stage('Playwright E2E: admin workflows, WCAG Axe, mobile, and screenshot capture', 'pnpm', ['--dir', app, 'exec', 'playwright', 'test', '--reporter=line']);
 const e2eOutput = e2e.stdout + e2e.stderr;

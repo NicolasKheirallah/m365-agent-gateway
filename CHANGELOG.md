@@ -235,6 +235,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Full UI regression re-verified after startup HTTPS authority hardening: 25 Vitest across 7 files, 13 Playwright E2E, 0 Axe violations on 6 surfaces, 13 screenshots refreshed; backend 90 tests pass.
 
+- Added admin console build performance budgets to `verify-ui`: total emitted JS ≤ 950 KiB, gzip JS ≤ 350 KiB, largest JS chunk ≤ 640 KiB, CSS ≤ 64 KiB. Current measured build passes at JS 789.7 KiB / 232.9 KiB gzip / largest 548.1 KiB and CSS 42.8 KiB; full verify-ui passes 25 Vitest, 13 Playwright, 0 Axe on 6 surfaces, 13 screenshots refreshed.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
