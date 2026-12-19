@@ -117,8 +117,8 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    positive value (accepted `0..1000`; default `0` disabled). Excess concurrent MCP requests fail
    fast with `rate_limited` / `agent_concurrency_limited` and `retryAfterSeconds=1`; the lease is
    released after completion, failure or cancellation. The limiter and policy rate limiter are
-   process-local, fixed-minute counters are not distributed, and Graph `Retry-After` backoff is not
-   automatic. Multi-replica deployments need a distributed limiter/front door.
+   process-local, fixed-minute counters are not distributed, and Graph retries apply only to reads
+   (item 12). Multi-replica deployments need a distributed limiter/front door.
 6. **Restrict outbound email recipients where required.** Configure lowercase exact domains in
    `Gateway__Email__AllowedRecipientDomains__0`, `__1`, etc. When nonempty, `m365_send_email`
    recipients outside the list are denied (`recipient_domain_not_allowed`, category `policy`)
@@ -150,6 +150,36 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    approve an action they initiated (403 `self_approval_forbidden`; request remains pending).
    Approval decisions and self-denial audits identify dedicated approver tokens with
    `actorType=Approver` and `actorId=<object id>`; admin token decisions remain `Administrator`.
+10. **Size the pending approval queue.** A new approval request is refused with `denied` and
+   `approval_queue_full` when the agent already holds 20 pending requests, or when the requesting
+   user already holds `Gateway__Approvals__MaxPendingPerUser` pending requests across all agents
+   (accepted `1..1000`; default `10`). Only pending, unexpired requests count, so decisions and
+   expiry release capacity. Application-mode calls and calls without a signed-in user are subject
+   only to the per-agent cap. Identical requests reuse the existing pending approval and do not
+   consume capacity.
+11. **Keep the pre-authentication limit on.** Requests to `/mcp`, `/api/admin` and
+   `/oauth/delegated/*` are limited per resolved client IP to `Gateway__Http__PreAuthRequestsPerMinute`
+   requests per minute (default `600`; `0` disables) before any credential is checked. Excess requests
+   return `429` with `Retry-After`, so an invalid-token flood no longer reaches the database or token
+   validation for every request. Tracked clients are capped at 10,000; beyond that, new addresses share
+   one overflow budget. Behind a load balancer, list its addresses in `Gateway__Http__TrustedProxies`;
+   otherwise every user shares the balancer's budget. The limit is process-local and is not distributed
+   across replicas.
+12. **Expect bounded Graph read retries and no write retries.** The Graph provider retries only
+   `GET` reads that return `429`, `503` or `504`: at most two retries, honouring `Retry-After`
+   (seconds or HTTP-date) or a jittered backoff, with a total wait capped at 10 seconds. If the next
+   wait would exceed the cap, or the retry limit is reached, the throttled result is returned with
+   `error.details.retryAfterSeconds` when Graph sent one. Writes (`m365_send_email`,
+   `m365_post_teams_message`) are sent exactly once; a `429`, `503` or `504` on a write returns
+   `indeterminate` as before and must be checked in the target mailbox or channel before any manual
+   retry. These retries are not live-verified; throttling behaviour depends on tenant and workload.
+13. **List cursors are sealed, time-limited and stateless.** List tools return `nextCursor` and accept
+   `cursor` (see API.md, Pagination). A cursor lasts 15 minutes and is valid only for the same agent,
+   user, tenant, tool and arguments. Cursors are protected with the deployment's ASP.NET Data Protection
+   key ring, the same ring used for approval payloads. Rotating or losing that ring invalidates outstanding
+   cursors; clients then get `invalid_cursor` and must start the list again. No pagination state is stored
+   in the database, so replicas need the shared key ring and nothing else. The mock provider pages the same
+   way over synthetic data.
 9. **Re-run verification after changes.** Restart in the target environment, inspect the findings
    again and exercise only scoped synthetic or approved live checks. Offline hardening evidence does
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,
@@ -205,6 +235,12 @@ on-behalf-of tokens.
 - Logs are JSON console logs. Safe codes are logged; tokens, assertions, raw credentials, and
   arguments are not logged. Audit is in the database, not the log stream.
 - No built-in cost metering: gateway request counts are local observations, not Microsoft billing.
+- **Microsoft support identifiers.** Each Graph exchange sends one `client-request-id` (a GUID) on
+  every attempt and records the upstream `request-id` of the last response. They appear as
+  `meta.providerRequestId` and `meta.providerClientRequestId` in the tool envelope, and as audit
+  metadata keys `providerRequestId`, `providerClientRequestId` and `providerAttempts` on the
+  `tool.invocation` event. Quote them when opening a Microsoft support case. Only short
+  letter/digit/hyphen values are kept; tokens, headers and response bodies are never recorded.
 
 ## Incident response (high level)
 

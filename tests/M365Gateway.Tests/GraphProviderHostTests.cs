@@ -4,6 +4,7 @@ using M365Gateway.Core.Auth;
 using M365Gateway.Core.Identity;
 using M365Gateway.Core.Providers;
 using M365Gateway.Infrastructure.Providers;
+using M365Gateway.Tests.TestSupport;
 using Xunit;
 
 namespace M365Gateway.Tests;
@@ -37,7 +38,7 @@ public sealed class GraphProviderHostTests
     [InlineData("https://graph.microsoft.com/v1.0?x=1")]
     public async Task Non_global_malformed_or_unapproved_base_urls_are_refused_before_network(string baseUrl)
     {
-        var provider = new GraphMicrosoft365Provider(TimeProvider.System, NullLogger<GraphMicrosoft365Provider>.Instance);
+        var provider = new GraphMicrosoft365Provider(TimeProvider.System, NullLogger<GraphMicrosoft365Provider>.Instance, TestPaginationCursors.Create(null));
         var credential = new DownstreamCredential
         {
             AccessToken = "not-a-real-token",

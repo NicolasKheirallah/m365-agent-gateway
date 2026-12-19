@@ -142,12 +142,14 @@ public static class DependencyInjection
         services.AddSingleton<DelegatedSessionRefreshLock>();
         services.AddSingleton<ClientIpResolver>();
         services.AddSingleton<AuthenticationFailureAuditLimiter>();
+        services.AddSingleton<PreAuthenticationRateLimiter>();
         services.AddScoped<DelegatedOAuthService>();
         services.AddHostedService<DelegatedSessionMaintenanceWorker>();
 
         services.AddSingleton<BuiltInPolicyEvaluator>();
         services.AddSingleton<OpaPolicyEvaluator>();
         services.AddSingleton<IPolicyEngine, PolicyEngine>();
+        services.AddSingleton<PaginationCursorService>();
         services.AddSingleton<MockMicrosoft365Provider>();
         services.AddSingleton<GraphMicrosoft365Provider>();
         services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<MockMicrosoft365Provider>());

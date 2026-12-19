@@ -19,9 +19,41 @@ namespace M365Gateway.Infrastructure.Providers;
 /// No raw Graph path is accepted from callers. The provider is compile-time integrated but has
 /// not been live-verified without tenant credentials; UI, API, and audit responses must say so.
 /// </summary>
-public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger<GraphMicrosoft365Provider> logger) : IMicrosoft365Provider
+public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
 {
     public const string Id = "graph";
+    private readonly TimeProvider timeProvider;
+    private readonly ILogger<GraphMicrosoft365Provider> logger;
+    private readonly HttpMessageHandler transport;
+    private readonly GraphRetryPolicy retryPolicy;
+    private readonly Func<TimeSpan, CancellationToken, Task> delay;
+    private readonly PaginationCursorService cursors;
+
+    public GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger<GraphMicrosoft365Provider> logger, PaginationCursorService cursors)
+        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token))
+    {
+    }
+
+    /// <summary>
+    /// Test seam: <paramref name="transport"/> is the innermost handler, so tests can script Graph
+    /// responses without network access. Production always uses the public constructor.
+    /// </summary>
+    internal GraphMicrosoft365Provider(
+        TimeProvider timeProvider,
+        ILogger<GraphMicrosoft365Provider> logger,
+        PaginationCursorService cursors,
+        HttpMessageHandler transport,
+        GraphRetryPolicy retryPolicy,
+        Func<TimeSpan, CancellationToken, Task> delay)
+    {
+        this.timeProvider = timeProvider;
+        this.logger = logger;
+        this.cursors = cursors;
+        this.transport = transport;
+        this.retryPolicy = retryPolicy;
+        this.delay = delay;
+    }
+
     public string ProviderId => Id;
     public string DataSource => "microsoft-graph";
     public bool IsSynthetic => false;
@@ -38,12 +70,6 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
     [
         "graph.microsoft.com",
     ];
-
-    // Redirects are disabled so a bearer token is never forwarded to a redirect target.
-    private static readonly HttpClient GraphHttpClient = new(new HttpClientHandler { AllowAutoRedirect = false }, disposeHandler: false)
-    {
-        Timeout = Timeout.InfiniteTimeSpan,
-    };
 
     private static readonly string[] CalendarSelect =
         ["id", "subject", "start", "end", "isAllDay", "isCancelled", "isOnlineMeeting", "location", "organizer"];
@@ -66,45 +92,50 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         }
 
         var (baseUrl, host) = ValidateBaseUrl(identity.DownstreamBaseUrl);
-        var graph = CreateClient(baseUrl, host, credential.AccessToken);
+        // The transport disables redirects, so a bearer token is never forwarded to a redirect target.
+        var trace = new GraphCallTrace();
+        var retryHandler = new GraphReadRetryHandler(retryPolicy, timeProvider, delay, trace) { InnerHandler = transport };
+        using var http = new HttpClient(retryHandler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+        var graph = CreateClient(http, baseUrl, host, credential.AccessToken);
 
         try
         {
             var data = identity.Operation switch
             {
                 "m365_user_profile" => await GetProfileAsync(graph, identity.TenantId, cancellationToken),
-                "m365_search_files" => await SearchFilesAsync(graph, baseUrl, arguments, cancellationToken),
+                "m365_search_files" => await SearchFilesAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_get_file_metadata" => await GetFileMetadataAsync(graph, arguments, cancellationToken),
-                "m365_list_sites" => await ListSitesAsync(graph, identity, arguments, cancellationToken),
+                "m365_list_sites" => await ListSitesAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_get_site" => await GetSiteAsync(graph, arguments, cancellationToken),
-                "m365_list_drives" => await ListDrivesAsync(graph, arguments, cancellationToken),
-                "m365_list_calendar_events" => await ListCalendarEventsAsync(graph, arguments, cancellationToken),
-                "m365_list_mail_metadata" => await ListMailMetadataAsync(graph, arguments, cancellationToken),
+                "m365_list_drives" => await ListDrivesAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_list_calendar_events" => await ListCalendarEventsAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_list_mail_metadata" => await ListMailMetadataAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_get_message_metadata" => await GetMessageMetadataAsync(graph, arguments, cancellationToken),
                 "m365_send_email" => await SendEmailAsync(graph, arguments, cancellationToken),
                 "m365_post_teams_message" => await PostTeamsMessageAsync(graph, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
-            return new ProviderResult(data, DataSource, IsSynthetic: false);
+            return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
         }
-        catch (ProviderException)
+        catch (ProviderException ex)
         {
-            throw;
+            throw Failure(ex, trace);
         }
         catch (ApiException ex)
         {
-            logger.LogWarning("Microsoft Graph request failed with status {StatusCode} for operation {Operation}.", ex.ResponseStatusCode, identity.Operation);
-            throw MapGraphError(ex.ResponseStatusCode);
+            logger.LogWarning("Microsoft Graph request failed with status {StatusCode} for operation {Operation} (Graph request-id {GraphRequestId}).",
+                ex.ResponseStatusCode, identity.Operation, trace.RequestId ?? "none");
+            throw Failure(MapGraphError(ex.ResponseStatusCode), trace);
         }
         catch (HttpRequestException ex)
         {
             logger.LogWarning("Microsoft Graph network failure ({ErrorType}) for operation {Operation}.", ex.GetType().Name, identity.Operation);
-            throw new ProviderException("provider_unavailable", "Microsoft Graph could not be reached.", transient: true);
+            throw Failure(new ProviderException("provider_unavailable", "Microsoft Graph could not be reached.", transient: true), trace);
         }
         catch (JsonException)
         {
             logger.LogWarning("Microsoft Graph returned a malformed response for operation {Operation}.", identity.Operation);
-            throw new ProviderException("invalid_provider_response", "Microsoft Graph returned an unexpected response.");
+            throw Failure(new ProviderException("invalid_provider_response", "Microsoft Graph returned an unexpected response."), trace);
         }
     }
 
@@ -115,11 +146,11 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
             timeProvider.GetUtcNow(),
             LiveVerified: false));
 
-    private static GraphServiceClient CreateClient(string baseUrl, string host, string accessToken)
+    private static GraphServiceClient CreateClient(HttpClient http, string baseUrl, string host, string accessToken)
     {
         var tokenProvider = new StaticAccessTokenProvider(accessToken, host);
         var authProvider = new BaseBearerTokenAuthenticationProvider(tokenProvider);
-        return new GraphServiceClient(GraphHttpClient, authProvider, baseUrl);
+        return new GraphServiceClient(http, authProvider, baseUrl);
     }
 
     private static async Task<JsonElement> GetProfileAsync(GraphServiceClient graph, string tenantId, CancellationToken ct)
@@ -141,19 +172,21 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         });
     }
 
-    private static async Task<JsonElement> SearchFilesAsync(GraphServiceClient graph, string baseUrl, JsonElement args, CancellationToken ct)
+    private async Task<JsonElement> SearchFilesAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
     {
         var query = RequiredString(args, "query").Trim();
         if (query.Length is < 1 or > 200) throw Invalid("query must be 1-200 characters.");
         var top = OptionalTop(args, 10);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/me/drive/root/search(";
+        var continuation = ContinuationFor(identity, args, graphBase, expectedPath);
         var escaped = Uri.EscapeDataString(query.Replace("'", "''", StringComparison.Ordinal));
         var select = string.Join(",", FileSelect.Select(Uri.EscapeDataString));
-        var url = $"{baseUrl}/me/drive/root/search(q='{escaped}')?$top={top}&$select={select}";
-        var request = new RequestInformation { HttpMethod = Method.GET, URI = new Uri(url) };
-        var response = await graph.RequestAdapter.SendAsync(request, DriveItemCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
+        var url = continuation ?? $"{baseUrl}/me/drive/root/search(q='{escaped}')?$top={top}&$select={select}";
+        var response = await graph.RequestAdapter.SendAsync(PageRequest(url), DriveItemCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
         var files = response?.Value ?? [];
         var results = files.Select(FileSummary).ToArray();
-        return ToElement(new { query, count = results.Length, results });
+        return ToElement(new { query, count = results.Length, results, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath) });
     }
 
     private static async Task<JsonElement> GetFileMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
@@ -165,7 +198,7 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         return ToElement(FileMetadata(item));
     }
 
-    private async Task<JsonElement> ListSitesAsync(GraphServiceClient graph, IdentityContext identity, JsonElement args, CancellationToken ct)
+    private async Task<JsonElement> ListSitesAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
     {
         var query = OptionalString(args, "query");
         if (query is { Length: > 200 }) throw Invalid("query must be at most 200 characters.");
@@ -176,14 +209,25 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
             throw Invalid("query is required for delegated site discovery; unfiltered site enumeration is application-only.");
         }
 
-        var response = await graph.Sites.GetAsync(cfg =>
-        {
-            cfg.QueryParameters.Search = string.IsNullOrWhiteSpace(query) ? null : query;
-            cfg.QueryParameters.Top = top;
-            cfg.QueryParameters.Select = SiteSelect;
-        }, ct);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/sites";
+        var continuation = ContinuationFor(identity, args, graphBase, expectedPath);
+        var response = continuation is null
+            ? await graph.Sites.GetAsync(cfg =>
+            {
+                cfg.QueryParameters.Search = string.IsNullOrWhiteSpace(query) ? null : query;
+                cfg.QueryParameters.Top = top;
+                cfg.QueryParameters.Select = SiteSelect;
+            }, ct)
+            : await graph.RequestAdapter.SendAsync(PageRequest(continuation), SiteCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
         var sites = (response?.Value ?? []).Select(SiteSummary).ToArray();
-        return ToElement(new { query = string.IsNullOrWhiteSpace(query) ? null : query, count = sites.Length, sites });
+        return ToElement(new
+        {
+            query = string.IsNullOrWhiteSpace(query) ? null : query,
+            count = sites.Length,
+            sites,
+            nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath),
+        });
     }
 
     private static async Task<JsonElement> GetSiteAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
@@ -194,15 +238,20 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         return ToElement(SiteSummary(site));
     }
 
-    private static async Task<JsonElement> ListDrivesAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    private async Task<JsonElement> ListDrivesAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
     {
         var siteId = RequiredString(args, "site_id");
         var top = OptionalTop(args, 10);
-        var response = await graph.Sites[siteId].Drives.GetAsync(cfg =>
-        {
-            cfg.QueryParameters.Top = top;
-            cfg.QueryParameters.Select = DriveSelect;
-        }, ct);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/sites/" + siteId + "/drives";
+        var continuation = ContinuationFor(identity, args, graphBase, expectedPath);
+        var response = continuation is null
+            ? await graph.Sites[siteId].Drives.GetAsync(cfg =>
+            {
+                cfg.QueryParameters.Top = top;
+                cfg.QueryParameters.Select = DriveSelect;
+            }, ct)
+            : await graph.RequestAdapter.SendAsync(PageRequest(continuation), DriveCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
         var drives = (response?.Value ?? []).Select(d => new
         {
             id = d.Id ?? string.Empty,
@@ -211,24 +260,30 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
             webUrl = d.WebUrl,
             owner = d.Owner?.User?.DisplayName,
         }).ToArray();
-        return ToElement(new { siteId, count = drives.Length, drives });
+        return ToElement(new { siteId, count = drives.Length, drives, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath) });
     }
 
-    private static async Task<JsonElement> ListCalendarEventsAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    private async Task<JsonElement> ListCalendarEventsAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
     {
         var start = ParseUtc(RequiredString(args, "start"), "start");
         var end = ParseUtc(RequiredString(args, "end"), "end");
         ValidateRange(start, end);
         var top = OptionalTop(args, 10);
-        var response = await graph.Me.CalendarView.GetAsync(cfg =>
-        {
-            cfg.QueryParameters.StartDateTime = start.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-            cfg.QueryParameters.EndDateTime = end.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-            cfg.QueryParameters.Top = top;
-            cfg.QueryParameters.Select = CalendarSelect;
-            cfg.QueryParameters.Orderby = ["start/dateTime"];
-            cfg.Headers.Add("Prefer", "outlook.timezone=\"UTC\"");
-        }, ct);
+        const string utcPreference = "outlook.timezone=\"UTC\"";
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/me/calendarView";
+        var continuation = ContinuationFor(identity, args, graphBase, expectedPath);
+        var response = continuation is null
+            ? await graph.Me.CalendarView.GetAsync(cfg =>
+            {
+                cfg.QueryParameters.StartDateTime = start.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+                cfg.QueryParameters.EndDateTime = end.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+                cfg.QueryParameters.Top = top;
+                cfg.QueryParameters.Select = CalendarSelect;
+                cfg.QueryParameters.Orderby = ["start/dateTime"];
+                cfg.Headers.Add("Prefer", utcPreference);
+            }, ct)
+            : await graph.RequestAdapter.SendAsync(PageRequest(continuation, utcPreference), EventCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
         var events = (response?.Value ?? []).Select(e => new
         {
             id = e.Id ?? string.Empty,
@@ -247,22 +302,28 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
             end = end.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             count = events.Length,
             events,
+            nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath),
         });
     }
 
-    private static async Task<JsonElement> ListMailMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    private async Task<JsonElement> ListMailMetadataAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
     {
         var top = OptionalTop(args, 10);
         var unreadOnly = OptionalBool(args, "unread_only", false);
-        var response = await graph.Me.Messages.GetAsync(cfg =>
-        {
-            cfg.QueryParameters.Top = top;
-            cfg.QueryParameters.Select = MailSelect;
-            cfg.QueryParameters.Orderby = ["receivedDateTime desc"];
-            cfg.QueryParameters.Filter = unreadOnly ? "isRead eq false" : null;
-        }, ct);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/me/messages";
+        var continuation = ContinuationFor(identity, args, graphBase, expectedPath);
+        var response = continuation is null
+            ? await graph.Me.Messages.GetAsync(cfg =>
+            {
+                cfg.QueryParameters.Top = top;
+                cfg.QueryParameters.Select = MailSelect;
+                cfg.QueryParameters.Orderby = ["receivedDateTime desc"];
+                cfg.QueryParameters.Filter = unreadOnly ? "isRead eq false" : null;
+            }, ct)
+            : await graph.RequestAdapter.SendAsync(PageRequest(continuation), MessageCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
         var messages = (response?.Value ?? []).Select(MailMetadata).ToArray();
-        return ToElement(new { count = messages.Length, messages });
+        return ToElement(new { count = messages.Length, messages, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath) });
     }
 
     private static async Task<JsonElement> GetMessageMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
@@ -365,6 +426,34 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         conversationId = message.ConversationId,
     };
 
+    /// <summary>
+    /// The Graph URL to request for a list call. Null on the first page. On later pages the cursor is opened
+    /// (authentic, unexpired, bound to this caller and arguments) and its link is validated again before use.
+    /// </summary>
+    private string? ContinuationFor(IdentityContext identity, JsonElement args, Uri graphBase, string expectedPath)
+    {
+        if (!args.TryGetProperty(PaginationCursorService.ArgumentName, out var value)) return null;
+        if (value.ValueKind != JsonValueKind.String) throw new ProviderException("invalid_cursor", "The pagination cursor is not valid for this request.");
+        var continuation = cursors.Open(value.GetString()!, PaginationBinding.For(identity, args));
+        _ = GraphPageLinks.Accept(continuation, graphBase, expectedPath);
+        return continuation;
+    }
+
+    /// <summary>Seals the validated next link of this page into a cursor. Null when Graph reports no further page.</summary>
+    private string? CursorFor(IdentityContext identity, JsonElement args, string? nextLink, Uri graphBase, string expectedPath)
+    {
+        if (nextLink is null) return null;
+        _ = GraphPageLinks.Accept(nextLink, graphBase, expectedPath);
+        return cursors.Seal(PaginationBinding.For(identity, args), nextLink);
+    }
+
+    private static RequestInformation PageRequest(string url, string? prefer = null)
+    {
+        var request = new RequestInformation { HttpMethod = Method.GET, URI = new Uri(url) };
+        if (prefer is not null) request.Headers.Add("Prefer", prefer);
+        return request;
+    }
+
     private static (string BaseUrl, string Host) ValidateBaseUrl(string? configured)
     {
         var baseUrl = (configured ?? "https://graph.microsoft.com/v1.0").TrimEnd('/');
@@ -377,6 +466,14 @@ public sealed class GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger
         }
         return (baseUrl, uri.Host);
     }
+
+    /// <summary>Re-issues a failure with the call's support identifiers and Retry-After attached. Only the safe message is kept.</summary>
+    private static ProviderException Failure(ProviderException error, GraphCallTrace trace) =>
+        new(error.Code, error.SafeMessage, error.Transient)
+        {
+            RetryAfterSeconds = trace.RetryAfterSeconds,
+            CallTrace = trace.Snapshot(),
+        };
 
     private static ProviderException MapGraphError(int? statusCode) => statusCode switch
     {

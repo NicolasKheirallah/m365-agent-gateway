@@ -84,17 +84,23 @@ OAuth client flow are not implemented.
     "provider": "mock",
     "durationMs": 4,
     "correlationId": "req_…",
-    "auditId": "123"
+    "auditId": "123",
+    "providerRequestId": null,
+    "providerClientRequestId": null
   }
 }
 ```
+
+For Microsoft Graph calls, `providerRequestId` is the upstream `request-id` and
+`providerClientRequestId` is the `client-request-id` the gateway sent (quote both to Microsoft
+support). Both are `null` for mock and gateway-only results.
 
 | Status | Typically means | MCP `isError` |
 |---|---|---|
 | `completed` | Tool result validated and sanitized | `false` |
 | `approval_required` | Write (or approval-required tool) paused; inspect `approval.approvalId`, approve in admin console, then retry identical arguments | `false` |
 | `validation_error` | Unknown tool or input schema failure (safe message, no secret values) | `true` |
-| `denied` | Policy or structural invariant denied; `error.details.reasonCode` gives a safe code | `true` |
+| `denied` | Policy or structural invariant denied; `error.details.reasonCode` gives a safe code. `approval_queue_full` means the agent's (20) or the requesting user's (`Gateway:Approvals:MaxPendingPerUser`, default 10) pending approval cap is reached | `true` |
 | `rate_limited` | Per-agent/category limit exceeded; `error.details.retryAfterSeconds` | `true` |
 | `permission_denied` | Missing consent/effective permission; no token fallback | `true` |
 | `authentication_error` | Auth-context mismatch or unavailable token/timeout | `true` |
@@ -102,6 +108,12 @@ OAuth client flow are not implemented.
 | `provider_error` | Provider failed safely (read), response contract failure (read), timeout, etc. | `true` |
 | `indeterminate` | Write may have completed (timeout, cancel, transient provider failure, or invalid response after provider success). Verify target resource before any retry. | `true` |
 | `cancelled` | Caller cancelled while provider was executing a write | `true` |
+
+Microsoft Graph throttling surfaces as `provider_error` with `error.code` `throttled`. When Graph
+sent `Retry-After`, `error.details.retryAfterSeconds` carries the value. The gateway retries Graph
+reads (GET) that return `429`, `503` or `504` at most twice, within a 10-second total wait, before
+returning this result. Writes are never retried automatically; a throttled or unavailable write is
+`indeterminate`.
 
 Every terminal invocation writes a `tool.invocation` audit event with a safe outcome and reason
 code. Audit records never include arguments, message bodies, tokens, or raw Graph responses.
@@ -115,6 +127,19 @@ Read tools: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, 
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
+
+### Pagination
+
+`m365_search_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events` and
+`m365_list_mail_metadata` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
+(string, or `null` on the last page). To read the next page, repeat the same arguments and add `cursor`
+set to the previous `nextCursor`. The cursor is opaque and sealed by the gateway. It holds no Graph URL or
+skip token, is bound to the tool, the calling agent, tenant, user and the exact arguments (other than
+`cursor`), and expires after 15 minutes. A cursor that is altered, reused with other arguments, issued to
+another agent or expired is refused with `error.code` `invalid_cursor` or `cursor_expired` (status
+`validation_error`) and never reaches Graph. Clients cannot supply a Graph `nextLink`; the input schema
+rejects it. A Graph `@odata.nextLink` is followed only when it is HTTPS on the configured Graph host and is
+the collection the tool requested; otherwise the call fails with `invalid_provider_response`.
 
 ## Interactive delegated OAuth endpoints (opt-in)
 
@@ -287,6 +312,14 @@ key (application-only and mock), because those calls carry no user identity.
 - `GET /health/live`: process liveness JSON.
 - `GET /health/ready`: database connectivity + policy engine health; returns `200` ready or `503`
   not ready. Not authentication-gated; do not expose tenant-specific details beyond these checks.
+
+### Pre-authentication rate limit
+
+Requests to `/mcp`, `/api/admin` and `/oauth/delegated/*` are counted per resolved client IP before
+any credential is parsed (AGW-SEC-012). Above `Gateway:Http:PreAuthRequestsPerMinute` (default `600`,
+`0` disables, accepted `0..100000`) the gateway returns `429` with `Retry-After` (seconds, `1..60`),
+`Cache-Control: no-store` and `{"error":"rate_limited"}`; it is not a tool envelope. The client IP
+honours `X-Forwarded-For` only from `Gateway:Http:TrustedProxies`. Health endpoints are never limited.
 
 ## Security headers
 

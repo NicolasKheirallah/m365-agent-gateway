@@ -18,6 +18,20 @@ public sealed class GatewaySettings
     public TelemetrySettings Telemetry { get; set; } = new();
     public DataProtectionSettings DataProtection { get; set; } = new();
     public HttpSettings Http { get; set; } = new();
+    public ApprovalSettings Approvals { get; set; } = new();
+}
+
+/// <summary>
+/// Pending approval queue bounds. The per-agent cap is fixed at 20 by ApprovalService; the per-user
+/// cap counts one requesting user's pending approvals across every agent so a single user cannot
+/// flood the queue by spreading requests over several agents.
+/// </summary>
+public sealed class ApprovalSettings
+{
+    public const int DefaultMaxPendingPerUser = 10;
+
+    /// <summary>Pending approvals one requesting user may hold across all agents. Must be 1-1000.</summary>
+    public int MaxPendingPerUser { get; set; } = DefaultMaxPendingPerUser;
 }
 
 /// <summary>Lifecycle bound for local agent API keys. Zero disables expiry and is refused in Production.</summary>
@@ -125,6 +139,7 @@ public sealed class TelemetrySettings
 public sealed class HttpSettings
 {
     public string[] TrustedProxies { get; set; } = [];
+    public int PreAuthRequestsPerMinute { get; set; } = 600;
 }
 
 public enum ConnectionCredentialKind

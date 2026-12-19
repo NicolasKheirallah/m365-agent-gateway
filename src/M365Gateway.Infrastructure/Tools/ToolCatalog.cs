@@ -77,11 +77,12 @@ public static class ToolCatalog
         {
             Name = "m365_search_files",
             Title = "Search OneDrive files",
-            Description = "Searches the signed-in user's OneDrive for files matching a short query and returns metadata only. Does not download file contents.",
+            Description = "Searches the signed-in user's OneDrive for files matching a short query and returns metadata only. Does not download file contents. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
                     "query": { "type": "string", "minLength": 1, "maxLength": 200 },
                     "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
                   },
@@ -94,6 +95,7 @@ public static class ToolCatalog
                   "type": "object",
                   "required": ["query", "count", "results"],
                   "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
                     "query": { "type": "string" },
                     "count": { "type": "integer", "minimum": 0 },
                     "results": {
@@ -182,11 +184,12 @@ public static class ToolCatalog
         {
             Name = "m365_list_sites",
             Title = "List SharePoint sites",
-            Description = "Lists or searches SharePoint sites visible to the authenticated identity. Returns site metadata only.",
+            Description = "Lists or searches SharePoint sites visible to the authenticated identity. Returns site metadata only. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
                     "query": { "type": "string", "minLength": 1, "maxLength": 200 },
                     "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
                   },
@@ -198,6 +201,7 @@ public static class ToolCatalog
                   "type": "object",
                   "required": ["count", "sites"],
                   "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
                     "query": { "type": ["string", "null"] },
                     "count": { "type": "integer", "minimum": 0 },
                     "sites": {
@@ -274,11 +278,12 @@ public static class ToolCatalog
         {
             Name = "m365_list_drives",
             Title = "List site document libraries",
-            Description = "Lists the document libraries (drives) for a SharePoint site. Returns drive metadata only.",
+            Description = "Lists the document libraries (drives) for a SharePoint site. Returns drive metadata only. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
                     "site_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" },
                     "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
                   },
@@ -291,6 +296,7 @@ public static class ToolCatalog
                   "type": "object",
                   "required": ["siteId", "count", "drives"],
                   "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
                     "siteId": { "type": "string" },
                     "count": { "type": "integer", "minimum": 0 },
                     "drives": {
@@ -327,11 +333,12 @@ public static class ToolCatalog
         {
             Name = "m365_list_calendar_events",
             Title = "List calendar events",
-            Description = "Lists calendar event metadata in a bounded UTC time range for the signed-in user. Does not retrieve event bodies or attachments.",
+            Description = "Lists calendar event metadata in a bounded UTC time range for the signed-in user. Does not retrieve event bodies or attachments. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
                     "start": { "type": "string", "format": "date-time" },
                     "end": { "type": "string", "format": "date-time" },
                     "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
@@ -345,6 +352,7 @@ public static class ToolCatalog
                   "type": "object",
                   "required": ["start", "end", "count", "events"],
                   "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
                     "start": { "type": "string" },
                     "end": { "type": "string" },
                     "count": { "type": "integer", "minimum": 0 },
@@ -385,11 +393,12 @@ public static class ToolCatalog
         {
             Name = "m365_list_mail_metadata",
             Title = "List mail metadata",
-            Description = "Lists recent mailbox message metadata (sender, subject, timestamps) for the signed-in user. Never returns message bodies, previews, or attachments.",
+            Description = "Lists recent mailbox message metadata (sender, subject, timestamps) for the signed-in user. Never returns message bodies, previews, or attachments. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
                     "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 },
                     "unread_only": { "type": "boolean", "default": false }
                   },
@@ -401,6 +410,7 @@ public static class ToolCatalog
                   "type": "object",
                   "required": ["count", "messages"],
                   "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
                     "count": { "type": "integer", "minimum": 0 },
                     "messages": {
                       "type": "array",
