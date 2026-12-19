@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Updated ADR 0014 to record approval audit actorType attribution (Approver vs Administrator/bootstrap) and highest-scope-only role effect alongside self-approval guard. No code/test-count change (146 tests / 104 Security); static docs verifiers pass.
+
 - Enforced Mode A AllowedUserObjectIds on existing delegated sessions during MCP authentication: normalized session user must be listed when nonempty, otherwise generic401 with delegated_session_user_not_allowed auth-failure audit. Extended allowlist integration by inserting a valid unexpired session for a nonlisted user and asserting rejection/audit. Backend146 tests (104 Security) unchanged; docs/ADR/TT07/THR04/inventory/changelog updated.
 
 - Added concurrency/audit Security regression `Fifty_concurrent_read_calls_complete_with_distinct_requests_and_valid_audit_chain`: 50 simultaneous official MCP profile reads complete under30s with 50 distinct request IDs, no token text, exactly50 tool.invocation audit rows and valid hash chain. Backend 146 tests (104 Security); TT-19/THR-19 Partial (single synthetic agent, no p95/50-agent soak), coverage15/15/1; update evidence/scorecard/inventory/changelog.

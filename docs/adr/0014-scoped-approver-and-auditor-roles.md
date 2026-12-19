@@ -36,8 +36,10 @@ defaults and no wildcard or prefix matching.
    - All other admin reads and every mutation/configuration route: administrator only.
 5. Approval decisions still use the token object ID as actor identity. An approver cannot approve
    an action initiated by the same object ID (`403`, `self_approval_forbidden`, persistent approval
-   unchanged). The pending queue remains per-agent capped at 20; expiry and consume invariants are
-   unchanged.
+   unchanged). Approval decision and self-denial audit events record `actorType=Approver` for
+   dedicated approver tokens and `actorType=Administrator` for administrator/bootstrap paths, with
+   the actor ID retained; lower-priority scoped roles on the token do not widen access. The pending
+   queue remains per-agent capped at 20; expiry and consume invariants are unchanged.
 6. Retain the existing console and API without requiring the new roles. Administrators can still
    widen policy and approve; dedicated approvers cannot create/update policy, rotate keys or read
    security/audit/settings views. The roles are global, with no per-tenant/per-approval grants and
