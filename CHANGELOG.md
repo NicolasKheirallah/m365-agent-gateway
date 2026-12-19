@@ -12,7 +12,7 @@ schemas, and behavior may change. This is **not** a production release.
   `decision`/`outcome`/`since` filters as audit query) with `formatVersion`, `exportedAt`,
   `totalMatching`, `exported`, `truncated` and `items`. Downloads are not WORM; credentials and
   tool arguments remain excluded. Integration test covers attachment headers, metadata counts,
-  seeded event, and filter-to-zero (77 backend / 39 Security total).
+  seeded event, and filter-to-zero (77 backend / 39 Security total). Activity console adds an Export JSON button using the current filters, authenticated blob download with server filename and status message.
 
 ### Added
 

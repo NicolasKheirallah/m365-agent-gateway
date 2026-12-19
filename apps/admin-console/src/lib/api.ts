@@ -88,6 +88,45 @@ export function apiPut<T>(path: string, body: unknown): Promise<T> {
   return apiFetch<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 }
 
+export async function apiDownload(path: string, fallbackName: string): Promise<string> {
+  const key = getAdminKey();
+  const headers = new Headers();
+  if (key) headers.set('Authorization', `Bearer ${key}`);
+  let response: Response;
+  try {
+    response = await fetch(path, { method: 'GET', headers });
+  } catch {
+    throw new ApiError('The gateway could not be reached. Check that it is running and retry.', 0);
+  }
+  if (!response.ok) {
+    if (response.status === 401 && key) window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+    throw new ApiError(`The download failed with HTTP ${response.status}.`, response.status);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+  let fileName = fallbackName;
+  if (match?.[1]) {
+    try {
+      fileName = decodeURIComponent(match[1].replace(/"/g, '').trim());
+    } catch {
+      fileName = fallbackName;
+    }
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return fileName;
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.errors.length > 0) return error.errors.join(' ');

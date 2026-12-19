@@ -11,9 +11,9 @@ import {
   Option,
   OverlayDrawer,
 } from '@fluentui/react-components';
-import { ArrowClockwise24Regular, Dismiss24Regular, ShieldCheckmark24Regular } from '@fluentui/react-icons';
+import { ArrowClockwise24Regular, ArrowDownload24Regular, Dismiss24Regular, ShieldCheckmark24Regular } from '@fluentui/react-icons';
 import { EmptyPanel, ErrorPanel, LoadingPanel, NoticeBar, PageIntro, StatusBadge } from '../components/Feedback';
-import { apiGet, errorMessage } from '../lib/api';
+import { apiDownload, apiGet, errorMessage } from '../lib/api';
 import { formatDateTime, formatDuration, formatTime, pretty, sentenceCase, shortId } from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
 import type { AgentView, AuditEventView, AuditPageResponse, AuditVerification, ToolsResponse } from '../lib/types';
@@ -54,6 +54,8 @@ export function ActivityPage() {
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | undefined>(undefined);
   const [verifiedLocallyAt, setVerifiedLocallyAt] = useState<string | undefined>(undefined);
+  const [exporting, setExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState<string | undefined>(undefined);
   const verifyRequest = useRef(0);
 
   const query = useMemo(() => {
@@ -99,6 +101,19 @@ export function ActivityPage() {
     void verify();
   }, [audit, agents, tools, verify]);
   useRefreshEvent(refresh);
+
+  const exportAudit = useCallback(async () => {
+    setExporting(true);
+    setExportStatus('Exporting matching audit events…');
+    try {
+      const fileName = await apiDownload(`/api/admin/audit/export?${query}`, 'm365-audit-export.json');
+      setExportStatus(`Exported audit metadata as ${fileName}.`);
+    } catch (error) {
+      setExportStatus(`Export failed: ${errorMessage(error)}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [query]);
 
   const updateFilter = (key: keyof Filters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -239,6 +254,16 @@ export function ActivityPage() {
             >
               Clear filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
             </Button>
+            <Button
+              appearance="secondary"
+              icon={<ArrowDownload24Regular />}
+              onClick={() => void exportAudit()}
+              disabled={exporting}
+              aria-label="Export matching audit events as JSON"
+              title="Download up to 5,000 newest matching events as audit metadata JSON (not a signed/WORM archive)"
+            >
+              {exporting ? 'Exporting…' : 'Export JSON'}
+            </Button>
             <Button appearance="subtle" icon={<ArrowClockwise24Regular />} onClick={refresh} aria-label="Refresh audit events">
               Refresh
             </Button>
@@ -249,6 +274,7 @@ export function ActivityPage() {
           <span>
             {audit.loading ? 'Loading audit events…' : total === 0 ? 'No matching audit events' : `Showing ${from}–${to} of ${total} event${total === 1 ? '' : 's'}`}
             {activeFilterCount > 0 ? ` · ${activeFilterCount} active filter${activeFilterCount === 1 ? '' : 's'}` : ''}
+            {exportStatus ? ` · ${exportStatus}` : ''}
           </span>
           {page && page.limit !== PAGE_SIZE && <span>Server page size {page.limit}</span>}
         </div>
