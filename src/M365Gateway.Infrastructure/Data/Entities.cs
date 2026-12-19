@@ -33,7 +33,7 @@ public sealed class AgentEntity
     public required string PolicyId { get; set; }
     public string AllowedToolsJson { get; set; } = "[]";
     public string AllowedTenantsJson { get; set; } = "[]";
-    /// <summary>Optional Mode A allowlist of Entra user object IDs. Empty keeps the tenant-wide behaviour.</summary>
+    /// <summary>Optional allowlist of Entra user object IDs for Mode A and on-behalf-of agents. Empty keeps the tenant-wide behaviour.</summary>
     public string AllowedUserObjectIdsJson { get; set; } = "[]";
     public string? EntraClientId { get; set; }
     public required string KeyHash { get; set; }

@@ -270,6 +270,35 @@ public sealed class EmergencyControlsTests
         Assert.Equal(current.GetProperty("version").GetInt32(), after.GetProperty("version").GetInt32());
     }
 
+    [Theory]
+    [InlineData("frozen")]
+    [InlineData("readOnly")]
+    [InlineData("disabledTools")]
+    [InlineData("expectedVersion")]
+    public async Task Update_that_omits_a_field_is_rejected_so_it_can_never_lift_a_control_by_accident(string omitted)
+    {
+        using var factory = new TestGatewayFactory();
+        var current = await SetControlsAsync(factory, frozen: true, readOnly: true, disabledTools: ["m365_user_profile"]);
+        var body = new Dictionary<string, object?>
+        {
+            ["frozen"] = true,
+            ["readOnly"] = true,
+            ["disabledTools"] = new[] { "m365_search_files" },
+            ["expectedVersion"] = current.GetProperty("version").GetInt32(),
+        };
+        body.Remove(omitted);
+
+        using var admin = factory.CreateAdminClient();
+        using var response = await admin.PutAsJsonAsync("/api/admin/controls", body);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(omitted, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        var after = await GetControlsAsync(factory);
+        Assert.True(after.GetProperty("frozen").GetBoolean());
+        Assert.True(after.GetProperty("readOnly").GetBoolean());
+        Assert.Equal("m365_user_profile", Assert.Single(after.GetProperty("disabledTools").EnumerateArray()).GetString());
+    }
+
     [Fact]
     public async Task Controls_endpoints_require_the_administrator_credential()
     {

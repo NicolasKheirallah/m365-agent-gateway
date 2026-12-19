@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace M365Gateway.Infrastructure.Security;
 
 /// <summary>
-/// Per-agent Mode A user assignment (object IDs only). An empty list keeps the tenant-wide behaviour
-/// governed by Gateway:DelegatedOAuth:AllowedUserObjectIds. A list that cannot be read (including an empty
+/// Per-agent user assignment (object IDs only) for Mode A and on-behalf-of agents. An empty list keeps the
+/// tenant-wide behaviour; Mode A is also governed by Gateway:DelegatedOAuth:AllowedUserObjectIds. A list that cannot be read (including an empty
 /// string) denies every user.
 /// </summary>
 public static class AgentUserAssignments

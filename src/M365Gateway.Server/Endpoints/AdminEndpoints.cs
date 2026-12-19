@@ -1271,8 +1271,13 @@ public static class AdminEndpoints
         RegistryService registry,
         CancellationToken ct)
     {
+        if (request.Frozen is not { } frozen || request.ReadOnly is not { } readOnly ||
+            request.DisabledTools is not { } disabledTools || request.ExpectedVersion is not { } expectedVersion)
+        {
+            return Error("validation_error", "frozen, readOnly, disabledTools and expectedVersion are all required.");
+        }
         var result = await registry.UpdateGatewayControlsAsync(
-            new GatewayControlsDraft(request.Frozen, request.ReadOnly, request.DisabledTools ?? [], request.ExpectedVersion),
+            new GatewayControlsDraft(frozen, readOnly, disabledTools, expectedVersion),
             AdminId(http),
             ct);
         if (!result.Success || result.Value is null)

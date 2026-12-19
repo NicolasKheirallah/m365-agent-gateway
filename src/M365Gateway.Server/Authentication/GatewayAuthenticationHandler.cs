@@ -177,7 +177,7 @@ public sealed class GatewayAuthenticationHandler(
             SessionId = session.Id,
             CredentialId = session.Id,
         };
-        await TouchAgentLastUsedAsync(agent.Id);
+        await TouchAgentLastUsedAsync(agent);
         return Success(principal,
         [
             new Claim(ClaimTypes.NameIdentifier, session.UserObjectId),
@@ -255,7 +255,7 @@ public sealed class GatewayAuthenticationHandler(
             Roles = new HashSet<string>(StringComparer.Ordinal) { GatewayRoles.Agent },
             CredentialId = agent.KeyPrefix,
         };
-        await TouchAgentLastUsedAsync(agent.Id);
+        await TouchAgentLastUsedAsync(agent);
         return Success(principal,
         [
             new Claim(ClaimTypes.NameIdentifier, agent.Id),
@@ -352,6 +352,10 @@ public sealed class GatewayAuthenticationHandler(
         {
             return await RejectAsync("agent_not_registered_for_token", "entra-token", "entra-jwt");
         }
+        if (!AgentUserAssignments.Permits(agent.AllowedUserObjectIdsJson, validated.ObjectId))
+        {
+            return await RejectAsync("user_not_assigned", "entra-token", "entra-jwt");
+        }
 
         var principal = new GatewayPrincipal
         {
@@ -369,7 +373,7 @@ public sealed class GatewayAuthenticationHandler(
             CredentialId = validated.TokenId,
             IncomingUserAssertion = validated.RawToken,
         };
-        await TouchAgentLastUsedAsync(agent.Id);
+        await TouchAgentLastUsedAsync(agent);
         return Success(principal,
         [
             new Claim(ClaimTypes.NameIdentifier, validated.ObjectId),
@@ -383,19 +387,21 @@ public sealed class GatewayAuthenticationHandler(
     /// Records agent use (AGW-AGT-002). A conditional update writes at most once per agent per five minutes.
     /// It never fails the request: a failed write is logged with the exception type only.
     /// </summary>
-    private async Task TouchAgentLastUsedAsync(string agentId)
+    private async Task TouchAgentLastUsedAsync(AgentEntity agent)
     {
         try
         {
             var now = timeProvider.GetUtcNow();
             var threshold = now.Add(-LastUsedWriteInterval);
+            // Even an UPDATE that matches no row takes SQLite's write lock, so skip it when nothing is due.
+            if (agent.LastUsedAt > threshold) return;
             await db.Agents
-                .Where(a => a.Id == agentId && (a.LastUsedAt == null || a.LastUsedAt <= threshold))
+                .Where(a => a.Id == agent.Id && (a.LastUsedAt == null || a.LastUsedAt <= threshold))
                 .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.LastUsedAt, now), Context.RequestAborted);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogWarning("Could not record LastUsedAt for agent {AgentId} ({ErrorType}).", agentId, ex.GetType().Name);
+            Logger.LogWarning("Could not record LastUsedAt for agent {AgentId} ({ErrorType}).", agent.Id, ex.GetType().Name);
         }
     }
 

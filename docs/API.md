@@ -154,7 +154,7 @@ priority and receives only its highest role claim. The console stores its creden
 | `GET /session` | Current admin identity, role, environment, version |
 | `GET /overview` | Metrics, providers, recent activity/denials, cost disclosure, pending approvals |
 | `GET /agents` | Agent views (no raw keys) |
-| `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide Mode A behaviour) |
+| `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide behaviour) |
 | `GET /agents/{id}` | Agent detail |
 | `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding, enhanced-audit switch. Omitting `allowedUserObjectIds` keeps the stored list; an explicit `[]` clears it |
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
@@ -238,7 +238,7 @@ its controls reports `version: 0`.
 
 `PUT /api/admin/controls` takes `{ frozen, readOnly, disabledTools[], expectedVersion }`. Send the
 `version` you read; a different current version returns `409 version_conflict` and changes nothing.
-Unknown tool names return `400 unknown_tool`. Saving the current state is a no-op: no new version and no
+All four fields are required; omitting one returns `400`. Unknown tool names return `400 unknown_tool`. Saving the current state is a no-op: no new version and no
 audit row. A real change commits the new state, the version bump and a `gateway.controls_changed` audit
 event (metadata: `frozen`, `readOnly`, `disabledTools`, `previousVersion`, `version`) in one transaction.
 
@@ -258,7 +258,7 @@ unconsumed for a later decision.
 Each gateway process caches the state and re-reads it at most 2 seconds after a change, so a change made
 on one replica reaches the others within that window.
 
-### Mode A user assignment
+### Per-agent user assignment
 
 Each agent may carry `allowedUserObjectIds`, a list of Entra user object IDs (GUIDs only; group IDs are not
 supported). Sign-in (`POST /oauth/delegated/callback`) and every use of an existing delegated session must
@@ -266,6 +266,9 @@ pass both this list and the global `Gateway:DelegatedOAuth:AllowedUserObjectIds`
 non-empty. A user outside the agent list is refused with reason `user_not_assigned` (sign-in audit event
 `delegated.authorization_failed`; existing sessions fail with `auth.failure`). An unreadable stored list
 denies all users.
+
+The agent list also applies to Entra on-behalf-of user tokens. It has no effect on agents that use an API
+key (application-only and mock), because those calls carry no user identity.
 
 ## Health endpoints
 

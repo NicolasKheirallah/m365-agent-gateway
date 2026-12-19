@@ -212,6 +212,42 @@ public sealed class OboAndApplicationModeTests
     }
 
     [Fact]
+    public async Task Per_agent_user_list_is_enforced_for_obo_tokens()
+    {
+        const string assignedUser = "11111111-2222-4333-8444-555555555555";
+        const string otherUser = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            var reg = await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_user_profile"], TestGatewayFactory.TestClientId);
+            using (var scope = f.Factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<M365Gateway.Infrastructure.Data.GatewayDbContext>();
+                (await db.Agents.FindAsync(reg.AgentId))!.AllowedUserObjectIdsJson = JsonSerializer.Serialize(new[] { assignedUser });
+                await db.SaveChangesAsync();
+            }
+            string Token(string objectId) => f.Authority.CreateToken(
+                TenantA, TestGatewayFactory.TestAudience, TestGatewayFactory.TestClientId, objectId: objectId, scope: "access_as_user");
+
+            using var refused = await PostMcpRawAsync(f.Factory, Token(otherUser));
+            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+            using (var scope = f.Factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<M365Gateway.Infrastructure.Data.GatewayDbContext>();
+                Assert.Single(db.AuditEvents.Where(e => e.EventType == "auth.failure" && e.ReasonCode == "user_not_assigned").ToArray());
+            }
+
+            await using var client = await ConnectWithBearerAsync(f.Factory, Token(assignedUser));
+            Assert.Single(await client.ListToolsAsync());
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Valid_obo_user_token_exchanges_server_side_and_returns_no_tokens()
     {
         var f = CreateFixture();

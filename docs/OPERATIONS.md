@@ -182,8 +182,9 @@ state.
 
 Related signals: `Agents.LastUsedAt` is recorded on successful agent authentication, at most once per
 5 minutes per agent. It is a last-seen indicator for finding idle agents, not a usage counter. Per-agent
-Mode A user assignment is set with `allowedUserObjectIds` on the agent and is refused with
-`user_not_assigned` at sign-in and on existing sessions.
+user assignment (Mode A and on-behalf-of) is set with `allowedUserObjectIds` on the agent and is refused with
+`user_not_assigned` at sign-in, on existing sessions and on
+on-behalf-of tokens.
 
 ## Change management
 

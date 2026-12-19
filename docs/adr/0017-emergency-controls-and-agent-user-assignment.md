@@ -18,7 +18,7 @@ repeated per agent.
 1. **Emergency controls (AGW-AGT-009, AGW-POL-007).** One `GatewayControlState` row holds `Frozen`,
    `ReadOnly`, `DisabledTools` (tool names, validated against the catalogue) and an optimistic `Version`.
    `GET /api/admin/controls` is available to Administrator and Auditor. `PUT` requires Administrator.
-   A version mismatch returns `409`. A no-op save writes nothing. A real change writes the row, the
+   Every field is required, so an omitted switch cannot lift a control. A version mismatch returns `409`. A no-op save writes nothing. A real change writes the row, the
    version and a `gateway.controls_changed` audit event in one transaction.
 2. **Check order.** The pipeline checks the controls after identity, binding and structural checks and
    before policy evaluation. It checks them again after downstream token acquisition and before the
@@ -31,7 +31,8 @@ repeated per agent.
 5. **Per-agent Mode A assignment (AGW-AUTH-007).** `AllowedUserObjectIds` on the agent holds Entra user
    object IDs only (GUIDs; no group support). Sign-in and every use of an existing delegated session must
    pass both this list and the global `Gateway:DelegatedOAuth:AllowedUserObjectIds` list, when each is
-   non-empty. A refusal uses reason `user_not_assigned`. An empty list keeps the current behaviour. An
+   non-empty. Entra on-behalf-of (OBO) user tokens must pass the per-agent list too. A refusal uses
+   reason `user_not_assigned`. An empty list keeps the current behaviour. An
    unreadable stored list denies. An update that omits the list keeps the stored list. An explicit empty
    list clears it.
 6. **`LastUsedAt` (AGW-AGT-002).** A successful agent authentication (agent key, delegated session, or
@@ -52,8 +53,8 @@ repeated per agent.
 
 - Cross-replica propagation of a control change takes up to 2 seconds. A replica that cannot reach the
   database keeps its last snapshot only until the staleness window passes, then fails closed.
-- Per-agent assignment applies to Mode A delegated sessions. The Entra OBO agent path is not restricted by
-  it and is listed as an open question.
+- Per-agent assignment applies to Mode A sessions and OBO tokens. Agents that authenticate with an API key
+  (application-only and mock) present no user, so the list has no effect on them.
 - The admin console does not yet edit controls or per-agent lists. It is outside this change.
 - Lists are object IDs only. Group membership and Entra group overage are not supported.
 - `LastUsedAt` is a coarse last-seen indicator, not a usage counter.

@@ -273,13 +273,14 @@ public sealed class DelegatedSessionRevokeRequest
     public string? Reason { get; set; }
 }
 
+/// <summary>The complete desired state. Every field is required: an omitted one must not read as "off".</summary>
 public sealed class GatewayControlsUpdateRequest
 {
-    public bool Frozen { get; set; }
-    public bool ReadOnly { get; set; }
+    public bool? Frozen { get; set; }
+    public bool? ReadOnly { get; set; }
     public List<string>? DisabledTools { get; set; }
     /// <summary>Version the caller read. A mismatch returns 409 so concurrent edits are never silently merged.</summary>
-    public int ExpectedVersion { get; set; }
+    public int? ExpectedVersion { get; set; }
 }
 
 public sealed record GatewayControlToolView(string Name, string Title, string Operation);
