@@ -45,6 +45,14 @@ public sealed class OpaPolicyTests
         {
             var expected = await builtIn.EvaluateAsync(testCase.Context, CancellationToken.None);
             var actual = await opa.EvaluateAsync(testCase.Context, CancellationToken.None);
+            // OPA is also held to the expected table, not only to agreement with the built-in engine.
+            // Agreement alone would pass if both engines were wrong in the same way.
+            Assert.True(testCase.ExpectedOutcome == actual.Outcome,
+                $"{testCase.Name}: expected {testCase.ExpectedOutcome}, OPA returned {actual.Outcome} ({actual.ReasonCode})");
+            Assert.True(testCase.ExpectedReasonCode == actual.ReasonCode,
+                $"{testCase.Name}: expected reason {testCase.ExpectedReasonCode}, OPA returned {actual.ReasonCode}");
+            Assert.True(testCase.ExpectedRuleId == actual.MatchedRuleId,
+                $"{testCase.Name}: expected rule {testCase.ExpectedRuleId ?? "<null>"}, OPA returned {actual.MatchedRuleId ?? "<null>"}");
             Assert.True(expected.Outcome == actual.Outcome,
                 $"{testCase.Name}: built-in={expected.Outcome}/{expected.ReasonCode}, OPA={actual.Outcome}/{actual.ReasonCode}");
             Assert.True(expected.ReasonCode == actual.ReasonCode,
