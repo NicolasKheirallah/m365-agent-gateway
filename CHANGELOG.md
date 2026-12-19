@@ -183,6 +183,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Extended audit export boundary test: after asserting 5,002 matching rows truncate to 5,000 with `truncated=true`, deletes two fixture events and asserts exactly 5,000 matching rows returns `exported=5000`, `totalMatching=5000`, `items=5000` and `truncated=false`. 82 backend tests pass.
 
+- Startup credential-health logging now also warns for active Graph connections with no configured server-side credential (`connection_credential_missing`, high when an active agent references it else medium) instead of skipping them. Local smoke with isolated gateway/connection confirmed one safe `CredentialHealthStartup` warning at medium severity for an active Graph connection without credentials and no active agents; temporary data/listener cleaned. 82 backend tests pass.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

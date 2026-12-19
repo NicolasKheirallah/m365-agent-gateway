@@ -202,7 +202,14 @@ static async Task LogCredentialHealthWarningsAsync(WebApplication app)
         foreach (var connection in connections)
         {
             var credential = configuration.GetSection($"Gateway:ConnectionCredentials:{connection.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings();
-            if (!credential.IsConfigured()) continue;
+            if (!credential.IsConfigured())
+            {
+                var hasActiveAgent = await db.Agents.AnyAsync(agent => agent.ConnectionId == connection.Id && agent.Status == AgentStatus.Active);
+                logger.LogWarning("Credential health finding {Severity} {Code} on connection {ConnectionId}: {Description}",
+                    hasActiveAgent ? "high" : "medium", "connection_credential_missing", connection.Id,
+                    "No server-side client credential is configured for this active Graph connection. Agents using it will fail closed.");
+                continue;
+            }
             var finding = AdminEndpoints.BuildCredentialFileFinding(connection.Name, credential, now);
             if (finding is not null)
             {
