@@ -149,6 +149,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Security headers add `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin` on all responses, and `Strict-Transport-Security: max-age=31536000; includeSubDomains` only when the request is HTTPS. Regression test covers HTTP (no HSTS) and HTTPS headers plus CSP presence (80 backend / 42 Security total).
 
+- Audit export boundary test inserts 5001 additional audit rows (5002 matching with seeded event) and asserts export returns exactly 5000 newest items with `truncated=true`, `maxRows=5000`, `exported=5000`, `totalMatching=5002`, and the oldest exported row is the expected fixture event (81 backend / 43 Security total).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

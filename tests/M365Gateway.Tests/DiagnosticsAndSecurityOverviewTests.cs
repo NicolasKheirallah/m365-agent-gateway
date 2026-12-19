@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Data;
 using M365Gateway.Server.Endpoints;
 using M365Gateway.Server.Middleware;
 using M365Gateway.Tests.TestSupport;
@@ -239,5 +240,42 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         https.Request.Scheme = "https";
         await middleware.InvokeAsync(https);
         Assert.Equal("max-age=31536000; includeSubDomains", https.Response.Headers["Strict-Transport-Security"].ToString());
+    }
+
+    [Fact]
+    public async Task Audit_export_truncates_at_5000_rows_and_reports_exact_pre_truncation_total()
+    {
+        using var factory = new TestGatewayFactory();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var start = factory.Clock.GetUtcNow().AddSeconds(1);
+            var events = Enumerable.Range(0, 5001).Select(index => new AuditEventEntity
+            {
+                Timestamp = start.AddMilliseconds(index),
+                CorrelationId = $"export-fixture-{index}",
+                EventType = "fixture.export",
+                ActorType = "system",
+                ActorId = "fixture",
+                Outcome = "recorded",
+                MetadataJson = "{}",
+                PreviousHash = $"prev-export-fixture-{index}",
+                EventHash = $"hash-export-fixture-{index}",
+            }).ToArray();
+            db.AuditEvents.AddRange(events);
+            await db.SaveChangesAsync();
+        }
+
+        using var admin = factory.CreateAdminClient();
+        using var response = await admin.GetAsync("/api/admin/audit/export");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        Assert.Equal(5000, root.GetProperty("maxRows").GetInt32());
+        Assert.Equal(5000, root.GetProperty("exported").GetInt32());
+        Assert.True(root.GetProperty("truncated").GetBoolean());
+        Assert.Equal(5002, root.GetProperty("totalMatching").GetInt32());
+        var oldestExported = root.GetProperty("items").EnumerateArray().Last();
+        Assert.Equal("fixture.export", oldestExported.GetProperty("eventType").GetString());
     }
 }
