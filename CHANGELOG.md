@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Strengthened recipient-allowlist regression: denied external email asserts persisted `tool.invocation` audit with tool=m365_send_email, policyDecision=deny and reasonCode=recipient_domain_not_allowed in addition to no pending approval. Backend 142 tests (100 Security) unchanged; update TT-13/THR-13/inventory/changelog.
+
 - Added optional global `Gateway:Email:AllowedRecipientDomains` exact-domain allowlist enforced in ToolExecutionPipeline for m365_send_email before rate limit/approval. Invalid lowercase/ASCII-domain config fails startup; disallowed recipients return denied/recipient_domain_not_allowed policy category and create no pending approval; exact case-insensitive domain allowed. Official MCP Security tests cover denial, no approval row, allowed pending, default-empty external allowed and invalid startup entries. Backend 142 tests (100 Security); TT-13 Missing→Partial (global guard only, not BuiltIn/OPA parity), coverage 15/13/3; docs/env/operations/readme/scorecard/inventory/evidence/changelog updated.
 
 - Added ADR 0014 documenting scoped Entra approver/auditor roles, priority, endpoint matrix, canonical admin aliases, self-approval guard and residual limits; updated ADR index/count, roadmap progress and changelog. 140 backend tests (98 Security) baseline unchanged; static verifiers pass.

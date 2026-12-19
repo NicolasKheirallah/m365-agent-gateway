@@ -62,6 +62,11 @@ public sealed class EmailRecipientPolicyTests
         {
             var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
             Assert.False(await db.Approvals.AsNoTracking().AnyAsync());
+            Assert.True(await db.AuditEvents.AsNoTracking().AnyAsync(entry =>
+                entry.EventType == "tool.invocation" &&
+                entry.ToolName == "m365_send_email" &&
+                entry.PolicyDecision == "deny" &&
+                entry.ReasonCode == "recipient_domain_not_allowed"));
         }
 
         var allowedRaw = await client.CallToolAsync("m365_send_email", EmailArgs("recipient@CONTOSO.EXAMPLE"));
