@@ -6,6 +6,14 @@ schemas, and behavior may change. This is **not** a production release.
 
 ## [Unreleased]
 
+### Breaking
+
+- Production refuses to start until an administrator tenant (`Gateway:Entra:AdminTenantIds`), a key-ring
+  certificate (`Gateway:DataProtection:CertificatePath`) and an agent key lifetime
+  (`Gateway:AgentKeys:MaxAgeDays`) are configured. See "Required in Production" in DEPLOYMENT.md before
+  upgrading. The Helm chart gains `production.*` values and Compose mounts `secrets/keyring`. The
+  security findings for the last two are removed, because that state can no longer occur.
+
 
 - Operator audit export API: `GET /api/admin/audit/export` (admin bearer) returns a bounded JSON
   attachment of audit metadata (max 5,000 newest matching events; same `agentId`/`tool`/

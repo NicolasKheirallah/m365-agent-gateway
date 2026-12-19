@@ -63,6 +63,7 @@ if (gateway) {
   check(Array.isArray(gateway.security_opt) && gateway.security_opt.includes('no-new-privileges:true'), 'Compose gateway must set no-new-privileges', 'Compose gateway');
   check(Array.isArray(gateway.ports) && gateway.ports.length === 1 && String(gateway.ports[0]).startsWith('127.0.0.1:'), 'Compose gateway must bind its host port to loopback (127.0.0.1) by default', 'Compose gateway');
   check(Array.isArray(gateway.volumes) && gateway.volumes.some((entry) => String(entry).includes(':/data')), 'Compose gateway must mount persistent storage at /data', 'Compose gateway');
+  check(gateway.environment?.Gateway__DataProtection__CertificatePath === '/run/keyring/keyring.pfx' && gateway.volumes.some((entry) => String(entry).endsWith(':/run/keyring:ro')), 'Compose gateway must mount the key-ring certificate read-only', 'Compose gateway');
   check(gateway.depends_on?.opa?.condition === 'service_healthy', 'Compose gateway must wait for healthy OPA', 'Compose gateway');
   check(Boolean(gateway.healthcheck), 'Compose gateway must define a healthcheck', 'Compose gateway');
   check(gateway.environment?.ASPNETCORE_ENVIRONMENT === 'Production', 'Compose gateway should run Production environment', 'Compose gateway');
@@ -179,6 +180,8 @@ for (const key of ['Gateway__DataDirectory', 'Gateway__Entra__GatewayAudience', 
 }
 const prodExample = readJson('examples/appsettings.Production.example.json');
 check(prodExample?.Gateway?.Admin?.AllowBootstrapKey === false, 'Production appsettings example must keep AllowBootstrapKey=false', 'Examples');
+check(prodExample?.Gateway?.Entra?.AdminTenantIds?.length > 0 && prodExample?.Gateway?.AgentKeys?.MaxAgeDays > 0 && Boolean(prodExample?.Gateway?.DataProtection?.CertificatePath), 'Production appsettings example must show the three protections required at startup', 'Examples');
+check(Boolean(prodExample?.AllowedHosts) && !prodExample.AllowedHosts.includes('*'), 'Production appsettings example must not use a wildcard AllowedHosts (startup refuses it)', 'Examples');
 check(!prodExample?.Gateway?.Admin?.BootstrapKey, 'Production appsettings example must not include a bootstrap key', 'Examples');
 check(Boolean(prodExample?.Gateway?.Entra?.GatewayAudience && prodExample?.Gateway?.Entra?.AllowedClientIds?.length), 'Production appsettings example must show Entra audience and allowed clients placeholders', 'Examples');
 const mcpExample = readJson('examples/mcp-client.http.example.json');
@@ -313,6 +316,11 @@ const variant = renderHelm('sidecar disabled + ingress + external secret/claim',
     hosts: [{ host: 'gateway.example.test', paths: [{ path: '/', pathType: 'Prefix' }] }],
   },
   networkPolicy: { enabled: true },
+  production: {
+    adminTenantIds: ['11111111-1111-4111-8111-111111111111'],
+    agentKeyMaxAgeDays: 90,
+    keyRingCertificate: { secretName: 'gateway-keyring' },
+  },
   existingSecret: 'm365-gateway-secrets',
   persistence: { existingClaim: 'precreated-data' },
   extraEnv: [{ name: 'Gateway__Telemetry__OtlpEndpoint', value: 'http://otel-collector:4317' }],
@@ -328,9 +336,18 @@ check(!variantKinds.includes('PersistentVolumeClaim') && variantGateway?.spec?.t
 check(variantContainer?.envFrom?.some((entry) => entry.secretRef?.name === 'm365-gateway-secrets'), 'Rendered gateway must mount existingSecret via envFrom', 'Helm render secret');
 check(variantEnv.Gateway__Telemetry__OtlpEndpoint === 'http://otel-collector:4317', 'Rendered gateway must include extraEnv entries', 'Helm render extraEnv');
 check(variantEnv.Gateway__DelegatedOAuth__Enabled === 'true' && variantEnv.Gateway__DelegatedOAuth__RedirectUri === 'https://gateway.example.test/oauth/delegated/callback' && variantEnv.Gateway__DelegatedOAuth__SessionTtlMinutes === '30', 'Variant render must pass configured Mode A OAuth settings as environment values', 'Helm render delegated OAuth');
+check(variantEnv.Gateway__Entra__AdminTenantIds__0 === '11111111-1111-4111-8111-111111111111' && variantEnv.Gateway__AgentKeys__MaxAgeDays === '90' && variantEnv.Gateway__DataProtection__CertificatePath === '/run/keyring/keyring.pfx', 'Variant render must pass the three required production protections', 'Helm render production requirements');
+const keyRingPassword = variantContainer?.env?.find((entry) => entry.name === 'Gateway__DataProtection__CertificatePassword');
+check(keyRingPassword?.value === undefined && keyRingPassword?.valueFrom?.secretKeyRef?.name === 'gateway-keyring' && keyRingPassword.valueFrom.secretKeyRef.key === 'password', 'Key-ring certificate password must come from the Secret', 'Helm render production requirements');
+const keyRingVolume = variantGateway?.spec?.template?.spec?.volumes?.find((volume) => volume.name === 'keyring-certificate');
+check(keyRingVolume?.secret?.secretName === 'gateway-keyring' && variantContainer?.volumeMounts?.some((mount) => mount.name === 'keyring-certificate' && mount.mountPath === '/run/keyring' && mount.readOnly === true), 'Key-ring certificate must be mounted read-only from the Secret', 'Helm render production requirements');
 check(variantEnv.Gateway__Http__TrustedProxies__0 === '10.244.0.0/16' && variantEnv.Gateway__Http__TrustedProxies__1 === '10.245.0.0/16', 'Variant render must pass trusted proxy CIDRs as indexed environment values', 'Helm render trusted proxies');
 
 // Schema guardrails must reject unsafe single-node/image overrides before rendering to a cluster.
+const rejectedTenant = renderHelm('production.adminTenantIds must be GUIDs', { production: { adminTenantIds: ['contoso.onmicrosoft.com'] } }, { expectSuccess: false });
+check(rejectedTenant.error.includes('adminTenantIds'), 'Helm values schema must reject an administrator tenant that is not a GUID', 'Helm schema guardrails');
+const rejectedKeyAge = renderHelm('production.agentKeyMaxAgeDays=0 should fail schema', { production: { agentKeyMaxAgeDays: 0 } }, { expectSuccess: false });
+check(rejectedKeyAge.error.includes('agentKeyMaxAgeDays'), 'Helm values schema must reject disabled agent key expiry', 'Helm schema guardrails');
 const rejectedReplicas = renderHelm('replicaCount=2 should fail schema', { replicaCount: 2 }, { expectSuccess: false });
 check(rejectedReplicas.error.includes('replicaCount'), 'Helm values schema must reject replicaCount other than 1', 'Helm schema guardrails');
 const rejectedLatestTag = renderHelm('image.tag=latest should fail schema', { image: { repository: 'm365-agent-gateway', tag: 'latest' } }, { expectSuccess: false });

@@ -31,6 +31,9 @@ services:
       AllowedHosts: "${AllowedHosts:-localhost;127.0.0.1;[::1]}"
       Gateway__DeploymentMode: DockerSingleNode
       Gateway__DataDirectory: /data
+      # Production also requires Gateway__Entra__AdminTenantIds__0, Gateway__AgentKeys__MaxAgeDays and
+      # Gateway__DataProtection__CertificatePassword in ../.env; the gateway refuses to start without them.
+      Gateway__DataProtection__CertificatePath: /run/keyring/keyring.pfx
       Gateway__Policy__Engine: Opa
       Gateway__Policy__OpaBaseUrl: http://opa:8181
       Gateway__Policy__OpaDecisionPath: m365/gateway/decision
@@ -40,6 +43,8 @@ services:
         required: false
     volumes:
       - gateway-data:/data
+      # Place keyring.pfx here, readable by UID 1654. The directory is git-ignored.
+      - ../secrets/keyring:/run/keyring:ro
     depends_on:
       opa:
         condition: service_healthy

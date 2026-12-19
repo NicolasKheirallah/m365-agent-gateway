@@ -97,21 +97,20 @@ for local convenience to `<DataDirectory>/dev-agent-key`, `dev-readonly-agent-ke
 }
 ```
 
-Optional local agent-key lifetime: `Gateway__AgentKeys__MaxAgeDays` (default `0` disables expiry,
-allowed `0..3650`). Key age is measured from `KeyRotatedAt` when present, otherwise `CreatedAt`;
+Local agent-key lifetime: `Gateway__AgentKeys__MaxAgeDays` (`0..3650`; `0` disables expiry and is
+refused at startup in Production). Key age is measured from `KeyRotatedAt` when present, otherwise `CreatedAt`;
 an expired agent key returns `401`, audits `agent_key_expired`, and rotation issues a fresh key with
 a new lifetime. Optional source restriction: `Gateway__AgentKeys__AllowedSourceCidrs__0...` lists IP addresses or
 CIDR prefixes (IPv4 or IPv6) allowed to use local agent keys. Empty disables the filter; invalid
 entries fail startup; resolved source IP comes from the trusted-proxy-aware resolver and matching
 is fail-closed. An unmatched source returns generic `401` with audit reason
 `agent_source_not_allowed`. These are global policies, not per-agent expiry or per-agent CIDR.
-In Production, `/api/admin/security` reports medium `agent_key_lifetime_unbounded` while
-`MaxAgeDays=0`, including bounded-rotation remediation. It also reports low
+In Production, `/api/admin/security` reports low
 `agent_key_source_restriction_disabled` while `AllowedSourceCidrs` is empty.
 
 Environment form: `Gateway__Entra__GatewayAudience`,
 `Gateway__Entra__GatewayAudienceAliases__0` (optional), `Gateway__Entra__AllowedClientIds__0`,
-`Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__AdminTenantIds__0` (optional but recommended),
+`Gateway__Entra__AllowedTenants__0`, `Gateway__Entra__AdminTenantIds__0` (required in Production),
 `Gateway__Entra__ApiScope`, `Gateway__Entra__AuthorityHost`.
 
 `AllowedTenants` is an **onboarding-only** administrator allowlist. It is honored only while the
@@ -119,9 +118,9 @@ database has no active Graph connection; after a tenant connection is active, a 
 administrator token from another configured-but-inactive tenant is rejected. Configure
 `AdminTenantIds` with the designated administrator tenant GUID(s) so role-bearing tokens from any
 other tenant are rejected even when that tenant has an active connection. The pinned tenant does not
-need a Graph connection of its own. If `AdminTenantIds` is
-unset, multiple active connection tenants still share the global administrator surface; set the
-allowlist in multi-tenant deployments.
+need a Graph connection of its own. Production refuses to
+start without it. In other environments, when it is unset, all active connection tenants share the
+global administrator surface.
 `GatewayAudience` must equal the exact `aud` claim Entra issues. For a v2 API app (as exercised in
 the 2026-12-19 live run) this was the API app's **client-ID GUID**, not `api://<client-id>`; a
 v1/custom API audience can differ. Decode a test access token and configure the observed `aud` as
@@ -485,7 +484,7 @@ with `ProtectKeysWithCertificate` (existing keys remain readable until key-ring 
 file or password-backed private key is absent, the certificate is outside its validity period, or the
 PKCS#12 password is wrong. Startup errors identify the configuration key without echoing the
 certificate password. Certificate paths may be absolute or relative to the
-server content root. Production deployments should set these values and keep the PFX/password
+server content root. Production refuses to start without the certificate. Keep the PFX/password
 outside the data volume and source control. On Linux/Windows PKCS#12 private keys load with
 ephemeral storage flags rather than an OS key store; macOS uses its platform-supported default
 key set. On Unix-like hosts the gateway restricts the created

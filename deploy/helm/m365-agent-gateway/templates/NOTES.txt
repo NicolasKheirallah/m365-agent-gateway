@@ -3,6 +3,14 @@ m365-agent-gateway {{ .Chart.AppVersion }} was rendered for release {{ .Release.
 This chart targets a SINGLE gateway replica with SQLite on a ReadWriteOnce volume.
 Do not increase replicaCount: rate limiting and approval coordination are process-local.
 
+The gateway refuses to start in Production until an administrator tenant, a key-ring certificate and
+an agent key lifetime are configured.
+{{- if not (and .Values.production.adminTenantIds .Values.production.agentKeyMaxAgeDays .Values.production.keyRingCertificate.secretName) }}
+WARNING: not all of production.adminTenantIds, production.agentKeyMaxAgeDays and
+production.keyRingCertificate.secretName are set. Supply the missing ones here or through
+existingSecret/extraEnv, or the pod will exit at startup.
+{{- end }}
+
 Next steps:
 1. Build and publish the image {{ .Values.image.repository }}:{{ .Values.image.tag }} from this repository's Dockerfile.
 2. Configure Entra token validation and Graph connection credentials through an existing Secret

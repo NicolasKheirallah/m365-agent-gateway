@@ -986,27 +986,6 @@ public static class AdminEndpoints
         {
             findings.Add(new FindingView("info", "bootstrap_admin_local", "Local bootstrap administrator key is enabled", "The local operator key is enabled for this non-production deployment. It is not a Microsoft Entra identity.", "Use only in local development or explicitly approved bootstrap scenarios. Switch to Entra administrator role tokens for shared deployments."));
         }
-        if (environment.IsProduction() && string.IsNullOrWhiteSpace(settings.Value.DataProtection.CertificatePath))
-        {
-            findings.Add(new FindingView("high", "data_protection_unprotected_key_ring",
-                "Data Protection key ring is not certificate-encrypted",
-                "The persisted Data Protection key ring is not configured with certificate encryption. Anyone who can read the data directory and key files may decrypt protected approval arguments and encrypted token caches.",
-                "Configure Gateway:DataProtection:CertificatePath and CertificatePassword with a PKCS#12 private-key certificate, set RequireEncryptedKeyRing=true, and protect the data volume and backups independently."));
-        }
-        else if (environment.IsProduction() && !settings.Value.DataProtection.RequireEncryptedKeyRing)
-        {
-            findings.Add(new FindingView("medium", "data_protection_key_ring_requirement_not_enforced",
-                "Data Protection certificate encryption is not enforced at startup",
-                "A key-ring certificate is configured, but production startup will not refuse to run if it is later removed or misconfigured.",
-                "Set Gateway:DataProtection:RequireEncryptedKeyRing=true so missing, invalid or expired key-ring certificates fail startup."));
-        }
-        if (environment.IsProduction() && settings.Value.AgentKeys.MaxAgeDays == 0)
-        {
-            findings.Add(new FindingView("medium", "agent_key_lifetime_unbounded",
-                "Local agent API keys have no maximum lifetime",
-                "Gateway:AgentKeys:MaxAgeDays is disabled. Agents using local m365agt_ API keys are not forced to rotate by this gateway, so a copied key remains usable until an administrator revokes or rotates it.",
-                "Set Gateway:AgentKeys:MaxAgeDays to a bounded rotation period (for example 90 days), configure AllowedSourceCidrs where practical, and plan administrator-driven key rotation."));
-        }
         if (environment.IsProduction() && !settings.Value.AgentKeys.AllowedSourceCidrs.Any(entry => !string.IsNullOrWhiteSpace(entry)))
         {
             findings.Add(new FindingView("low", "agent_key_source_restriction_disabled",

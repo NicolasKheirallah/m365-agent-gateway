@@ -94,6 +94,12 @@ if (earlySettings.AgentKeys.MaxAgeDays is < 0 or > 3650)
 {
     throw new InvalidOperationException("Gateway:AgentKeys:MaxAgeDays must be between 0 (disabled) and 3650.");
 }
+if (builder.Environment.IsProduction() && ProductionRequirements.FindMissing(earlySettings) is { Count: > 0 } missingProtections)
+{
+    throw new InvalidOperationException(
+        "The gateway refuses to start in Production until these protections are configured (see DEPLOYMENT.md):" +
+        string.Concat(missingProtections.Select(item => $"{Environment.NewLine}- {item}")));
+}
 if (earlySettings.AgentKeys.AllowedSourceCidrs.Any(entry => !ClientIpResolver.IsValidNetworkOrAddress(entry)))
 {
     throw new InvalidOperationException("Gateway:AgentKeys:AllowedSourceCidrs must contain valid IP addresses or CIDR prefixes.");

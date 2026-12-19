@@ -69,14 +69,6 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         Assert.Equal(JsonValueKind.Object, finding.ValueKind);
         Assert.Equal("high", finding.GetProperty("severity").GetString());
         Assert.Contains("Production", finding.GetProperty("title").GetString());
-        var keyRingFinding = document.RootElement.GetProperty("findings").EnumerateArray()
-            .SingleOrDefault(item => item.GetProperty("code").GetString() == "data_protection_unprotected_key_ring");
-        Assert.Equal("high", keyRingFinding.GetProperty("severity").GetString());
-        Assert.Contains("certificate", keyRingFinding.GetProperty("remediation").GetString(), StringComparison.OrdinalIgnoreCase);
-        var keyLifetimeFinding = document.RootElement.GetProperty("findings").EnumerateArray()
-            .SingleOrDefault(item => item.GetProperty("code").GetString() == "agent_key_lifetime_unbounded");
-        Assert.Equal("medium", keyLifetimeFinding.GetProperty("severity").GetString());
-        Assert.Contains("MaxAgeDays", keyLifetimeFinding.GetProperty("remediation").GetString(), StringComparison.Ordinal);
         var keySourceFinding = document.RootElement.GetProperty("findings").EnumerateArray()
             .SingleOrDefault(item => item.GetProperty("code").GetString() == "agent_key_source_restriction_disabled");
         Assert.Equal("low", keySourceFinding.GetProperty("severity").GetString());

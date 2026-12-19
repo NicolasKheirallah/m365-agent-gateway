@@ -87,17 +87,15 @@ These controls are verified offline or in production-mode integration tests. The
 tenant-side Conditional Access, network policy, backups, monitoring or an independent review.
 
 1. **Review `/api/admin/security` findings.** In Production the gateway reports high
-   `bootstrap_admin_production` when a local bootstrap administrator is enabled, high
-   `data_protection_unprotected_key_ring` when no key-ring certificate path is set, medium
-   `data_protection_key_ring_requirement_not_enforced` when a certificate is set without startup
-   enforcement, medium `agent_key_lifetime_unbounded` when `AgentKeys:MaxAgeDays=0`, low
+   `bootstrap_admin_production` when a local bootstrap administrator is enabled, low
    `agent_key_source_restriction_disabled` when `AllowedSourceCidrs` is empty, and low
    `agent_concurrency_limit_disabled` when `Concurrency:MaxInFlightPerAgent=0`. Resolve or record
-   a time-bounded risk acceptance for each finding.
+   a time-bounded risk acceptance for each finding. A missing administrator tenant, key-ring
+   certificate or agent key lifetime is not a finding: Production refuses to start without them
+   ([DEPLOYMENT.md](../DEPLOYMENT.md#required-in-production)).
 2. **Protect the Data Protection key ring with a PKCS#12 certificate.** Mount a secret containing
    an RSA private-key certificate and set `Gateway__DataProtection__CertificatePath` and
-   `Gateway__DataProtection__CertificatePassword`, then set
-   `Gateway__DataProtection__RequireEncryptedKeyRing=true`. Startup rejects missing, expired,
+   `Gateway__DataProtection__CertificatePassword`. Startup rejects missing, expired,
    wrong-password or non-private-key certificate configurations without echoing the password.
    Linux/Windows use ephemeral key-store flags; macOS uses its default key store. New key-ring
    elements use `encryptedKey`; existing items are not automatically re-encrypted. Before retiring
@@ -109,7 +107,7 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    the directory, SQLite database, WAL/SHM files, keys and backups to the service account and
    authorized backup operators. Windows ACLs are always operator-managed.
 4. **Bound local agent keys.** Set `Gateway__AgentKeys__MaxAgeDays` to a bounded rotation interval
-   (`0..3650`; default `0` disables expiry) and, where agents have stable egress, configure sorted
+   (`1..3650` in Production; `0` disables expiry elsewhere) and, where agents have stable egress, configure sorted
    `Gateway__AgentKeys__AllowedSourceCidrs__0`, `__1`, etc. with exact IPv4/IPv6 addresses or CIDR
    prefixes. Expired keys fail `agent_key_expired`; disallowed sources fail
    `agent_source_not_allowed`; both return generic `401` and persist `auth.failure` audit events.

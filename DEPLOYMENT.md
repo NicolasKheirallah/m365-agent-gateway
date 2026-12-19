@@ -43,6 +43,8 @@ only on `127.0.0.1:8080`) and `opa` (not published; local policy sidecar loaded 
 
 ```bash
 cp .env.example .env            # git-ignored; fill placeholders, never commit
+# Production mode also needs an admin tenant, key expiry and secrets/keyring/keyring.pfx:
+# see "Required in Production" below.
 # Compose injects root .env into the gateway via env_file (../.env relative to deploy/).
 docker compose -f deploy/docker-compose.yml config   # static render check (not run here)
 docker compose -f deploy/docker-compose.yml up --build
@@ -74,7 +76,9 @@ helm lint deploy/helm/m365-agent-gateway
 helm template gateway deploy/helm/m365-agent-gateway --set image.repository=<registry>/m365-agent-gateway --set image.tag=0.1.0-alpha
 helm upgrade --install gateway deploy/helm/m365-agent-gateway -n m365-gateway --create-namespace \
   --set image.repository=<registry>/m365-agent-gateway --set image.tag=0.1.0-alpha \
-  --set existingSecret=m365-gateway-secrets
+  --set existingSecret=m365-gateway-secrets \
+  --set production.adminTenantIds[0]=<admin-tenant-guid> --set production.agentKeyMaxAgeDays=90 \
+  --set production.keyRingCertificate.secretName=gateway-keyring
 ```
 
 Supply tenant-specific settings without committing them:
@@ -126,11 +130,50 @@ Environment variables use double underscores for configuration sections. See
 [.env.example](.env.example) for the complete annotated template and
 [docs/OPERATIONS.md](docs/OPERATIONS.md) for the runbook.
 
-- **Data Protection key ring (recommended certificate encryption in Production):**
+### Required in Production
+
+With `ASPNETCORE_ENVIRONMENT=Production` the gateway refuses to start until all three are set. The
+error lists everything that is missing.
+
+| Protection | Setting | Helm value |
+|---|---|---|
+| Pinned administrator tenant (GUIDs only) | `Gateway__Entra__AdminTenantIds__0` | `production.adminTenantIds` |
+| Encrypted key ring | `Gateway__DataProtection__CertificatePath`, `Gateway__DataProtection__CertificatePassword` | `production.keyRingCertificate.secretName` |
+| Agent key expiry | `Gateway__AgentKeys__MaxAgeDays` (1-3650) | `production.agentKeyMaxAgeDays` |
+
+Before upgrading an existing Production deployment:
+
+1. **Pin the right tenant.** Administrators, approvers, auditors and operators from any other tenant
+   lose access. The tenant does not need a Graph connection.
+2. **Check key ages.** Agent keys already older than the limit return `401` as soon as the gateway
+   restarts. Rotate them first, or start with a limit longer than the oldest key.
+3. **Create and back up the certificate.** Without it, the encrypted key ring cannot be read and
+   pending approvals and Mode A sessions are lost. Existing keys are not re-encrypted.
+
+For evaluation you can create a self-signed certificate. Compose reads it from
+`secrets/keyring/keyring.pfx` (git-ignored), which must be readable by UID 1654:
+
+```bash
+mkdir -p secrets/keyring
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=m365-gateway-keyring" -keyout secrets/keyring/key.pem -out secrets/keyring/cert.pem
+openssl pkcs12 -export -inkey secrets/keyring/key.pem -in secrets/keyring/cert.pem -out secrets/keyring/keyring.pfx
+```
+
+For Helm, store the file and its password in a Secret:
+
+```bash
+kubectl -n m365-gateway create secret generic gateway-keyring --from-file=keyring.pfx=secrets/keyring/keyring.pfx --from-literal=password=<password>
+```
+
+Startup also refuses an expired certificate, so plan its renewal.
+
+### Settings
+
+- **Data Protection key ring (certificate encryption is required in Production):**
   `Gateway__DataProtection__CertificatePath` (PKCS#12 with private key; absolute or content-root
   relative), `Gateway__DataProtection__CertificatePassword`, and
-  `Gateway__DataProtection__RequireEncryptedKeyRing=true` to refuse startup without a usable
-  certificate. Without these the persisted key ring is unencrypted; protect the data volume and
+  `Gateway__DataProtection__RequireEncryptedKeyRing=true` to enforce the certificate outside
+  Production too. Without these the persisted key ring is unencrypted; protect the data volume and
   backups independently or configure certificate encryption. The PFX/password are secret inputs.
   On Unix-like hosts the gateway applies owner-only `0700` only when it creates the data
   directory (warns if refused). A pre-created directory keeps its mode (startup warns on Unix if
@@ -177,7 +220,7 @@ Environment variables use double underscores for configuration sections. See
   In Production `/api/admin/security` reports low `agent_concurrency_limit_disabled` while
   `MaxInFlightPerAgent=0`.
 
-- **Agent key lifetime (optional, disabled by default):** `Gateway__AgentKeys__MaxAgeDays=30`
+- **Agent key lifetime (required in Production, `0` disables it elsewhere):** `Gateway__AgentKeys__MaxAgeDays=30`
   enforces a global maximum age for local `m365agt_` keys; expiry is measured from rotation or
   creation, rotation resets the clock, and `0..3650` is accepted. Entra/OBO/delegated tokens are
   governed by their own lifetimes. Optional `Gateway__AgentKeys__AllowedSourceCidrs__0...` restricts
@@ -203,7 +246,7 @@ Environment variables use double underscores for configuration sections. See
   `Gateway__Policy__OpaBaseUrl`, `OpaDecisionPath`, `OpaTimeoutMilliseconds`. OPA failure denies.
 - **Entra:** `Gateway__Entra__GatewayAudience` (optional exact `Gateway__Entra__GatewayAudienceAliases__0...`), `Gateway__Entra__AllowedClientIds__0...`,
   `Gateway__Entra__AllowedTenants__0...` (onboarding only while no active connection),
-  `Gateway__Entra__AdminTenantIds__0...` (recommended tenant pin for role-bearing admin tokens),
+  `Gateway__Entra__AdminTenantIds__0...` (tenant pin for role-bearing admin tokens; required in Production),
   `Gateway__Entra__ApiScope` (default `access_as_user`), `AuthorityHost` (HTTPS in production).
 - **MCP OAuth protected-resource metadata (optional, disabled by default):**
   `Gateway__McpOAuthMetadata__Enabled=true` with canonical

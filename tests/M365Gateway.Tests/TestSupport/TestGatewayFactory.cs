@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -5,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Tests.TestSupport;
 
@@ -33,6 +36,22 @@ public sealed class TestGatewayFactory : WebApplicationFactory<Program>
         ExtraConfig = extraConfig ?? new Dictionary<string, string?>();
     }
 
+    private const string KeyRingCertificatePassword = "synthetic-test-password";
+
+    /// <summary>One synthetic key-ring certificate per test process.</summary>
+    private static readonly Lazy<string> KeyRingCertificate = new(() =>
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "m365-gateway-tests");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, $"keyring-{Guid.NewGuid():N}.pfx");
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=M365GatewayTestKeyRing", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(2));
+        File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx, KeyRingCertificatePassword));
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => File.Delete(path);
+        return path;
+    });
+
     private readonly Action<IServiceCollection>? _configureServices;
     private readonly string _environmentName;
     public MutableTimeProvider Clock { get; }
@@ -59,6 +78,19 @@ public sealed class TestGatewayFactory : WebApplicationFactory<Program>
             ["Logging:LogLevel:Default"] = "Warning",
             ["Logging:LogLevel:Microsoft.AspNetCore"] = "Error",
         };
+        if (_environmentName == "Production")
+        {
+            // Production refuses to start without these three protections (ProductionRequirements).
+            settings["Gateway:Admin:BootstrapKey"] = string.Empty;
+            settings["Gateway:Entra:AdminTenantIds:0"] = ToolCatalog.MockTenantId;
+            settings["Gateway:AgentKeys:MaxAgeDays"] = "90";
+            settings["Gateway:DataProtection:CertificatePath"] = KeyRingCertificate.Value;
+            settings["Gateway:DataProtection:CertificatePassword"] = KeyRingCertificatePassword;
+            if (ExtraConfig.TryGetValue("Gateway:Admin:AllowBootstrapKey", out var allowed) && allowed == "true")
+            {
+                settings["Gateway:Admin:BootstrapKey"] = AdminKey;
+            }
+        }
         foreach (var (key, value) in ExtraConfig) settings[key] = value;
 
         // UseSetting is applied to host configuration before Program reads connection and

@@ -24,6 +24,7 @@ blob-report/
 /data/
 src/M365Gateway.Server/data/
 .env
+/secrets/
 .env.*
 !.env.example
 .tools/

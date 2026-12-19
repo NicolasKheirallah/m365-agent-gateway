@@ -72,6 +72,25 @@ spec:
             - name: Gateway__Http__TrustedProxies__{{ $index }}
               value: {{ $proxy | quote }}
             {{- end }}
+            {{- with .Values.production }}
+            {{- range $index, $tenant := .adminTenantIds }}
+            - name: Gateway__Entra__AdminTenantIds__{{ $index }}
+              value: {{ $tenant | quote }}
+            {{- end }}
+            {{- if .agentKeyMaxAgeDays }}
+            - name: Gateway__AgentKeys__MaxAgeDays
+              value: {{ .agentKeyMaxAgeDays | int | quote }}
+            {{- end }}
+            {{- if .keyRingCertificate.secretName }}
+            - name: Gateway__DataProtection__CertificatePath
+              value: {{ printf "/run/keyring/%s" .keyRingCertificate.certificateKey | quote }}
+            - name: Gateway__DataProtection__CertificatePassword
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .keyRingCertificate.secretName }}
+                  key: {{ .keyRingCertificate.passwordKey }}
+            {{- end }}
+            {{- end }}
             - name: Gateway__DataDirectory
               value: /data
             {{- with .Values.extraEnv }}
@@ -111,6 +130,11 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.production.keyRingCertificate.secretName }}
+            - name: keyring-certificate
+              mountPath: /run/keyring
+              readOnly: true
+            {{- end }}
       volumes:
         - name: data
           {{- if .Values.persistence.enabled }}
@@ -123,6 +147,15 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- if .Values.production.keyRingCertificate.secretName }}
+        - name: keyring-certificate
+          secret:
+            secretName: {{ .Values.production.keyRingCertificate.secretName }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.production.keyRingCertificate.certificateKey }}
+                path: {{ .Values.production.keyRingCertificate.certificateKey }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

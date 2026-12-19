@@ -108,6 +108,19 @@ delegatedOAuth:
   sessionTtlMinutes: 480
   authorizationRequestTtlMinutes: 10
 
+# Required in Production. The gateway refuses to start until all three protections are set, either
+# here or as the equivalent Gateway__* keys in existingSecret/extraEnv. See DEPLOYMENT.md.
+production:
+  # Microsoft Entra tenant IDs (GUIDs) whose tokens may administer the gateway.
+  adminTenantIds: []
+  # Maximum age of agent API keys in days (1-3650). Keys already older than this stop working at once.
+  agentKeyMaxAgeDays: null
+  # Existing Secret holding a PKCS#12 certificate with a private key and its password.
+  keyRingCertificate:
+    secretName: ""
+    certificateKey: keyring.pfx
+    passwordKey: password
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

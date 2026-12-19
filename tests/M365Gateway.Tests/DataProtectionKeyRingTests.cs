@@ -71,30 +71,9 @@ public sealed class DataProtectionKeyRingTests
             Assert.Equal(HttpStatusCode.OK, security.StatusCode);
             using var securityJson = JsonDocument.Parse(await security.Content.ReadAsStringAsync());
             Assert.DoesNotContain(securityJson.RootElement.GetProperty("findings").EnumerateArray(),
-                finding => finding.GetProperty("code").GetString() == "data_protection_unprotected_key_ring");
-            Assert.DoesNotContain(securityJson.RootElement.GetProperty("findings").EnumerateArray(),
-                finding => finding.GetProperty("code").GetString() == "agent_key_lifetime_unbounded");
-            Assert.DoesNotContain(securityJson.RootElement.GetProperty("findings").EnumerateArray(),
                 finding => finding.GetProperty("code").GetString() == "agent_key_source_restriction_disabled");
             Assert.DoesNotContain(securityJson.RootElement.GetProperty("findings").EnumerateArray(),
                 finding => finding.GetProperty("code").GetString() == "agent_concurrency_limit_disabled");
-
-            await using (var optionalFactory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
-            {
-                ["Gateway:Admin:AllowBootstrapKey"] = "true",
-                ["Gateway:DataProtection:CertificatePath"] = certificatePath,
-                ["Gateway:DataProtection:CertificatePassword"] = password,
-                ["Gateway:DataProtection:RequireEncryptedKeyRing"] = "false",
-            }, environmentName: "Production"))
-            {
-                using var optionalAdmin = optionalFactory.CreateAdminClient();
-                using var optionalSecurity = await optionalAdmin.GetAsync("/api/admin/security");
-                Assert.Equal(HttpStatusCode.OK, optionalSecurity.StatusCode);
-                using var optionalJson = JsonDocument.Parse(await optionalSecurity.Content.ReadAsStringAsync());
-                var finding = optionalJson.RootElement.GetProperty("findings").EnumerateArray()
-                    .SingleOrDefault(item => item.GetProperty("code").GetString() == "data_protection_key_ring_requirement_not_enforced");
-                Assert.Equal("medium", finding.GetProperty("severity").GetString());
-            }
         }
         finally
         {

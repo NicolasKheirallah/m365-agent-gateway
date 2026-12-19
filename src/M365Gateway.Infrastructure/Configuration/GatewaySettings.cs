@@ -20,7 +20,7 @@ public sealed class GatewaySettings
     public HttpSettings Http { get; set; } = new();
 }
 
-/// <summary>Optional lifecycle bound for local agent API keys. Zero disables expiry.</summary>
+/// <summary>Lifecycle bound for local agent API keys. Zero disables expiry and is refused in Production.</summary>
 public sealed class AgentKeyPolicySettings
 {
     public int MaxAgeDays { get; set; }
