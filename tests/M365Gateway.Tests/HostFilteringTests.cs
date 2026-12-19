@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using M365Gateway.Tests.TestSupport;
 using Xunit;
 
@@ -29,5 +30,42 @@ public sealed class HostFilteringTests
         forwarded.Headers.Add("X-Forwarded-Host", "attacker.example");
         using var stillGood = await client.SendAsync(forwarded);
         Assert.Equal(HttpStatusCode.OK, stillGood.StatusCode);
+    }
+
+    [Fact]
+    public async Task Foreign_browser_origin_on_mcp_is_rejected_while_configured_or_request_origin_and_no_origin_reach_auth()
+    {
+        await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:PublicBaseUrl"] = "https://gateway.example.test",
+        });
+        using var client = factory.CreateClient();
+
+        static HttpRequestMessage Mcp(string? origin)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+            };
+            if (origin is not null) request.Headers.Add("Origin", origin);
+            return request;
+        }
+
+        using var foreign = await client.SendAsync(Mcp("https://attacker.example"));
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        using var body = System.Text.Json.JsonDocument.Parse(await foreign.Content.ReadAsStringAsync());
+        Assert.Equal("forbidden_origin", body.RootElement.GetProperty("error").GetString());
+
+        using var opaque = await client.SendAsync(Mcp("null"));
+        Assert.Equal(HttpStatusCode.Forbidden, opaque.StatusCode);
+
+        using var configured = await client.SendAsync(Mcp("https://gateway.example.test"));
+        Assert.Equal(HttpStatusCode.Unauthorized, configured.StatusCode);
+
+        using var requestOrigin = await client.SendAsync(Mcp("http://localhost"));
+        Assert.Equal(HttpStatusCode.Unauthorized, requestOrigin.StatusCode);
+
+        using var nonBrowser = await client.SendAsync(Mcp(null));
+        Assert.Equal(HttpStatusCode.Unauthorized, nonBrowser.StatusCode);
     }
 }

@@ -118,6 +118,7 @@ app.UseExceptionHandler(errorApp =>
 });
 
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseMiddleware<McpOriginValidationMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseAuthentication();

@@ -105,7 +105,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | THR-23 | E | TB2 | Policy waives structural invariants | 2 | 5 | Medium (M) | M | `StructuralDenial` before policy | TT-23 |
 | THR-24 | E/T | TB4 | Malicious or drifting upstream MCP server (future Work IQ, provider SDK) | 2 | 4 | Medium (8) | O (future) | AGW-WIQ-003, AGW-TOOL-009 gate | TT-24 |
 | THR-25 | T | build | Compromised dependency or CI action | 2 | 5 | Medium (10) | P | SHA pins, Dependabot, CodeQL, AGW-SEC-005/006/007 | TT-25 |
-| THR-26 | S | TB1 | DNS rebinding against a loopback gateway | 2 | 3 | Medium (6) | P | AGW-MCP-002; strict `AllowedHosts` loopback default, Compose/Helm exact host configuration, untrusted forwarded-host ignored, unlisted host returns 400; MCP Origin rejection still pending | TT-26 |
+| THR-26 | S | TB1 | DNS rebinding against a loopback gateway | 2 | 3 | Medium (6) | M | AGW-MCP-002; strict `AllowedHosts` loopback default, Compose/Helm exact host configuration, untrusted forwarded-host ignored, unlisted host returns 400; `/mcp` Origin must match request or canonical PublicBaseUrl origin, foreign/opaque rejected 403 | TT-26 |
 | THR-27 | S/T | TB10 | Authorization-code injection or state replay | 2 | 4 | Medium (M) | M | PKCE S256, one-time state, `form_post` | TT-27 |
 | THR-28 | E | TB3 | Disabled user keeps access through cached tokens | 3 | 3 | Medium (9) | P | AGW-AUTH-004; Mode A revoke | TT-28 |
 | THR-29 | I | TB2 | Every admin can read every approval’s decrypted arguments | 3 | 3 | Medium (9) | O | AGW-SEC-001 (Approver/Auditor scoping) | TT-29 |

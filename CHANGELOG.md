@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Added MCP Origin validation middleware: browser-originated `/mcp` requests with foreign, malformed, opaque `null` or multi-value Origin return `403 forbidden_origin`, while configured canonical PublicBaseUrl origin, exact request origin, and non-browser requests without Origin continue to bearer authentication. Added Security integration covering all five cases. Backend 113 tests (72 Security); mark THR-26 mitigated/TT-26 Exists and coverage 11/10/10; update DEPLOYMENT, inventory, counts/evidence and changelog.
+
 - Hardened Host filtering for DNS rebinding: server `AllowedHosts` defaults to exact loopback hosts instead of `*`; unlisted Host returns 400. Compose forwards configurable `AllowedHosts` (default loopback); Helm appends configured ingress hosts and sets readiness/liveness probe Host headers to localhost. Added Security integration proving unlisted Host 400, allowed loopback 200 and untrusted X-Forwarded-Host cannot override. Backend 112 tests (71 Security); update DEPLOYMENT/.env example, THR-26/TT-26 partial, coverage 10/11/10, inventory and changelog. Origin rejection still pending.
 
 - Restricted `GraphMicrosoft365Provider` to global `graph.microsoft.com/v1.0` until sovereign authority/token scope alignment exists. Token acquisition only requests global Graph scope, so sovereign hosts could previously reach provider validation despite mismatched resource. Added 8-case Security Theory rejecting sovereign, lookalike, HTTP, beta, userinfo and query URLs with `provider_configuration_error` before network. Backend 111 tests (70 Security); update TOKEN_SECURITY sovereign gap, TT-16 partial/coverage, inventory, counts/evidence and changelog.

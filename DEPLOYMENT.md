@@ -130,6 +130,9 @@ Environment variables use double underscores for configuration sections. See
   headers receive `400`. Compose forwards an `AllowedHosts` override from `.env` (default loopback).
   The Helm chart appends configured `ingress.hosts` to the loopback list and sets probe Host headers
   to `localhost`. Add every public hostname when serving behind a reverse proxy; never use `*`.
+  Browser-originated `/mcp` requests additionally require `Origin` to match the request origin or
+  configured canonical `Gateway:PublicBaseUrl` origin; foreign or opaque `null` origins receive
+  `403`. Non-browser MCP clients omit `Origin`.
 - **Storage:** `Gateway__DataDirectory=/data` (or mount that path) and optionally
   `ConnectionStrings__Gateway`. Back up SQLite + `<DataDirectory>/keys` together. Startup applies
   versioned EF Core migrations and enables SQLite WAL; the generated default connection string
