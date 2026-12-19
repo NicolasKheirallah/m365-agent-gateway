@@ -270,7 +270,7 @@ test.describe('Agent Gateway admin console', () => {
     await expect(page.locator('.matrix-table')).toContainText('Not implemented');
     await expect(page.locator('.matrix-table')).toContainText(/exercised by automated tests/i);
     await expect(page.getByText('Maintainer live validation does not replace your deployment check')).toBeVisible();
-    await expect(page.getByText(/The Teams channel write tool, Work IQ, MFA\/CA denial paths, and other tenants remain live-unverified/)).toBeVisible();
+    await expect(page.getByText(/Broader Teams workflows beyond one channel message, Work IQ, MFA\/CA denial paths, and other tenants remain live-unverified/)).toBeVisible();
 
     await goTo(page, 'Settings');
     await expect(page.getByText('Read-only runtime settings')).toBeVisible();

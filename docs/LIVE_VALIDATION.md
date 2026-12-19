@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Four sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Six sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -222,3 +222,35 @@ live-unverified. Overall status remains **not production-ready**.
   **ClientAssertionFile**. Only **ManagedIdentity** remains live-unverified because no Azure
   managed-identity endpoint exists on this non-Azure workstation. Tool coverage remains ten of
   eleven (only `m365_post_teams_message` unexercised). Overall **not production-ready**.
+
+
+## Sixth run — approval-gated Teams channel write via Mode A (2026-12-19, 01:27–01:35 UTC)
+
+- **Setup:** dedicated ephemeral single app with one loopback Mode A callback and only the
+  delegated `ChannelMessage.Send` permission (plus OIDC scopes). Gateway ran isolated on loopback
+  5096 with fresh SQLite data, built-in policy engine, Mode A enabled, and one agent/policy
+  exposing only `m365_post_teams_message` with a write policy requiring approval. Real Entra
+  consent requested exactly `ChannelMessage.Send openid profile offline_access` and issued a
+  one-time Mode A session.
+- **Target:** an existing, clearly labeled private test team's General channel already visible to
+  the operator (team/channel identifiers were held only in mode-`0600` `/tmp` files and are not
+  reproduced here). The synthetic message text was: `M365 Agent Gateway live validation 2026-12-19
+  — synthetic Teams channel write test. Safe to delete.`
+- **Observed chain:** official TypeScript MCP SDK `tools/list` returned exactly
+  `m365_post_teams_message`. First call returned `approval_required` with a pending approval bound
+  to the exact tool/arguments; admin approval returned `200`; the exact retry returned
+  `status=completed`, `ok=true`, `isError=false`, data keys `accepted`, `messageId`, `submittedAt`
+  with a non-empty message ID. A separate delegated Graph read found the synthetic message in the
+  channel. No duplicate write was attempted.
+- **Integrity and cleanup:** audit chain valid with 11 events (`approval.requested`,
+  `approval.approved`, `approval.completed`, two tool invocations, delegated issue/revoke, config);
+  approval consumed; session revoked `200`, encrypted cache/account length zero, zero JWT markers
+  in audit/data files and no persisted tokens. Ephemeral app deleted (`204`; zero remaining apps or
+  service principals); gateway stopped; all temp secrets/headers/data/scripts removed; Chrome
+  restored. A best-effort Graph DELETE of the test message returned `404 NotFound`; the single
+  synthetic message remains in the private test channel and is safe for the operator to delete.
+- **Coverage:** **all eleven reviewed catalog tools** have now been live-exercised at least once
+  (Mode A, OBO, or application mode). Remaining limits are breadth, not a wholly unexercised tool:
+  one channel message only (no replies/attachments/edits/deletes), other tenants, CA/MFA/consent
+  denial, expiry sweep, managed identity, Work IQ, local-LLM hosts, and multi-node/runtime
+  deployment remain live-unverified. Overall status remains **not production-ready**.

@@ -54,7 +54,7 @@ export function DiagnosticsPage() {
       />
       {diagnostics.error && diagnostics.data && <ErrorPanel title="Refresh failed — showing last loaded diagnostics" message={diagnostics.error} onRetry={diagnostics.reload} />}
       <NoticeBar intent="info" title="Maintainer live validation does not replace your deployment check">
-        On 2026-12-19 maintainers live-validated Mode A, Entra JWT validation, On-Behalf-Of exchange, application-permission Graph reads, ten of eleven Graph tools, one approval-gated self-email per delegated flow, and immediate revocation in a private test tenant; see <code>docs/LIVE_VALIDATION.md</code>. This is <strong>reference evidence for the codebase, not validation of this deployment</strong>. The Teams channel write tool, Work IQ, MFA/CA denial paths, and other tenants remain live-unverified. Run your own credentialed validation for this deployment before exposing tenant data.
+        On 2026-12-19 maintainers live-validated Mode A, Entra JWT validation, On-Behalf-Of exchange, application-permission Graph reads, all eleven reviewed Graph tools including approval-gated self-email and one approval-gated Teams channel message in a private test tenant; see <code>docs/LIVE_VALIDATION.md</code>. This is <strong>reference evidence for the codebase, not validation of this deployment</strong>. Broader Teams workflows beyond one channel message, Work IQ, MFA/CA denial paths, and other tenants remain live-unverified. Run your own credentialed validation for this deployment before exposing tenant data.
       </NoticeBar>
       <div className="diagnostic-meta">
         <span>

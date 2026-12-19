@@ -121,6 +121,16 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Focused recent-change review fixes: filtered delegated sessions no longer display previous rows while a new filter request is loading or after it fails (shared `useAsync` supports clear-on-dependency-change; deferred-rejection Vitest added); audit download removes its anchor in `finally`, defers blob URL revocation for browser consumption, and uses an RFC 6266/5987-safe filename parser (tested with `filename*`, quoted semicolons, literal percent, path/control stripping and malformed values); audit export count/rows share one SQLite read transaction snapshot for consistent `totalMatching`/`exported`/`truncated` metadata; export filename timestamp uses InvariantCulture; export activity status clears when filters change/refresh; stale evidence counts/categories/unverified credential lists reconciled (22 Vitest, 77 backend; only ManagedIdentity remains live-unverified credential kind).
 
+- Sixth private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): approval-gated
+  `m365_post_teams_message` with only delegated `ChannelMessage.Send` (+OIDC). First call
+  `approval_required`; admin approval `200`; exact retry `completed` with `accepted`, non-empty
+  `messageId`, `submittedAt`; independent delegated Graph read found the synthetic message in a
+  clearly labeled private test team General channel. Audit chain valid with 11 events, approval
+  consumed, session revoked/cache zeroed, zero JWT markers/persisted tokens; ephemeral app deleted
+  (`204`, zero residual app/SP), temp secrets/data removed. Graph DELETE returned `404 NotFound`,
+  so the single synthetic message remains for operator cleanup. **All eleven reviewed tools are
+  now live-exercised**; Teams write coverage is one message only (no replies/attachments/edits/deletes).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported
