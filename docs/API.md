@@ -136,6 +136,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /approvals/{id}` (decrypted arguments) | Yes | Yes | No (`403`) | No (`403`) |
 | `POST /approvals/{id}/approve` and `/reject` | Yes | Yes | No (`403`) | No (`403`) |
 | `GET /audit`, `/audit/export`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
+| `GET /controls` (emergency control state) | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
 | All other `/api/admin/*` reads and all mutations (policies, agent create/update/revoke/rotate-key, connections, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) | No (`403`) |
 
@@ -153,9 +154,9 @@ priority and receives only its highest role claim. The console stores its creden
 | `GET /session` | Current admin identity, role, environment, version |
 | `GET /overview` | Metrics, providers, recent activity/denials, cost disclosure, pending approvals |
 | `GET /agents` | Agent views (no raw keys) |
-| `POST /agents` | Create agent; response includes one-time `apiKey` and warning |
+| `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide Mode A behaviour) |
 | `GET /agents/{id}` | Agent detail |
-| `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding, enhanced-audit switch |
+| `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding, enhanced-audit switch. Omitting `allowedUserObjectIds` keeps the stored list; an explicit `[]` clears it |
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
 | `POST /agents/{id}/rotate-key` | Rotate and return new key once |
 | `GET /connections` | Connection views including credential-configured status and active agent count |
@@ -179,6 +180,8 @@ priority and receives only its highest role claim. The console stores its creden
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |
 | `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections |
 | `GET /settings` | Read-only settings and metering disclosure |
+| `GET /controls` | Emergency control state (see below). Administrator or Auditor |
+| `PUT /controls` | Change the freeze, read-only mode, or disabled-tool list under optimistic concurrency. Administrator only |
 
 ### Policy document (strict JSON)
 
@@ -226,6 +229,43 @@ Content-Type: application/json
 
 Response includes `valid`, `error` (safe schema path, no secret values), `tool`, and
 `executed: false`.
+
+### Emergency controls
+
+`GET /api/admin/controls` returns `{ frozen, readOnly, disabledTools[], version, updatedAt, updatedBy, tools[] }`,
+where `tools[]` is the reviewed catalogue (`name`, `title`, `operation`). A gateway that has never changed
+its controls reports `version: 0`.
+
+`PUT /api/admin/controls` takes `{ frozen, readOnly, disabledTools[], expectedVersion }`. Send the
+`version` you read; a different current version returns `409 version_conflict` and changes nothing.
+Unknown tool names return `400 unknown_tool`. Saving the current state is a no-op: no new version and no
+audit row. A real change commits the new state, the version bump and a `gateway.controls_changed` audit
+event (metadata: `frozen`, `readOnly`, `disabledTools`, `previousVersion`, `version`) in one transaction.
+
+Enforcement, all before policy evaluation so that it holds while OPA is unavailable:
+
+| Control | Effect | Denial `reasonCode` |
+|---|---|---|
+| `frozen` | `tools/list` is empty; every call is refused | `gateway_frozen` |
+| `readOnly` | Write-operation tools are hidden and refused; reads continue | `gateway_read_only` |
+| `disabledTools` | Named tools are hidden and refused; others continue | `tool_disabled` |
+| Unreadable state | Treated as frozen (fail closed); also refused with `gateway_controls_unavailable` if the read itself fails | `gateway_frozen` / `gateway_controls_unavailable` |
+
+The control state is checked again after downstream token acquisition and before an approved write
+consumes its approval, so a freeze committed during the call refuses the write and leaves the approval
+unconsumed for a later decision.
+
+Each gateway process caches the state and re-reads it at most 2 seconds after a change, so a change made
+on one replica reaches the others within that window.
+
+### Mode A user assignment
+
+Each agent may carry `allowedUserObjectIds`, a list of Entra user object IDs (GUIDs only; group IDs are not
+supported). Sign-in (`POST /oauth/delegated/callback`) and every use of an existing delegated session must
+pass both this list and the global `Gateway:DelegatedOAuth:AllowedUserObjectIds` list, when each is
+non-empty. A user outside the agent list is refused with reason `user_not_assigned` (sign-in audit event
+`delegated.authorization_failed`; existing sessions fail with `auth.failure`). An unreadable stored list
+denies all users.
 
 ## Health endpoints
 

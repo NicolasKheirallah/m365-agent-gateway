@@ -7,6 +7,7 @@ using M365Gateway.Core.Auth;
 using M365Gateway.Core.Policy;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Security;
@@ -24,7 +25,8 @@ public sealed record AgentDraft(
     IReadOnlyList<string>? AllowedTools,
     IReadOnlyList<string>? AllowedTenants,
     string? EntraClientId,
-    bool EnhancedAudit);
+    bool EnhancedAudit,
+    IReadOnlyList<string>? AllowedUserObjectIds = null);
 
 public sealed record AgentUpdateDraft(
     string Name,
@@ -35,7 +37,10 @@ public sealed record AgentUpdateDraft(
     IReadOnlyList<string>? AllowedTools,
     IReadOnlyList<string>? AllowedTenants,
     string? EntraClientId,
-    bool EnhancedAudit);
+    bool EnhancedAudit,
+    IReadOnlyList<string>? AllowedUserObjectIds = null);
+
+public sealed record GatewayControlsDraft(bool Frozen, bool ReadOnly, IReadOnlyList<string> DisabledTools, int ExpectedVersion);
 
 public sealed record RegistryResult<T>(bool Success, T? Value, IReadOnlyList<string> Errors, string? ErrorCode = null)
     where T : class
@@ -59,7 +64,8 @@ public sealed partial class RegistryService(
     GatewayDbContext db,
     TimeProvider timeProvider,
     IAuditService audit,
-    IOptions<GatewaySettings> settings) : IDisposable
+    IOptions<GatewaySettings> settings,
+    GatewayControlStateService controlState) : IDisposable
 {
     [GeneratedRegex("^[a-z][a-z0-9-]{2,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex PolicyNamePattern();
@@ -88,6 +94,7 @@ public sealed partial class RegistryService(
         var policy = await db.Policies.FirstOrDefaultAsync(p => p.Id == draft.PolicyId && p.IsActive, ct);
         ValidateAgentCommon(draft.Name, draft.Description, draft.Owner, draft.ClientType, draft.EntraClientId, connection, policy, errors);
         var (tools, tenants) = ValidateAgentAssignments(draft.AllowedTools, draft.AllowedTenants, connection, errors);
+        var userIds = NormalizeUserObjectIds(draft.AllowedUserObjectIds, errors);
         if (connection?.AuthenticationMode == AuthenticationMode.OnBehalfOf && string.IsNullOrWhiteSpace(draft.EntraClientId))
         {
             errors.Add("EntraClientId is required for an On-Behalf-Of connection.");
@@ -111,6 +118,7 @@ public sealed partial class RegistryService(
             PolicyId = policy.Id,
             AllowedToolsJson = JsonSerializer.Serialize(tools),
             AllowedTenantsJson = JsonSerializer.Serialize(tenants),
+            AllowedUserObjectIdsJson = JsonSerializer.Serialize(userIds),
             EntraClientId = NormalizeGuidNullable(draft.EntraClientId),
             KeyHash = AgentKeyService.HashKey(rawKey),
             KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey),
@@ -152,6 +160,8 @@ public sealed partial class RegistryService(
         var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == draft.PolicyId && p.IsActive, ct);
         ValidateAgentCommon(draft.Name, draft.Description, draft.Owner, draft.ClientType, draft.EntraClientId, connection, policy, errors);
         var (tools, tenants) = ValidateAgentAssignments(draft.AllowedTools, draft.AllowedTenants, connection, errors);
+        // A null list leaves the stored assignments unchanged. Clearing them requires an explicit empty list.
+        var userIds = draft.AllowedUserObjectIds is null ? null : NormalizeUserObjectIds(draft.AllowedUserObjectIds, errors);
         if (connection?.AuthenticationMode == AuthenticationMode.OnBehalfOf && string.IsNullOrWhiteSpace(draft.EntraClientId))
         {
             errors.Add("EntraClientId is required for an On-Behalf-Of connection.");
@@ -169,6 +179,10 @@ public sealed partial class RegistryService(
         agent.PolicyId = policy!.Id;
         agent.AllowedToolsJson = JsonSerializer.Serialize(tools);
         agent.AllowedTenantsJson = JsonSerializer.Serialize(tenants);
+        if (userIds is not null)
+        {
+            agent.AllowedUserObjectIdsJson = JsonSerializer.Serialize(userIds);
+        }
         var previousEntraClientId = agent.EntraClientId;
         var nextEntraClientId = NormalizeGuidNullable(draft.EntraClientId);
         agent.EntraClientId = nextEntraClientId;
@@ -519,6 +533,104 @@ public sealed partial class RegistryService(
         {
             errors.Add("EntraClientId must be a valid application GUID when provided.");
         }
+    }
+
+    /// <summary>
+    /// Changes the emergency switches under optimistic concurrency. The audit row and the new version
+    /// commit in one transaction; the cache is invalidated only after that commit. An unchanged
+    /// request writes nothing and records no audit event.
+    /// </summary>
+    public async Task<RegistryResult<GatewayControlSnapshot>> UpdateGatewayControlsAsync(GatewayControlsDraft draft, string adminId, CancellationToken ct)
+    {
+        var requested = (draft.DisabledTools ?? [])
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (requested.Length > 64) return RegistryResult<GatewayControlSnapshot>.Fail("validation_error", "At most 64 tools can be disabled at once.");
+        var unknown = requested.Where(name => !ToolCatalog.TryGet(name, out _)).ToArray();
+        if (unknown.Length > 0)
+        {
+            return RegistryResult<GatewayControlSnapshot>.Fail("unknown_tool", $"Unknown tool name(s): {string.Join(", ", unknown)}.");
+        }
+        var normalized = requested.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        var now = timeProvider.GetUtcNow();
+
+        var result = await audit.ExecuteSerializedAsync(async serializedCt =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
+            var row = await db.GatewayControlStates.FirstOrDefaultAsync(c => c.Id == GatewayControlStateEntity.SingletonId, serializedCt);
+            var current = row is null ? GatewayControlSnapshot.Unchanged : GatewayControlSnapshot.FromEntity(row);
+            if (draft.ExpectedVersion != current.Version)
+            {
+                return RegistryResult<GatewayControlSnapshot>.Fail("version_conflict", $"Version conflict: expected {draft.ExpectedVersion}, current version is {current.Version}. Reload and retry.");
+            }
+
+            // An absent row reads as Unchanged, so an all-default request against it is also a no-op.
+            var unchanged = current.Frozen == draft.Frozen &&
+                            current.ReadOnly == draft.ReadOnly &&
+                            current.DisabledTools.OrderBy(name => name, StringComparer.Ordinal).SequenceEqual(normalized, StringComparer.Ordinal);
+            if (unchanged)
+            {
+                await transaction.RollbackAsync(serializedCt);
+                return RegistryResult<GatewayControlSnapshot>.Ok(current);
+            }
+
+            if (row is null)
+            {
+                row = new GatewayControlStateEntity { Id = GatewayControlStateEntity.SingletonId };
+                db.GatewayControlStates.Add(row);
+            }
+            row.Frozen = draft.Frozen;
+            row.ReadOnly = draft.ReadOnly;
+            row.DisabledToolsJson = JsonSerializer.Serialize(normalized);
+            row.Version = current.Version + 1;
+            row.UpdatedAt = now;
+            row.UpdatedBy = adminId;
+            await db.SaveChangesAsync(serializedCt);
+
+            await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "gateway.controls_changed",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                Outcome = "changed",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["frozen"] = draft.Frozen ? "true" : "false",
+                    ["readOnly"] = draft.ReadOnly ? "true" : "false",
+                    ["disabledTools"] = string.Join(",", normalized),
+                    ["previousVersion"] = current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["version"] = row.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+            }, serializedCt);
+            await transaction.CommitAsync(serializedCt);
+            return RegistryResult<GatewayControlSnapshot>.Ok(new GatewayControlSnapshot(
+                draft.Frozen, draft.ReadOnly, normalized.ToHashSet(StringComparer.Ordinal), row.Version, now, adminId));
+        }, ct);
+
+        if (result.Success) controlState.Invalidate();
+        return result;
+    }
+
+    private static List<string> NormalizeUserObjectIds(IReadOnlyList<string>? ids, List<string> errors)
+    {
+        var values = (ids ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).ToList();
+        if (values.Count > 100) errors.Add("An agent can be assigned at most 100 user object IDs.");
+        var normalized = new List<string>();
+        var invalid = false;
+        foreach (var value in values)
+        {
+            if (!Guid.TryParse(value, out var guid) || guid == Guid.Empty)
+            {
+                invalid = true;
+                continue;
+            }
+            var text = guid.ToString();
+            if (!normalized.Contains(text, StringComparer.Ordinal)) normalized.Add(text);
+        }
+        if (invalid) errors.Add("AllowedUserObjectIds must contain only Entra user object IDs (GUIDs).");
+        return normalized;
     }
 
     private static (List<string> Tools, List<string> Tenants) ValidateAgentAssignments(

@@ -13,6 +13,7 @@ using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Observability;
 using M365Gateway.Infrastructure.Policy;
@@ -52,11 +53,24 @@ public sealed class ToolExecutionPipeline(
     IProviderRegistry providerRegistry,
     TimeProvider timeProvider,
     IOptions<GatewaySettings> settings,
+    GatewayControlStateService controlState,
     ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
 {
     public async Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(principal.AgentId) || principal.IsAdministrator) return [];
+
+        GatewayControlSnapshot controls;
+        try
+        {
+            controls = await controlState.GetAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError("Emergency control state could not be read ({ErrorType}); listing no tools.", ex.GetType().Name);
+            return [];
+        }
+        if (controls.Frozen) return [];
 
         var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == principal.AgentId, cancellationToken);
         if (agent is null || agent.Status != AgentStatus.Active) return [];
@@ -106,7 +120,10 @@ public sealed class ToolExecutionPipeline(
             if (!hasPotentialAllowRule) continue;
             result.Add(tool);
         }
-        return result.OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
+        return result
+            .Where(t => !controls.DisabledTools.Contains(t.Name) && !(controls.ReadOnly && t.Operation == ToolOperation.Write))
+            .OrderBy(t => t.Name, StringComparer.Ordinal)
+            .ToArray();
     }
 
     public async Task<ToolResultEnvelope> ExecuteAsync(
@@ -249,6 +266,16 @@ public sealed class ToolExecutionPipeline(
             return await FinishAsync(
                 ToolResultStatuses.Denied,
                 new ToolError("policy_denied", "The operation was denied by gateway policy.", "policy", new Dictionary<string, string> { ["reasonCode"] = reason }),
+                null, null, "gateway", false, null, "denied");
+        }
+
+        async Task<ToolResultEnvelope> DenyControlAsync(string code, string message, string decision = "not_evaluated")
+        {
+            policyDecision = decision;
+            reasonCode = code;
+            return await FinishAsync(
+                ToolResultStatuses.Denied,
+                new ToolError(code, message, "gateway_control"),
                 null, null, "gateway", false, null, "denied");
         }
 
@@ -400,6 +427,27 @@ public sealed class ToolExecutionPipeline(
         {
             resourceValue = resourceElement.GetString();
         }
+
+        // 4b. Emergency controls (AGW-AGT-009, AGW-POL-007). Checked before policy so that a freeze,
+        // read-only switch, or tool kill switch holds while the policy engine (OPA) is unavailable.
+        async Task<ToolResultEnvelope?> EnforceEmergencyControlsAsync(string decision)
+        {
+            GatewayControlSnapshot current;
+            try
+            {
+                current = await controlState.GetAsync(cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError("Emergency control state could not be read ({ErrorType}). Refusing the call.", ex.GetType().Name);
+                return await DenyControlAsync("gateway_controls_unavailable", "The gateway control state could not be read. The call was refused.", decision);
+            }
+            var denial = EmergencyControlDenial(current, tool);
+            return denial is null ? null : await DenyControlAsync(denial.Value.Code, denial.Value.Message, decision);
+        }
+
+        var controlRefusal = await EnforceEmergencyControlsAsync("not_evaluated");
+        if (controlRefusal is not null) return controlRefusal;
 
         // 5. Policy evaluation (deny-by-default contract; OPA or in-process reference engine).
         var evaluationContext = new PolicyEvaluationContext
@@ -607,6 +655,11 @@ public sealed class ToolExecutionPipeline(
             ResourceId = resourceValue,
         };
 
+        // 9a. Re-check the emergency controls. A freeze or disable that landed during token acquisition
+        // stops the call here, before any approval is consumed, so the approval stays available.
+        var lateControlRefusal = await EnforceEmergencyControlsAsync(requiresApproval ? "require_approval" : "not_evaluated");
+        if (lateControlRefusal is not null) return lateControlRefusal;
+
         // 9. Atomically consume the approved operation immediately before the provider call.
         if (approvedToConsume is not null && binding is not null)
         {
@@ -733,6 +786,23 @@ public sealed class ToolExecutionPipeline(
                 logger.LogCritical("Approval {ApprovalId} failed after consumption but could not be finalized ({ErrorType}).", approvedToConsume.Id, ex.GetType().Name);
             }
         }
+    }
+
+    private static (string Code, string Message)? EmergencyControlDenial(GatewayControlSnapshot controls, ToolDefinition tool)
+    {
+        if (controls.Frozen)
+        {
+            return ("gateway_frozen", "The gateway is frozen by an administrator. No tool calls are accepted until the freeze is lifted.");
+        }
+        if (controls.DisabledTools.Contains(tool.Name))
+        {
+            return ("tool_disabled", "This tool has been disabled by an administrator.");
+        }
+        if (controls.ReadOnly && tool.Operation == ToolOperation.Write)
+        {
+            return ("gateway_read_only", "The gateway is in read-only mode. Write operations are refused.");
+        }
+        return null;
     }
 
     private static string? StructuralDenial(

@@ -9,6 +9,7 @@ using M365Gateway.Infrastructure.Admin;
 using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Providers;
@@ -154,6 +155,7 @@ public static class DependencyInjection
         services.AddSingleton<IProviderRegistry, ProviderRegistry>();
         services.AddScoped<IToolExecutionPipeline, ToolExecutionPipeline>();
         services.AddScoped<RegistryService>();
+        services.AddSingleton<GatewayControlStateService>();
         services.AddScoped<PolicySimulationService>();
 
         return services;

@@ -16,6 +16,7 @@ public sealed class CreateAgentRequest
     public List<string>? AllowedTenants { get; set; }
     public string? EntraClientId { get; set; }
     public bool EnhancedAudit { get; set; }
+    public List<string>? AllowedUserObjectIds { get; set; }
 }
 
 public sealed class UpdateAgentRequest
@@ -29,6 +30,7 @@ public sealed class UpdateAgentRequest
     public List<string>? AllowedTenants { get; set; }
     public string? EntraClientId { get; set; }
     public bool EnhancedAudit { get; set; }
+    public List<string>? AllowedUserObjectIds { get; set; }
 }
 
 public sealed record AgentView(
@@ -55,6 +57,7 @@ public sealed record AgentView(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? LastUsedAt,
     DateTimeOffset? KeyRotatedAt,
+    IReadOnlyList<string> AllowedUserObjectIds,
     bool LiveVerified);
 
 public sealed record AgentSecretResponse(AgentView Agent, string ApiKey, string Warning);
@@ -269,3 +272,23 @@ public sealed class DelegatedSessionRevokeRequest
 {
     public string? Reason { get; set; }
 }
+
+public sealed class GatewayControlsUpdateRequest
+{
+    public bool Frozen { get; set; }
+    public bool ReadOnly { get; set; }
+    public List<string>? DisabledTools { get; set; }
+    /// <summary>Version the caller read. A mismatch returns 409 so concurrent edits are never silently merged.</summary>
+    public int ExpectedVersion { get; set; }
+}
+
+public sealed record GatewayControlToolView(string Name, string Title, string Operation);
+
+public sealed record GatewayControlsView(
+    bool Frozen,
+    bool ReadOnly,
+    IReadOnlyList<string> DisabledTools,
+    int Version,
+    DateTimeOffset? UpdatedAt,
+    string? UpdatedBy,
+    IReadOnlyList<GatewayControlToolView> Tools);

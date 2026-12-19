@@ -47,6 +47,7 @@ public sealed class GatewayAuthenticationHandler(
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly TimeSpan LastUsedWriteInterval = TimeSpan.FromMinutes(5);
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -155,6 +156,12 @@ public sealed class GatewayAuthenticationHandler(
             return await RejectAsync("delegated_session_unavailable", "delegated-session", "delegated-session");
         }
 
+        // Per-agent Mode A assignment, rechecked on every use of an existing session (after the global list).
+        if (!AgentUserAssignments.Permits(agent.AllowedUserObjectIdsJson, session.UserObjectId))
+        {
+            return await RejectAsync("user_not_assigned", "delegated-session", "delegated-session");
+        }
+
         var principal = new GatewayPrincipal
         {
             CredentialKind = CredentialKind.DelegatedSession,
@@ -170,6 +177,7 @@ public sealed class GatewayAuthenticationHandler(
             SessionId = session.Id,
             CredentialId = session.Id,
         };
+        await TouchAgentLastUsedAsync(agent.Id);
         return Success(principal,
         [
             new Claim(ClaimTypes.NameIdentifier, session.UserObjectId),
@@ -247,6 +255,7 @@ public sealed class GatewayAuthenticationHandler(
             Roles = new HashSet<string>(StringComparer.Ordinal) { GatewayRoles.Agent },
             CredentialId = agent.KeyPrefix,
         };
+        await TouchAgentLastUsedAsync(agent.Id);
         return Success(principal,
         [
             new Claim(ClaimTypes.NameIdentifier, agent.Id),
@@ -360,6 +369,7 @@ public sealed class GatewayAuthenticationHandler(
             CredentialId = validated.TokenId,
             IncomingUserAssertion = validated.RawToken,
         };
+        await TouchAgentLastUsedAsync(agent.Id);
         return Success(principal,
         [
             new Claim(ClaimTypes.NameIdentifier, validated.ObjectId),
@@ -367,6 +377,26 @@ public sealed class GatewayAuthenticationHandler(
             new Claim("agent_id", agent.Id),
             new Claim("tenant_id", validated.TenantId),
         ]);
+    }
+
+    /// <summary>
+    /// Records agent use (AGW-AGT-002). A conditional update writes at most once per agent per five minutes.
+    /// It never fails the request: a failed write is logged with the exception type only.
+    /// </summary>
+    private async Task TouchAgentLastUsedAsync(string agentId)
+    {
+        try
+        {
+            var now = timeProvider.GetUtcNow();
+            var threshold = now.Add(-LastUsedWriteInterval);
+            await db.Agents
+                .Where(a => a.Id == agentId && (a.LastUsedAt == null || a.LastUsedAt <= threshold))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.LastUsedAt, now), Context.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning("Could not record LastUsedAt for agent {AgentId} ({ErrorType}).", agentId, ex.GetType().Name);
+        }
     }
 
     private AuthenticateResult Success(GatewayPrincipal principal, IEnumerable<Claim> claims)

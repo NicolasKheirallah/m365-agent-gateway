@@ -10,6 +10,7 @@ using M365Gateway.Infrastructure.Admin;
 using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Dev;
 using M365Gateway.Infrastructure.Policy;
@@ -76,6 +77,10 @@ public static class AdminEndpoints
         admin.MapPost("/delegated-sessions/{id}/revoke", RevokeDelegatedSession);
         admin.MapGet("/diagnostics", GetDiagnostics);
         admin.MapGet("/settings", GetSettings);
+
+        // Emergency controls (AGW-AGT-009, AGW-POL-007): auditors may read the state, only administrators change it.
+        auditRead.MapGet("/controls", GetControls);
+        admin.MapPut("/controls", UpdateControls);
         return app;
     }
 
@@ -287,7 +292,8 @@ public static class AdminEndpoints
             request.AllowedTools,
             request.AllowedTenants,
             request.EntraClientId,
-            request.EnhancedAudit), AdminId(http), ct);
+            request.EnhancedAudit,
+            request.AllowedUserObjectIds), AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
             return Error(result.ErrorCode ?? "validation_failed", "The agent could not be created.", errors: result.Errors);
@@ -317,7 +323,8 @@ public static class AdminEndpoints
             request.AllowedTools,
             request.AllowedTenants,
             request.EntraClientId,
-            request.EnhancedAudit), AdminId(http), ct);
+            request.EnhancedAudit,
+            request.AllowedUserObjectIds), AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
             var status = result.ErrorCode switch
@@ -409,6 +416,7 @@ public static class AdminEndpoints
             agent.UpdatedAt,
             agent.LastUsedAt,
             agent.KeyRotatedAt,
+            ParseStrings(agent.AllowedUserObjectIdsJson),
             LiveVerified: false);
     }
 
@@ -1019,7 +1027,7 @@ public static class AdminEndpoints
             findings.Add(new FindingView("medium", "delegated_user_allowlist_disabled",
                 "Mode A delegated sign-in accepts any validated tenant user",
                 "Interactive delegated OAuth is enabled without Gateway:DelegatedOAuth:AllowedUserObjectIds. Any validated user in the connected tenant who completes consent can obtain a delegated session for any eligible delegated agent.",
-                "Configure AllowedUserObjectIds with approved Entra user object IDs where a limited user population is intended, or document an explicit risk acceptance; per-agent user assignment is not implemented."));
+                "Configure AllowedUserObjectIds with approved Entra user object IDs where a limited user population is intended, or document an explicit risk acceptance; per-agent user assignments (AllowedUserObjectIds on each agent) narrow access further but do not replace this global list."));
         }
 
         foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))
@@ -1248,6 +1256,44 @@ public static class AdminEndpoints
     }
 
     // ---------------------------------------------------------------- Helpers
+
+    // ---------------------------------------------------------------- Emergency controls
+
+    private static async Task<IResult> GetControls(GatewayControlStateService controls, CancellationToken ct)
+    {
+        var snapshot = await controls.GetAsync(ct);
+        return Results.Ok(ToControlsView(snapshot));
+    }
+
+    private static async Task<IResult> UpdateControls(
+        GatewayControlsUpdateRequest request,
+        HttpContext http,
+        RegistryService registry,
+        CancellationToken ct)
+    {
+        var result = await registry.UpdateGatewayControlsAsync(
+            new GatewayControlsDraft(request.Frozen, request.ReadOnly, request.DisabledTools ?? [], request.ExpectedVersion),
+            AdminId(http),
+            ct);
+        if (!result.Success || result.Value is null)
+        {
+            var status = result.ErrorCode == "version_conflict" ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
+            return Error(result.ErrorCode ?? "validation_failed", "The emergency controls could not be saved.", status, result.Errors);
+        }
+        return Results.Ok(ToControlsView(result.Value));
+    }
+
+    private static GatewayControlsView ToControlsView(GatewayControlSnapshot snapshot) => new(
+        snapshot.Frozen,
+        snapshot.ReadOnly,
+        snapshot.DisabledTools.OrderBy(name => name, StringComparer.Ordinal).ToArray(),
+        snapshot.Version,
+        snapshot.UpdatedAt,
+        snapshot.UpdatedBy,
+        ToolCatalog.All
+            .OrderBy(tool => tool.Name, StringComparer.Ordinal)
+            .Select(tool => new GatewayControlToolView(tool.Name, tool.Title, tool.Operation.ToString().ToLowerInvariant()))
+            .ToArray());
 
     private static IReadOnlyList<string> ParseStrings(string? json)
     {

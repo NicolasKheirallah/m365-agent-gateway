@@ -325,6 +325,11 @@ public sealed class DelegatedOAuthService(
             await AuditFailureAsync(request, "delegated_user_not_allowed", cancellationToken);
             return IssuedFail("delegated_user_not_allowed", "This Microsoft Entra user is not allowed to start a delegated session through this gateway.");
         }
+        if (!AgentUserAssignments.Permits(binding.Agent!.AllowedUserObjectIdsJson, actualUser))
+        {
+            await AuditFailureAsync(request, "user_not_assigned", cancellationToken);
+            return IssuedFail("user_not_assigned", "This Microsoft Entra user is not assigned to this agent. No delegated session was issued.");
+        }
         if (requestedPermissions.Any(p => !granted.Contains(p)))
         {
             await AuditFailureAsync(request, "delegated_consent_incomplete", cancellationToken);

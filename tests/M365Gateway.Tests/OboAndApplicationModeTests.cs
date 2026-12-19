@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Providers;
 using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Admin;
 using M365Gateway.Infrastructure.Security;
 using M365Gateway.Tests.TestSupport;
 using ModelContextProtocol.Client;
@@ -476,6 +477,70 @@ public sealed class OboAndApplicationModeTests
             Assert.Equal(1, f.Graph.Calls);
             var verify = JsonDocument.Parse(await admin.GetStringAsync("/api/admin/audit/verify"));
             Assert.True(verify.RootElement.GetProperty("valid").GetBoolean());
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Freeze_committed_while_the_exchange_is_in_flight_stops_an_approved_write_before_its_approval_is_consumed()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_send_email"], TestGatewayFactory.TestClientId);
+            await using var client = await ConnectWithBearerAsync(f.Factory, UserToken(f, TenantA));
+            var payload = new
+            {
+                to = new[] { "fixture.recipient@contoso.example" },
+                subject = "Synthetic pre-consume control fixture",
+                body_text = "This synthetic write verifies a freeze during token acquisition refuses an approved write.",
+            };
+            var first = await CallAsync(client, "m365_send_email", payload);
+            var approvalId = Assert.IsType<string>(first.Envelope.Approval?.ApprovalId);
+            using var admin = f.Factory.CreateAdminClient();
+            using var approve = await admin.PostAsJsonAsync($"/api/admin/approvals/{approvalId}/approve", new { comment = "Approved for the pre-consume control fixture." });
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+            // The freeze is committed through the same registry an administrator uses, after the pre-policy
+            // control check and while the OBO exchange is in flight (step 8), before the approval is consumed (step 9).
+            var freezeCommitted = false;
+            f.Obo.Responder = (_, _, permissions) =>
+            {
+                using var scope = f.Factory.Services.CreateScope();
+                var registry = scope.ServiceProvider.GetRequiredService<RegistryService>();
+                var result = registry.UpdateGatewayControlsAsync(new GatewayControlsDraft(true, false, [], 0), "fixture-admin", CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                freezeCommitted = result.Success;
+                return RecordingOnBehalfOfTokenProvider.Success(permissions);
+            };
+
+            var refused = await CallAsync(client, "m365_send_email", payload);
+            Assert.True(freezeCommitted);
+            Assert.False(refused.Envelope.Ok);
+            Assert.Equal("gateway_frozen", refused.Envelope.Error?.Code);
+            Assert.Equal(0, f.Graph.Calls);
+
+            // The refused write did not consume its approval.
+            using (var detail = JsonDocument.Parse(await admin.GetStringAsync($"/api/admin/approvals/{approvalId}")))
+            {
+                Assert.Equal("approved", detail.RootElement.GetProperty("approval").GetProperty("status").GetString());
+            }
+
+            // Lifting the freeze lets the same approval run exactly once.
+            f.Obo.Responder = null;
+            using (var scope = f.Factory.Services.CreateScope())
+            {
+                var registry = scope.ServiceProvider.GetRequiredService<RegistryService>();
+                var lifted = await registry.UpdateGatewayControlsAsync(new GatewayControlsDraft(false, false, [], 1), "fixture-admin", CancellationToken.None);
+                Assert.True(lifted.Success, lifted.ErrorCode);
+            }
+            var retry = await CallAsync(client, "m365_send_email", payload);
+            Assert.True(retry.Envelope.Ok, retry.Text);
+            Assert.Equal(1, f.Graph.Calls);
         }
         finally
         {

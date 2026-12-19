@@ -156,6 +156,35 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    not establish live Entra/Microsoft 365 behavior, managed identity acquisition, HSM/KMS custody,
    multi-node coordination or production approval.
 
+## Emergency controls
+
+Use these to stop agent activity without a deploy. They need an Administrator credential
+(`Authorization: Bearer <admin key or Entra admin token>`) and work while OPA is down. See
+[API.md](API.md#emergency-controls).
+
+1. Read the current state and its `version`: `GET $GATEWAY/api/admin/controls`.
+2. Change it with that version: `PUT $GATEWAY/api/admin/controls` with
+   `{ "frozen": true, "readOnly": false, "disabledTools": [], "expectedVersion": <version> }`.
+   A `409 version_conflict` means someone else changed it; read again before retrying.
+3. Lift the freeze the same way with `"frozen": false`. A saved state equal to the current one changes nothing.
+
+| Goal | Setting |
+|---|---|
+| Stop every tool call | `frozen: true` |
+| Allow reads, refuse writes | `readOnly: true` |
+| Stop one tool only | add its name to `disabledTools` (see `GET /api/admin/tools`) |
+
+Each real change is audited as `gateway.controls_changed` with the resulting state and the previous version.
+A refused call is audited with `reasonCode` `gateway_frozen`, `gateway_read_only`, `tool_disabled`, or
+`gateway_controls_unavailable`. Other gateway processes apply a change within 2 seconds. If the stored
+control state cannot be parsed, the gateway treats itself as frozen until an administrator saves a valid
+state.
+
+Related signals: `Agents.LastUsedAt` is recorded on successful agent authentication, at most once per
+5 minutes per agent. It is a last-seen indicator for finding idle agents, not a usage counter. Per-agent
+Mode A user assignment is set with `allowedUserObjectIds` on the agent and is refused with
+`user_not_assigned` at sign-in and on existing sessions.
+
 ## Change management
 
 - Policies are versioned. Save a new version with a change note; old versions stay in history and
