@@ -20,13 +20,15 @@ public static partial class ResponseSanitizer
     {
         "accesstoken", "refreshtoken", "idtoken", "clientsecret", "clientassertion",
         "authorization", "password", "setcookie", "cookie", "apikey", "secret", "bearertoken",
-        "connectionstring", "privatekey",
+        "connectionstring", "privatekey", "privatekeypem", "clientcertificate", "certificatepassword",
+        "sharedsecret", "encryptionkey", "signingkey",
     };
 
     private static readonly HashSet<string> ContentKeys = new(StringComparer.Ordinal)
     {
-        "body", "bodypreview", "bodytext", "htmlbody", "textbody", "rawcontent", "uniquebody",
-        "contentbytes", "content", "attachments", "downloadurl",
+        "body", "bodypreview", "bodytext", "bodycontent", "htmlbody", "textbody", "rawbody",
+        "rawcontent", "uniquebody", "contentbytes", "content", "contentbody", "mimecontent",
+        "encryptedcontent", "attachments", "attachment", "downloadurl",
     };
 
     [GeneratedRegex(@"(?i)\bBearer\s+[A-Za-z0-9\-._~+/]+=*", RegexOptions.CultureInvariant)]

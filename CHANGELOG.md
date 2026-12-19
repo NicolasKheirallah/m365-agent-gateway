@@ -251,6 +251,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- Expanded response sanitizer key defense-in-depth: sensitive keys now also strip privatekeypem/clientcertificate/certificatepassword/sharedsecret/encryptionkey/signingkey; content keys also strip bodycontent/rawbody/contentbody/mimecontent/encryptedcontent/singular attachment. Regression fixture asserts all are removed. 117 backend tests (75 Security); no count change.
+
 - Extended approval-capacity persistence regression: after filling one agent to 20 and rejecting its 21st, a distinct second seeded agent can still create a pending request, proving capacity is per-agent. No count change (117 tests / Security 75); docs verifiers pass.
 
 - Added normalized `uniquebody` to response sanitizer content-key stripping and extended regression fixture to confirm Graph-style uniqueBody objects are removed. 117 backend tests (75 Security) pass; no count change.

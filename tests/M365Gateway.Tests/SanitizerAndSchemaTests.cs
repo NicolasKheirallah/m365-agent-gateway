@@ -17,6 +17,9 @@ public sealed class SanitizerAndSchemaTests
             access_token = "secret-access",
             refreshToken = "secret-refresh",
             client_secret = "secret-client",
+            clientCertificate = "secret-certificate",
+            certificatePassword = "secret-certificate-password",
+            sharedSecret = "secret-shared",
             nested = new
             {
                 password = "secret-password",
@@ -29,6 +32,11 @@ public sealed class SanitizerAndSchemaTests
             body_text = "private body text snake",
             htmlBody = "private html body",
             rawContent = "private raw content",
+            mimeContent = "private mime content",
+            encryptedContent = "private encrypted content",
+            bodyContent = "private body content",
+            rawBody = "private raw body",
+            attachment = "private singular attachment",
             uniqueBody = new { contentType = "text", content = "private unique body" },
             attachments = new[] { "private attachment" },
             contentBytes = "cHJpdmF0ZQ==",
@@ -45,12 +53,20 @@ public sealed class SanitizerAndSchemaTests
         Assert.False(sanitized.TryGetProperty("access_token", out _));
         Assert.False(sanitized.TryGetProperty("refreshToken", out _));
         Assert.False(sanitized.TryGetProperty("client_secret", out _));
+        Assert.False(sanitized.TryGetProperty("clientCertificate", out _));
+        Assert.False(sanitized.TryGetProperty("certificatePassword", out _));
+        Assert.False(sanitized.TryGetProperty("sharedSecret", out _));
         Assert.False(sanitized.TryGetProperty("body", out _));
         Assert.False(sanitized.TryGetProperty("bodyPreview", out _));
         Assert.False(sanitized.TryGetProperty("bodyText", out _));
         Assert.False(sanitized.TryGetProperty("body_text", out _));
         Assert.False(sanitized.TryGetProperty("htmlBody", out _));
         Assert.False(sanitized.TryGetProperty("rawContent", out _));
+        Assert.False(sanitized.TryGetProperty("mimeContent", out _));
+        Assert.False(sanitized.TryGetProperty("encryptedContent", out _));
+        Assert.False(sanitized.TryGetProperty("bodyContent", out _));
+        Assert.False(sanitized.TryGetProperty("rawBody", out _));
+        Assert.False(sanitized.TryGetProperty("attachment", out _));
         Assert.False(sanitized.TryGetProperty("uniqueBody", out _));
         Assert.False(sanitized.TryGetProperty("attachments", out _));
         Assert.False(sanitized.TryGetProperty("contentBytes", out _));
