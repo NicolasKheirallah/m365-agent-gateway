@@ -165,6 +165,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Eleventh supplemental live validation (`docs/LIVE_VALIDATION.md`): request-only authorize state; direct POST callback with real state + `error=access_denied` returned HTTP 400 cancellation/denied page; request row `ConsumedAt` non-null and `ProtectedPkceVerifier` length 0 atomically; zero sessions; audit chain valid 6 events including authorization requested/failed; zero JWT markers; ephemeral app (no SP/secret) deleted (`204`, zero residual app), temp config/data removed. No browser consent/exchange or tenant side effect. Confirms Round 42 consumption-scrub change live for denied callbacks.
 
+- The one-minute maintenance worker now also prunes authorization-request metadata rows whose expiry is more than 24 hours past (`PruneStaleAuthorizationRequestsAsync`), bounding abandoned-sign-in metadata even when no new authorization request starts; existing opportunistic start-time prune remains. Extended expiry-maintenance fixture to advance 25 hours after verifier scrub and assert the stale row is deleted (81 backend tests pass; live worker pruning of 24h-old rows not re-run).
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

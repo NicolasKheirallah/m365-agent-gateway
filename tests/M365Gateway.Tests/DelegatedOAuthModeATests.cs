@@ -565,6 +565,9 @@ public sealed class DelegatedOAuthModeATests
             var expiredRequest = await db.DelegatedOAuthRequests.AsNoTracking().SingleAsync(r => r.Id == pendingRequestId);
             Assert.Equal(string.Empty, expiredRequest.ProtectedPkceVerifier);
             Assert.Null(expiredRequest.ConsumedAt);
+            f.Factory.Clock.Advance(TimeSpan.FromHours(25));
+            Assert.True(await oauth.PruneStaleAuthorizationRequestsAsync(CancellationToken.None) >= 1);
+            Assert.Null(await db.DelegatedOAuthRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == pendingRequestId));
         }
         var statuses = (await GetSessionsAsync(f.Factory)).ToDictionary(
             s => s.GetProperty("id").GetString()!,

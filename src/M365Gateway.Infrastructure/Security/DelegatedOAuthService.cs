@@ -568,6 +568,18 @@ public sealed class DelegatedOAuthService(
     }
 
     /// <summary>
+    /// Bounded retention for non-secret authorization-request metadata after expiry. Runs from
+    /// maintenance so a burst of abandoned sign-ins is pruned even if no new request starts.
+    /// </summary>
+    public async Task<int> PruneStaleAuthorizationRequestsAsync(CancellationToken cancellationToken)
+    {
+        var cutoff = timeProvider.GetUtcNow().AddHours(-24);
+        return await db.DelegatedOAuthRequests
+            .Where(r => r.ExpiresAt < cutoff)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Computes the delegated scopes to request at Entra: only tools assigned to the agent that
     /// the active policy can allow in Delegated mode and that have a configured rate limit/category.
     /// User/resource/time constraints are evaluated at execution time later.

@@ -374,8 +374,9 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
   consumption live-confirmed in the eleventh validation run). The one-minute
   maintenance worker clears verifiers from unconsumed expired/abandoned requests as soon as it
   observes expiry (live-confirmed in the tenth validation run); non-secret request metadata remains
-  for one-time state replay audit and is pruned after 24 hours beyond expiry opportunistically
-  on new starts.
+  for one-time state replay audit and is pruned once more than 24 hours beyond expiry by the
+  same maintenance worker (and opportunistically when new requests start), so abandoned sign-ins
+  are bounded even if no new request begins.
 
 ## Token and secret handling checklist
 
