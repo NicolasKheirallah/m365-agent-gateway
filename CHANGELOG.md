@@ -153,6 +153,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 - Approval decision history is now server-side paginated: `GET /api/admin/approvals` accepts optional `agentId`, `limit` (1–200, default 100) and `offset`, plus `status=processed` for all non-pending decisions (approved awaiting execution, rejected, completed, expired, cancelled, indeterminate). Approvals console loads decided history in 50-row steps with “Load more history” up to 200, pending and history both request 50 rows and offer Load more up to 200; pending queue remains approval-first and empty when no requests are waiting; E2E approval workflows pass.
 
+- Eighth private-tenant Mode A validation (`docs/LIVE_VALIDATION.md`): five-minute session TTL from real Entra consent; pre-expiry profile tool completed with encrypted cache and MSAL account id present; at expiry old session token rejected `401`, admin view reported `expired`; background maintenance scrub emptied cache/account id 43 s after expiry while retaining metadata/`RevokedAt=null`; audit chain valid with 8 events including session issued, tool invocation and auth failure; zero JWT markers; ephemeral app deleted (`204`, zero residual app/SP), temp secrets/config/data removed. Mode A expiry rejection and encrypted-cache scrub now live-validated; MFA/CA challenge-denial and wrong-tenant/issuer paths remain unverified.
+
 ### Fixed / hardened
 
 - Approved-but-unconsumed requests now expire with pending requests; expired requests are reported

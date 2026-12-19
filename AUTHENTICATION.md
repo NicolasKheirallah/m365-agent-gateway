@@ -221,11 +221,12 @@ denied for missing `Files.Read.All`. A fifth run validated **ClientAssertionFile
 short-lived RS256 assertion for app-only `m365_list_sites`/`m365_get_site`. A sixth Mode A run posted
 one approval-gated synthetic Teams channel message with only `ChannelMessage.Send`; a seventh
 run cancelled real Entra consent and confirmed no session/credential was issued and the callback
-denial was audited. All eleven reviewed tools are now live-exercised. See
+denial was audited; an eighth run waited out a five-minute session TTL (expired token rejected
+`401`, background sweep scrubbed encrypted cache/account id). All eleven reviewed tools are now live-exercised. See
 [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). Not yet live-validated:
 broader Teams workflows (replies/attachments/edits/deletes), `ManagedIdentity` credentials,
-Gateway.Administrator Entra tokens, MFA/Conditional Access challenge/denial and expiry-sweep paths,
-other tenants, and multi-node/runtime deployment.
+Gateway.Administrator Entra tokens, MFA/Conditional Access challenge/denial and wrong-tenant
+paths, other tenants, and multi-node/runtime deployment.
 
 ## Mode A: interactive delegated OAuth (opt-in)
 
@@ -349,7 +350,7 @@ offline OAuth/Graph doubles, and each deployment must run its own credentialed c
 - Mode A core auth-code/silent MSAL operations, Entra consent, encrypted refresh, five Graph reads,
   one approval-gated self-email, and revoke/cache scrub were live-validated on 2026-12-19 in one
   private non-production tenant ([LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md)). Conditional
-  Access/MFA denial, wrong-tenant/incomplete-consent, expiry sweep, other tenants/tools, and your
+  Access/MFA denial, wrong-tenant/incomplete-consent, other tenants/tools, and your
   deployment's own configuration remain unverified live and must be tested before production use.
   The console lists/revokes sessions and generates a copyable authorize link, but the intended user
   completes sign-in in their own browser; there is no self-service user portal.

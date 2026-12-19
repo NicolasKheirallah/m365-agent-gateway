@@ -1,7 +1,7 @@
 # Live tenant validation (2026-12-19)
 
 **Scope:** one operator-authorized, private Microsoft 365 test tenant and one Global Administrator
-account already signed in to Chrome. Seven sequential supplemental runs sit beside the deterministic
+account already signed in to Chrome. Eight sequential supplemental runs sit beside the deterministic
 offline suite in [GATES.md](../GATES.md): first Mode A delegated OAuth, then Mode B (Entra JWT
 validation + On-Behalf-Of) and Mode C (application permissions with a client secret), then a
 second Mode A run for the remaining file/message metadata reads, then a Mode C run with a
@@ -275,3 +275,29 @@ live-unverified. Overall status remains **not production-ready**.
   wrong-tenant/issuer tokens, real-time access-token expiry/revocation sweep, Gateway.Administrator
   Entra-role tokens, managed identity and other tenants remain live-unverified. Overall status
   remains **not production-ready**.
+
+
+## Eighth run — five-minute live Mode A session expiry and cache scrub (2026-12-19, 01:51–01:59 UTC)
+
+- **Setup:** dedicated ephemeral app with loopback callback and only delegated `User.Read`;
+  isolated gateway on loopback 5096 with fresh data, Mode A enabled, `SessionTtlMinutes=5`
+  (minimum allowed), one agent/policy exposing only `m365_user_profile`. Real Entra consent
+  accepted; session issued after the browser prompt.
+- **Observed before expiry:** `m365_user_profile` returned `completed`/`ok:true`; the SQLite
+  session row held `ExpiresAt=CreatedAt+300s`, non-empty encrypted token cache (15,280 chars) and
+  MSAL account identifier (73 chars), `RevokedAt=null`.
+- **At expiry (01:57:56 UTC):** the same session token was rejected by `/mcp` with
+  `401 unauthorized`; no provider call succeeded. Admin delegated-session view reported the row
+  with status `expired`.
+- **Background maintenance:** the hosted one-minute sweep scrubbed `ProtectedTokenCache` and
+  `MsalAccountId` to zero by 01:58:37 UTC (43 s after expiry), leaving only audit/lifecycle
+  metadata with `RevokedAt=null`. Audit chain verified 8 events (including issuance, one
+  `tool.invocation`, and the `auth.failure` for expired-token rejection); zero `eyJ` markers in
+  audit/data files.
+- **Cleanup:** ephemeral app deleted (`204`; zero residual app/service principal); gateway
+  stopped; temp app secret/config/agent/session/data removed; listener closed; Chrome restored.
+  No email, Teams message, or other tenant side effect was created.
+- **Coverage:** five-minute session expiry rejection and background encrypted-cache scrub are
+  now live-validated. MFA/Conditional Access challenge/denial, wrong-tenant/issuer tokens,
+  Gateway.Administrator Entra-role tokens, managed identity, other tenants and multi-node runtime
+  remain live-unverified. Overall status remains **not production-ready**.

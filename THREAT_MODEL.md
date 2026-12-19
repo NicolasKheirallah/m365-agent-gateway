@@ -60,7 +60,7 @@ certification exists.
 
 **Critical/blocking for any real deployment:** core Mode A/B/C paths were live-validated only in
 one isolated private tenant (2026-12-19, [LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md)), while
-MFA/CA denial and expiry/wrong-tenant paths, broader Teams workflows, managed-identity credential kind/other tenants, and runtime deployment
+MFA/CA denial and wrong-tenant/issuer paths, broader Teams workflows, managed-identity credential kind/other tenants, and runtime deployment
 remain unverified; Production onboarding requires temporary bootstrap admin; no external
 penetration test or certification; runtime packaging and cluster operation unverified. These
 block a "production-ready" claim.
@@ -68,8 +68,9 @@ block a "production-ready" claim.
 **High to manage during a private preview:** broad Microsoft Graph consent/application roles;
 plaintext host access to SQLite + Data Protection key ring (including Mode A encrypted MSAL caches); bearer tokens/session credentials without DPoP; write
 irreversibility and human rubber-stamping; DB-owner audit rewrite; single-node availability; no
-cost metering/retention policy; Mode A expiry sweep, MFA/Conditional Access denial, cross-tenant
-consent, and OAuth rate limiting behind a reverse proxy remain live-unverified.
+cost metering/retention policy; MFA/Conditional Access denial, cross-tenant/issuer token rejection,
+and OAuth rate limiting behind a reverse proxy remain live-unverified (five-minute Mode A expiry
+rejection and background encrypted-cache scrub are live-validated).
 
 **Moderate:** in-memory rate-limit reset/bypass under restart; CSP relies on `'unsafe-inline'`
 styles; admin session token in sessionStorage; package/action pinning gaps; unverified OPA/Helm

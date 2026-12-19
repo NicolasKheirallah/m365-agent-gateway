@@ -14,7 +14,7 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - [x] G0.3: Architecture, ADRs, feature inventory, roadmap, and threat model written and consistent with code.
   CHECK: `node scripts/verify-docs.mjs`
   EXPECT: documentation verification passed
-  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 203 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
+  EVIDENCE (2026-12-19): passed — 38 required deliverables, 11 ADRs (incl. Mode A), 13 screenshots, 45 Markdown files, 205 relative links resolved, including the sanitized private-tenant validation record docs/LIVE_VALIDATION.md. This is structural/claim/link validation, not an independent human audit.
 
 - [x] G1.1: .NET solution restores, builds warning-free, and all backend tests pass.
   CHECK: `dotnet build M365AgentGateway.sln -c Release --no-incremental --nologo && dotnet test M365AgentGateway.sln -c Release --no-build --nologo`
@@ -152,10 +152,19 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
   `delegated.authorization_failed`; zero JWT markers; app deleted (`204`, zero residual app/SP),
   temp secrets/config/data removed. User consent denial is now live-validated. Record:
   [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
+- **Eighth run — live five-minute Mode A session expiry and cache scrub:** dedicated ephemeral app
+  with only delegated `User.Read`; session issued after real consent with encrypted cache/account
+  id; `m365_user_profile` completed before expiry; at TTL expiry old session token rejected `401`
+  and admin view reported `expired`; one-minute background maintenance scrubbed cache/account id
+  to empty 43 s after expiry while retaining metadata and `RevokedAt=null`; audit chain valid
+  with 8 events including `delegated.session_issued`, `tool.invocation` and `auth.failure`; zero
+  `eyJ` markers; app deleted (`204`, zero residual app/SP), temp secrets/config/data removed.
+  Five-minute session expiry/cache scrub is now live-validated. Record:
+  [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md).
 - **Still live-unverified:** broader Teams workflows (replies/attachments/edits/deletes);
   managed-identity credential kind (no Azure endpoint on this non-Azure host);
-  Gateway.Administrator Entra-role onboarding; Conditional Access/MFA challenge/denial and expiry-sweep
-  paths; wrong-tenant rejection; other tenants/LLMs; multi-replica coordination/rate limiting;
+  Gateway.Administrator Entra-role onboarding; Conditional Access/MFA challenge/denial paths;
+  wrong-tenant rejection; other tenants/LLMs; multi-replica coordination/rate limiting;
   reverse-proxy trusted headers; Work IQ; and Docker/Compose/Kubernetes/CI execution.
 
 ## Abandonments / explicit non-claims
