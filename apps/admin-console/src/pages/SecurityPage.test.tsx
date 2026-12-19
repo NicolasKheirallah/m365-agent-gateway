@@ -60,7 +60,12 @@ describe('SecurityPage delegated sessions', () => {
       }
       if (url.includes('/api/admin/delegated-sessions?') && (init?.method ?? 'GET') === 'GET') {
         sessionRequests.push(url);
-        return jsonResponse([]);
+        if (url.includes('agentId=agt_fixture')) return jsonResponse([]);
+        return jsonResponse([
+          revoked
+            ? { ...session, status: 'revoked', revokedAt: '2026-12-18T21:02:00Z', revokedBy: 'bootstrap-admin', revokeReason: 'Lost laptop' }
+            : session,
+        ]);
       }
       if (url.endsWith('/api/admin/delegated-sessions') && (init?.method ?? 'GET') === 'GET') {
         return jsonResponse([
@@ -118,7 +123,7 @@ describe('SecurityPage delegated sessions', () => {
 
     await user.click(screen.getByLabelText('Filter delegated sessions by agent'));
     await user.click(await screen.findByRole('option', { name: 'Delegated fixture agent' }));
-    await waitFor(() => expect(sessionRequests.some((url) => url.endsWith('/api/admin/delegated-sessions?agentId=agt_fixture'))).toBe(true));
+    await waitFor(() => expect(sessionRequests.some((url) => url.includes('/api/admin/delegated-sessions?') && url.includes('agentId=agt_fixture'))).toBe(true));
     expect(await screen.findByText('No delegated sessions match these filters')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Get sign-in link' }));

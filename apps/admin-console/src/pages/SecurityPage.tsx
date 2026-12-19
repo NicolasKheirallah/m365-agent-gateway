@@ -22,6 +22,8 @@ import { useAsync, useRefreshEvent } from '../lib/hooks';
 import type { AgentView, AuditVerification, DelegatedSessionView, SecurityOverview } from '../lib/types';
 
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
+const SESSION_PAGE_SIZE = 50;
+const SESSION_MAX_LIMIT = 200;
 
 export function SecurityPage() {
   const security = useAsync<SecurityOverview>((signal) => apiGet('/api/admin/security', signal), []);
@@ -31,7 +33,9 @@ export function SecurityPage() {
   const [verifiedAt, setVerifiedAt] = useState<string | undefined>(undefined);
   const [sessionStatus, setSessionStatus] = useState<'all' | 'active' | 'expired' | 'revoked'>('all');
   const [sessionAgentId, setSessionAgentId] = useState('');
+  const [sessionLimit, setSessionLimit] = useState(SESSION_PAGE_SIZE);
   const sessionQuery = new URLSearchParams();
+  sessionQuery.set('limit', String(sessionLimit));
   if (sessionStatus !== 'all') sessionQuery.set('status', sessionStatus);
   if (sessionAgentId) sessionQuery.set('agentId', sessionAgentId);
   const sessionFilter = sessionQuery.toString();
@@ -360,7 +364,7 @@ export function SecurityPage() {
               Delegated sessions (Mode A)
             </h3>
             <p className="panel-subtitle">
-              Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list. Shows up to the 200 most recent sessions matching the selected status.
+              Opaque gateway sessions issued after opt-in Microsoft Entra authorization-code + PKCE sign-in. Upstream Microsoft tokens and encrypted caches are never returned to this console or included in this list. Shows up to {sessionLimit} of the 200 most recent sessions matching the selected status and agent.
             </p>
           </div>
           <div className="panel-actions">
@@ -368,7 +372,10 @@ export function SecurityPage() {
               aria-label="Filter delegated sessions by status"
               value={sessionStatus === 'all' ? 'All statuses' : sentenceCase(sessionStatus)}
               selectedOptions={[sessionStatus]}
-              onOptionSelect={(_, data) => setSessionStatus((data.optionValue as 'all' | 'active' | 'expired' | 'revoked') ?? 'all')}
+              onOptionSelect={(_, data) => {
+                setSessionStatus((data.optionValue as 'all' | 'active' | 'expired' | 'revoked') ?? 'all');
+                setSessionLimit(SESSION_PAGE_SIZE);
+              }}
               style={{ minWidth: '150px' }}
             >
               <Option value="all">All statuses</Option>
@@ -380,7 +387,10 @@ export function SecurityPage() {
               aria-label="Filter delegated sessions by agent"
               value={(agents.data ?? []).find((agent) => agent.id === sessionAgentId)?.name ?? 'All agents'}
               selectedOptions={[sessionAgentId]}
-              onOptionSelect={(_, data) => setSessionAgentId(data.optionValue ?? '')}
+              onOptionSelect={(_, data) => {
+                setSessionAgentId(data.optionValue ?? '');
+                setSessionLimit(SESSION_PAGE_SIZE);
+              }}
               style={{ minWidth: '170px' }}
             >
               <Option value="">All agents</Option>
@@ -479,6 +489,19 @@ export function SecurityPage() {
             </table>
           </div>
         ) : null}
+        {sessions.data && sessions.data.length >= sessionLimit && sessionLimit < SESSION_MAX_LIMIT && (
+          <div className="panel-actions" style={{ marginTop: '0.75rem', justifyContent: 'space-between' }}>
+            <span className="panel-footnote">Showing {sessions.data.length} sessions; more may exist on the server.</span>
+            <Button
+              appearance="secondary"
+              size="small"
+              disabled={sessions.loading}
+              onClick={() => setSessionLimit((current) => Math.min(SESSION_MAX_LIMIT, current + SESSION_PAGE_SIZE))}
+            >
+              Load more sessions
+            </Button>
+          </div>
+        )}
         <p className="panel-footnote">
           Revoking a session blocks subsequent MCP requests using that session; the user must complete Entra sign-in again. Session activity and revocation are recorded in the audit chain. Microsoft-side refresh tokens cannot be revoked from this console.
         </p>
