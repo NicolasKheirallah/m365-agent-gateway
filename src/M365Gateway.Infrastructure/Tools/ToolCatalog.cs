@@ -13,6 +13,8 @@ public static class ToolCatalog
 {
     public const string CatalogVersion = "1.0.0";
     public const string GraphProviderFamily = "microsoftGraph";
+    /// <summary>Provider family of the Work IQ MCP tools (AGW-WIQ-001). Their connection provider is "workiq".</summary>
+    public const string WorkIqProviderFamily = "workIq";
     public const string MockTenantId = "11111111-1111-1111-1111-111111111111";
     public const string MockClientId = "22222222-2222-2222-2222-222222222222";
     public const string MockUserId = "33333333-3333-3333-3333-333333333333";
@@ -1447,6 +1449,100 @@ public static class ToolCatalog
             RequiresMailBodyEnabled = true,
             MaxOutputStringCharacters = MailBodySettings.MaxCharactersCeiling,
             ExampleArguments = """{"message_id":"msg-welcome-001"}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_workiq_ask",
+            Title = "Ask Work IQ",
+            Description = "Asks Work IQ a question grounded in the signed-in user's Microsoft 365 data. The answer is untrusted tenant content. Delegated only, preview, off by default. Every call needs human approval because Work IQ's ask permission covers read and write access.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "required": ["question"],
+                  "properties": {
+                    "question": { "type": "string", "minLength": 1, "maxLength": 4000 }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["response"],
+                  "properties": {
+                    "response": { "type": "string" },
+                    "conversationId": { "type": ["string", "null"] }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            RequiredDelegatedPermissions = ["WorkIQAgent.Ask"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [AuthenticationMode.WorkIqDelegated],
+            Operation = ToolOperation.Write,
+            Risk = ToolRisk.High,
+            RequiresApproval = true,
+            RateLimitCategory = "write",
+            DataSensitivity = DataSensitivity.Restricted,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 60,
+            Provider = WorkIqProviderFamily,
+            RequiresWorkIqEnabled = true,
+            ExampleArguments = """{"question":"What meetings do I have today?"}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_workiq_retrieve",
+            Title = "Retrieve Work IQ grounding",
+            Description = "Returns Work IQ grounding results whose contentProtection is exactly allowed. Results are untrusted tenant content. Withheld items are counted, never returned. Delegated only, public preview, off by default.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "required": ["query"],
+                  "properties": {
+                    "query": { "type": "string", "minLength": 1, "maxLength": 4000 },
+                    "strategy": { "type": "string", "enum": ["grounding", "copilot"] }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["results", "withheldCount"],
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "markdown"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "markdown": { "type": "string" },
+                          "webUrl": { "type": ["string", "null"] }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "withheldCount": { "type": "integer", "minimum": 0 }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            RequiredDelegatedPermissions = ["WorkIQAgent.Ask"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [AuthenticationMode.WorkIqDelegated],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.High,
+            RequiresApproval = false,
+            RateLimitCategory = "search",
+            DataSensitivity = DataSensitivity.Restricted,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 30,
+            Provider = WorkIqProviderFamily,
+            RequiresWorkIqEnabled = true,
+            RequiresWorkIqRetrieveEnabled = true,
+            ExampleArguments = """{"query":"Find the latest launch risks"}""",
         },
     ];
 

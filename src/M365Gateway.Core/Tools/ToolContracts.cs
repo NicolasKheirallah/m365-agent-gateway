@@ -152,6 +152,15 @@ public sealed class ToolDefinition
     /// <summary>True when the tool exists only while <c>Gateway:MailBody:Enabled</c> is set (AGW-TMO-007). It is then hidden from tools/list and refused.</summary>
     public bool RequiresMailBodyEnabled { get; init; }
 
+    /// <summary>True when the tool exists only while <c>Gateway:WorkIq:Enabled</c> is set (AGW-WIQ-001). Hidden from tools/list and refused.</summary>
+    public bool RequiresWorkIqEnabled { get; init; }
+
+    /// <summary>
+    /// True when the tool exists only while <c>Gateway:WorkIqRetrieve:Enabled</c> is set (AGW-WIQ-001). That flag needs
+    /// <c>Gateway:WorkIq:Enabled</c> too, because the parent flag is checked first.
+    /// </summary>
+    public bool RequiresWorkIqRetrieveEnabled { get; init; }
+
     /// <summary>
     /// The longest string the output sanitizer keeps for this tool (AGW-SPO-005). Null keeps the default bound that
     /// applies to every other tool. The provider must itself stay within the bound it declares.

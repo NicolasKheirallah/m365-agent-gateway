@@ -19,6 +19,7 @@ using M365Gateway.Infrastructure.Quotas;
 using M365Gateway.Infrastructure.RateLimiting;
 using M365Gateway.Infrastructure.Security;
 using M365Gateway.Infrastructure.Tools;
+using M365Gateway.Infrastructure.WorkIq;
 
 namespace M365Gateway.Infrastructure;
 
@@ -173,6 +174,8 @@ public static class DependencyInjection
         services.AddScoped<IApplicationTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
         services.AddScoped<IDelegatedOAuthClient, MsalDelegatedOAuthClient>();
         services.AddScoped<IDelegatedTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
+        // AGW-WIQ-001: the on-behalf-of exchange for the fixed Work IQ scope. Used only by connections of provider "workiq".
+        services.AddScoped<IWorkIqOnBehalfOfTokenProvider>(sp => sp.GetRequiredService<MsalConnectionTokenService>());
         services.AddSingleton<DelegatedSessionRefreshLock>();
         services.AddSingleton<ClientIpResolver>();
         services.AddSingleton<AuthenticationFailureAuditLimiter>();
@@ -188,6 +191,9 @@ public static class DependencyInjection
         services.AddSingleton<GraphMicrosoft365Provider>();
         services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<MockMicrosoft365Provider>());
         services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<GraphMicrosoft365Provider>());
+        // AGW-WIQ-001: the Work IQ provider. Redirects are refused by the client itself, so the handler must not follow them.
+        services.AddHttpClient(WorkIqToolProvider.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        services.AddSingleton<IMicrosoft365Provider, WorkIqToolProvider>();
         // Per-connection outage breaker for real provider calls (AGW-PERF-005). Its state is per process.
         services.AddSingleton(sp => new GraphCircuitBreaker(sp.GetRequiredService<TimeProvider>()));
         // Versioned cache of agent, connection and policy rows for authorization (AGW-PERF-003).

@@ -406,25 +406,25 @@ public sealed class GatewayAuthenticationHandler(
     {
         var entra = settings.Value.Entra;
         var allowedClients = entra.AllowedClientIds.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var activeConnectionTenants = await db.Connections.AsNoTracking()
+        var graphTenants = await db.Connections.AsNoTracking()
             .Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active)
+            .Select(c => c.TenantId)
+            .ToArrayAsync(Context.RequestAborted);
+        // AGW-WIQ-001: an active Work IQ connection admits its tenant to token validation, so its users can reach their agent.
+        // It never grants a gateway role, so it is left out of the tenants that may hold a role (roleTenants below).
+        var workIqTenants = await db.Connections.AsNoTracking()
+            .Where(c => c.Provider == "workiq" && c.Status == ConnectionStatus.Active)
             .Select(c => c.TenantId)
             .ToArrayAsync(Context.RequestAborted);
         // Explicitly configured tenant GUIDs enable initial Entra-administrator onboarding only
         // while no active Graph connection exists. Once a tenant is active, configured-but-inactive
         // tenant GUIDs must not keep granting global administrator access. Non-admin tokens still
         // require a registered active agent bound to an active Graph connection in the same tenant.
-        var onboardingTenants = activeConnectionTenants.Length == 0 ? entra.AllowedTenants : [];
-        var allowedTenants = activeConnectionTenants
-            .Concat(onboardingTenants)
-            // A pinned administrator home tenant needs no Graph connection of its own. This only admits
-            // the token to validation; roleless tokens still need an active agent/connection in their tenant.
-            .Concat(entra.AdminTenantIds)
-            .Select(NormalizeGuidOrNull)
-            .Where(id => id is not null)
-            .Select(id => id!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        var onboardingTenants = graphTenants.Length == 0 ? entra.AllowedTenants : [];
+        // A pinned administrator home tenant needs no Graph connection of its own. This only admits
+        // the token to validation; roleless tokens still need an active agent/connection in their tenant.
+        var roleTenants = NormalizeTenants(graphTenants.Concat(onboardingTenants).Concat(entra.AdminTenantIds));
+        var allowedTenants = NormalizeTenants(graphTenants.Concat(onboardingTenants).Concat(entra.AdminTenantIds).Concat(workIqTenants));
 
         var validation = await entraValidator.ValidateAsync(token, allowedTenants, allowedClients, requireAdministratorRole: false, Context.RequestAborted);
         if (!validation.Success || validation.Token is null)
@@ -445,6 +445,12 @@ public sealed class GatewayAuthenticationHandler(
         var isOperator = !isAdmin && !isApprover && !isAuditor && validated.Roles.Contains(GatewayRoles.Operator);
         if (isAdmin || isApprover || isAuditor || isOperator)
         {
+            // A tenant that is valid only because of a Work IQ connection holds no gateway role. For every other tenant this is
+            // already guaranteed by validation, because roleTenants is the same set that validation accepted before Work IQ.
+            if (!roleTenants.Contains(validated.TenantId, StringComparer.OrdinalIgnoreCase))
+            {
+                return await RejectAsync("role_tenant_not_allowed", "entra-token", "entra-jwt");
+            }
             if (entra.AdminTenantIds.Any(id => !string.IsNullOrWhiteSpace(id)) &&
                 !entra.AdminTenantIds.Any(id => string.Equals(id.Trim(), validated.TenantId, StringComparison.OrdinalIgnoreCase)))
             {
@@ -492,6 +498,24 @@ public sealed class GatewayAuthenticationHandler(
                   c.AuthenticationMode == AuthenticationMode.OnBehalfOf &&
                   a.Status == AgentStatus.Active
             select a).FirstOrDefaultAsync(Context.RequestAborted);
+        // AGW-WIQ-001: a Work IQ agent is found by the same client ID, but only on a "workiq" connection in WorkIqDelegated mode.
+        var workIqAgent = await (
+            from a in db.Agents.AsNoTracking()
+            join c in db.Connections.AsNoTracking() on a.ConnectionId equals c.Id
+            where a.EntraClientId == validated.ClientAppId &&
+                  c.TenantId == validated.TenantId &&
+                  c.Provider == "workiq" &&
+                  c.Status == ConnectionStatus.Active &&
+                  c.AuthenticationMode == AuthenticationMode.WorkIqDelegated &&
+                  a.Status == AgentStatus.Active
+            select a).FirstOrDefaultAsync(Context.RequestAborted);
+        if (agent is not null && workIqAgent is not null)
+        {
+            // One Entra client must not pick between a Graph agent and a Work IQ agent. Refusing is safer than a silent choice.
+            return await RejectAsync("agent_registration_ambiguous", "entra-token", "entra-jwt");
+        }
+        var userMode = workIqAgent is null ? AuthenticationMode.OnBehalfOf : AuthenticationMode.WorkIqDelegated;
+        agent ??= workIqAgent;
         if (agent is null)
         {
             return await RejectAsync("agent_not_registered_for_token", "entra-token", "entra-jwt");
@@ -510,7 +534,7 @@ public sealed class GatewayAuthenticationHandler(
             UserDisplayName = validated.DisplayName,
             UserPrincipalName = validated.UserPrincipalName,
             ClientAppId = validated.ClientAppId,
-            AuthenticationMode = AuthenticationMode.OnBehalfOf,
+            AuthenticationMode = userMode,
             Scopes = validated.Scopes,
             Roles = new HashSet<string>(StringComparer.Ordinal) { GatewayRoles.Agent },
             TokenId = validated.TokenId,
@@ -618,6 +642,13 @@ public sealed class GatewayAuthenticationHandler(
         token = parsed.Parameter.Trim();
         return true;
     }
+
+    private static string[] NormalizeTenants(IEnumerable<string> tenantIds) =>
+        tenantIds.Select(NormalizeGuidOrNull)
+            .Where(id => id is not null)
+            .Select(id => id!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
     private static string? NormalizeGuidOrNull(string? value) =>
         Guid.TryParse(value, out var id) ? id.ToString() : null;

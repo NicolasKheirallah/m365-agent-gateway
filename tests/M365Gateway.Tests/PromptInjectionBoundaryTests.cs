@@ -42,6 +42,8 @@ public sealed class PromptInjectionBoundaryTests
             ["m365_read_mail_body"] = ToolContentTrust.UntrustedTenantContent,
             ["m365_list_my_groups"] = ToolContentTrust.UntrustedTenantContent,
             ["m365_read_file_text"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_workiq_ask"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_workiq_retrieve"] = ToolContentTrust.UntrustedTenantContent,
         };
 
     [Fact]

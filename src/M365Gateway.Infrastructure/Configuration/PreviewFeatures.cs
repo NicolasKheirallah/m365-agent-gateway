@@ -21,7 +21,7 @@ public enum PreviewFeature
 
     /// <summary>
     /// Work IQ MCP client (AGW-WIQ-001). Off by default. Nothing reaches the client while it is off, and it is the parent
-    /// of <see cref="WorkIqRetrieve"/>. Not tool-gated: no catalogue tool uses the client yet.
+    /// of <see cref="WorkIqRetrieve"/>. Tool-gated: the Work IQ <c>ask</c> tool is hidden and refused while it is off (AGW-WIQ-001).
     /// </summary>
     WorkIq,
 
@@ -54,6 +54,8 @@ public static class PreviewFeatures
         PreviewFeature.FileText,
         PreviewFeature.FileWrite,
         PreviewFeature.MailBody,
+        PreviewFeature.WorkIq,
+        PreviewFeature.WorkIqRetrieve,
     ];
 
     /// <summary>The configuration key that turns the feature on. It is also the binding path the gateway reads.</summary>
@@ -90,6 +92,8 @@ public static class PreviewFeatures
         PreviewFeature.FileText => tool.RequiresFileTextEnabled,
         PreviewFeature.FileWrite => tool.RequiresFileWriteEnabled,
         PreviewFeature.MailBody => tool.RequiresMailBodyEnabled,
+        PreviewFeature.WorkIq => tool.RequiresWorkIqEnabled,
+        PreviewFeature.WorkIqRetrieve => tool.RequiresWorkIqRetrieveEnabled,
         _ => false,
     };
 
@@ -119,6 +123,8 @@ public static class PreviewFeatures
         PreviewFeature.FileText => "file_text_disabled",
         PreviewFeature.FileWrite => "file_write_disabled",
         PreviewFeature.MailBody => "mail_body_disabled",
+        PreviewFeature.WorkIq => "workiq_disabled",
+        PreviewFeature.WorkIqRetrieve => "workiq_retrieve_disabled",
         _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Only tool-gating features have a refusal reason code."),
     };
 }

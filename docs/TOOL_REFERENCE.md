@@ -2,7 +2,7 @@
 
 # Tool reference
 
-The gateway catalogue has 26 tools. Each entry states the access, approval, provider and schema settings the gateway enforces. This page describes them; it does not change them. Permission names are the delegated or application permissions a token must carry for the call.
+The gateway catalogue has 28 tools. Each entry states the access, approval, provider and schema settings the gateway enforces. This page describes them; it does not change them. Permission names are the delegated or application permissions a token must carry for the call.
 
 ## Summary
 
@@ -34,6 +34,8 @@ The gateway catalogue has 26 tools. Each entry states the access, approval, prov
 | `m365_read_file_text` | Read | High | Restricted | No | MockDelegated, OnBehalfOf, Delegated | `Gateway:FileText:Enabled` | No |
 | `m365_upload_text_file` | Write | High | Confidential | Always | MockDelegated, OnBehalfOf, Delegated | `Gateway:FileWrite:Enabled` | No |
 | `m365_read_mail_body` | Read | High | Restricted | No | MockDelegated, OnBehalfOf, Delegated | `Gateway:MailBody:Enabled` | No |
+| `m365_workiq_ask` | Write | High | Restricted | Always | WorkIqDelegated | none | No |
+| `m365_workiq_retrieve` | Read | High | Restricted | No | WorkIqDelegated | none | No |
 
 ## Tools
 
@@ -3100,6 +3102,172 @@ Output schema:
     },
     "truncated": {
       "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### `m365_workiq_ask`
+
+**Ask Work IQ**. Asks Work IQ a question grounded in the signed-in user's Microsoft 365 data. The answer is untrusted tenant content. Delegated only, preview, off by default. Every call needs human approval because Work IQ's ask permission covers read and write access.
+
+- Operation: Write
+- Risk: High
+- Data sensitivity: Restricted
+- Requires approval: Always
+- Provider: `workIq`, version 1.0.0, timeout 60 s
+- Rate limit category: `write`
+- Content trust: untrusted (source: tenant-content)
+- Delegated permissions: `WorkIQAgent.Ask`
+- Application permissions: none
+- Auth modes: WorkIqDelegated
+- Sites.Selected: not supported
+- Feature gate: none
+- Resource argument: none
+- Constraints: none
+
+Example arguments:
+
+```json
+{
+  "question": "What meetings do I have today?"
+}
+```
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "question"
+  ],
+  "properties": {
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+Output schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "response"
+  ],
+  "properties": {
+    "response": {
+      "type": "string"
+    },
+    "conversationId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### `m365_workiq_retrieve`
+
+**Retrieve Work IQ grounding**. Returns Work IQ grounding results whose contentProtection is exactly allowed. Results are untrusted tenant content. Withheld items are counted, never returned. Delegated only, public preview, off by default.
+
+- Operation: Read
+- Risk: High
+- Data sensitivity: Restricted
+- Requires approval: No
+- Provider: `workIq`, version 1.0.0, timeout 30 s
+- Rate limit category: `search`
+- Content trust: untrusted (source: tenant-content)
+- Delegated permissions: `WorkIQAgent.Ask`
+- Application permissions: none
+- Auth modes: WorkIqDelegated
+- Sites.Selected: not supported
+- Feature gate: none
+- Resource argument: none
+- Constraints: none
+
+Example arguments:
+
+```json
+{
+  "query": "Find the latest launch risks"
+}
+```
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "query"
+  ],
+  "properties": {
+    "query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "strategy": {
+      "type": "string",
+      "enum": [
+        "grounding",
+        "copilot"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+Output schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "results",
+    "withheldCount"
+  ],
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "markdown"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "withheldCount": {
+      "type": "integer",
+      "minimum": 0
     }
   },
   "additionalProperties": false

@@ -368,9 +368,12 @@ public sealed class ToolReadinessPreflightTests
 
         var readiness = ReadinessByTool(document.RootElement);
         AssertOneEntryPerCatalogTool(readiness);
-        foreach (var entry in readiness.Values)
+        // A mock connection runs only MockDelegated. Work IQ tools (AGW-WIQ-001) need WorkIqDelegated, so they are not supported
+        // on it, and the report says so rather than calling them synthetic.
+        foreach (var (name, entry) in readiness)
         {
-            Assert.Equal("synthetic", entry.GetProperty("status").GetString());
+            var expected = ToolCatalog.Get(name).Provider == ToolCatalog.WorkIqProviderFamily ? "not_supported" : "synthetic";
+            Assert.Equal(expected, entry.GetProperty("status").GetString());
         }
         Assert.Equal(0, harness.App.Calls);
     }

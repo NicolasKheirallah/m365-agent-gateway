@@ -17,6 +17,8 @@ public sealed class CapabilityReportTests
     private const string UploadGate = "Gateway:FileWrite:Enabled";
     private const string FileTextGate = "Gateway:FileText:Enabled";
     private const string MailBodyGate = "Gateway:MailBody:Enabled";
+    private const string WorkIqGate = "Gateway:WorkIq:Enabled";
+    private const string WorkIqRetrieveGate = "Gateway:WorkIqRetrieve:Enabled";
 
     [Fact]
     public void Every_catalog_tool_is_listed_once_with_its_declared_permissions()
@@ -66,10 +68,15 @@ public sealed class CapabilityReportTests
     {
         var model = TenantCapabilityReport.Build(new GatewaySettings());
 
-        Assert.Equal(new[] { FileTextGate, UploadGate, MailBodyGate }, model.Gates.Select(g => g.Setting).OrderBy(s => s, StringComparer.Ordinal).ToArray());
+        Assert.Equal(
+            new[] { FileTextGate, UploadGate, MailBodyGate, WorkIqGate, WorkIqRetrieveGate }.OrderBy(s => s, StringComparer.Ordinal).ToArray(),
+            model.Gates.Select(g => g.Setting).OrderBy(s => s, StringComparer.Ordinal).ToArray());
         Assert.Equal(new[] { "m365_read_file_text" }, Assert.Single(model.Gates, g => g.Setting == FileTextGate).Tools);
         Assert.Equal(new[] { "m365_read_mail_body" }, Assert.Single(model.Gates, g => g.Setting == MailBodyGate).Tools);
         Assert.Equal(new[] { "m365_upload_text_file" }, Assert.Single(model.Gates, g => g.Setting == UploadGate).Tools);
+        // AGW-WIQ-001: the parent Work IQ gate covers both tools, because retrieve also needs the parent flag. The retrieve gate covers retrieve only.
+        Assert.Equal(new[] { "m365_workiq_ask", "m365_workiq_retrieve" }, Assert.Single(model.Gates, g => g.Setting == WorkIqGate).Tools);
+        Assert.Equal(new[] { "m365_workiq_retrieve" }, Assert.Single(model.Gates, g => g.Setting == WorkIqRetrieveGate).Tools);
     }
 
     [Fact]

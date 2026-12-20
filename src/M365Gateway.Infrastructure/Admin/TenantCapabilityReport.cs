@@ -44,9 +44,12 @@ public static class TenantCapabilityReport
                 tool => PreviewFeatures.RequiresFeature(tool, feature)))
             .ToArray();
 
+        // A tool can sit behind more than one gate (AGW-WIQ-001: retrieve needs the parent Work IQ flag and its own flag). It is
+        // listed under every gate that covers it, and it is available only when all of them are on. Its GateSetting is the
+        // first covering gate, as before. Each single-gate tool gives the same result as before.
         var tools = ToolCatalog.All.Select(tool =>
         {
-            var gate = gates.FirstOrDefault(candidate => candidate.Covers(tool));
+            var covering = gates.Where(candidate => candidate.Covers(tool)).ToArray();
             return new CapabilityTool(
                 tool.Name,
                 tool.Operation.ToString().ToLowerInvariant(),
@@ -54,14 +57,14 @@ public static class TenantCapabilityReport
                 tool.RequiresApproval,
                 tool.RequiredDelegatedPermissions,
                 tool.RequiredApplicationPermissions,
-                gate?.Setting,
-                gate is null || gate.Enabled);
+                covering.FirstOrDefault()?.Setting,
+                covering.All(candidate => candidate.Enabled));
         }).ToArray();
 
         var gateEntries = gates.Select(gate => new CapabilityGate(
             gate.Setting,
             gate.Enabled,
-            tools.Where(tool => tool.GateSetting == gate.Setting).Select(tool => tool.Name).ToArray())).ToArray();
+            ToolCatalog.All.Where(tool => gate.Covers(tool)).Select(tool => tool.Name).ToArray())).ToArray();
 
         return new TenantCapabilityReportModel(gateEntries, tools, NotChecked);
     }

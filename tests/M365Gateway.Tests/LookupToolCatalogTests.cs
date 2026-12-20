@@ -79,13 +79,15 @@ public sealed class LookupToolCatalogTests
         // AGW-SPO-005 adds m365_read_file_text, which is hidden unless file text is enabled; see FileTextToolTests.
         // AGW-SPO-006 adds m365_upload_text_file, which is hidden unless file upload is enabled; see FileUploadCatalogTests.
         // AGW-TMO-007 adds m365_read_mail_body, which is hidden unless mail body retrieval is enabled; see MailBodyCatalogTests.
-        Assert.Equal(26, ToolCatalog.All.Count);
+        // AGW-WIQ-001 adds m365_workiq_ask and m365_workiq_retrieve, which are hidden unless the Work IQ flags are set; see WorkIqToolWiringTests.
+        Assert.Equal(28, ToolCatalog.All.Count);
         foreach (var name in OriginalTools.Concat(LookupTools).Append(SharePointSearchTool))
         {
             Assert.True(ToolCatalog.TryGet(name, out _), $"{name} is missing from the catalog.");
         }
-        // The 12 remaining tools include m365_upload_text_file (AGW-SPO-006) and m365_read_mail_body (AGW-TMO-007), which are hidden unless their settings are enabled.
-        Assert.Equal(OriginalTools.Length + LookupTools.Length + 12, ToolCatalog.Names.Count);
+        // The 14 remaining tools include m365_upload_text_file (AGW-SPO-006), m365_read_mail_body (AGW-TMO-007) and the two Work IQ
+        // tools (AGW-WIQ-001). All of them are hidden unless their settings are enabled.
+        Assert.Equal(OriginalTools.Length + LookupTools.Length + 14, ToolCatalog.Names.Count);
     }
 
     [Fact]

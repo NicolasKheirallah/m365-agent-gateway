@@ -22,6 +22,18 @@ public interface IOnBehalfOfTokenProvider
         CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// AGW-WIQ-001: the on-behalf-of exchange for the fixed Work IQ scope. It takes no scope argument, so a caller cannot choose the
+/// resource, and it accepts only connections of provider "workiq" in WorkIqDelegated mode.
+/// </summary>
+public interface IWorkIqOnBehalfOfTokenProvider
+{
+    Task<TokenAcquisitionResult> ExchangeAsync(
+        string connectionId,
+        string incomingUserAssertion,
+        CancellationToken cancellationToken);
+}
+
 public interface IApplicationTokenProvider
 {
     Task<TokenAcquisitionResult> AcquireAsync(
@@ -40,9 +52,18 @@ public sealed class MsalConnectionTokenService(
     TimeProvider timeProvider,
     IDelegatedOAuthClient delegatedOAuthClient,
     DelegatedSessionRefreshLock sessionRefreshLock,
-    ILogger<MsalConnectionTokenService> logger) : IOnBehalfOfTokenProvider, IApplicationTokenProvider, IDelegatedTokenProvider
+    ILogger<MsalConnectionTokenService> logger) : IOnBehalfOfTokenProvider, IApplicationTokenProvider, IDelegatedTokenProvider, IWorkIqOnBehalfOfTokenProvider
 {
     public const string GraphScopePrefix = "https://graph.microsoft.com/";
+
+    /// <summary>
+    /// The delegated Work IQ scope (AGW-WIQ-001). Microsoft Learn gives it as <c>api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask</c>
+    /// in the permissions reference, and the audience is <c>api://workiq.svc.cloud.microsoft</c>. Work IQ permissions are delegated only.
+    /// </summary>
+    public const string WorkIqScope = "api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask";
+
+    /// <summary>The connection provider id that Work IQ connections use. Graph connections use "graph".</summary>
+    public const string WorkIqProvider = "workiq";
     /// <summary>
     /// App-only client-credential and managed-identity requests use the Graph resource's
     /// <c>/.default</c> scope. Individual permission names (for example Sites.Read.All) are
@@ -97,6 +118,54 @@ public sealed class MsalConnectionTokenService(
         catch (MsalClientException ex)
         {
             logger.LogWarning("OBO client configuration error for connection {ConnectionId}: {MsalError}", connectionId, ex.ErrorCode);
+            return Fail("token_configuration_error", "The Microsoft identity client configuration is invalid for this operation.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Fail("token_timeout", "Downstream token acquisition timed out.");
+        }
+    }
+
+    public async Task<TokenAcquisitionResult> ExchangeAsync(
+        string connectionId,
+        string incomingUserAssertion,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(incomingUserAssertion))
+        {
+            return Fail("missing_user_assertion", "A validated user assertion is required for delegated access.");
+        }
+
+        var connection = await db.Connections.FindAsync([connectionId], cancellationToken);
+        if (connection is null || connection.Status != ConnectionStatus.Active || connection.Provider != WorkIqProvider)
+        {
+            return Fail("connection_unavailable", "The Microsoft 365 connection is not active.");
+        }
+        if (connection.AuthenticationMode != Core.Auth.AuthenticationMode.WorkIqDelegated)
+        {
+            return Fail("auth_mode_mismatch", "This connection is not configured for Work IQ authentication.");
+        }
+
+        try
+        {
+            var app = msalApplications.GetOrCreate(connection);
+            var result = await app.AcquireTokenOnBehalfOf([WorkIqScope], new UserAssertion(incomingUserAssertion))
+                .ExecuteAsync(cancellationToken);
+            return WorkIqSuccess(result);
+        }
+        catch (MsalUiRequiredException ex)
+        {
+            logger.LogWarning("Work IQ OBO requires user interaction or consent for connection {ConnectionId}: {MsalError}", connectionId, ex.ErrorCode);
+            return Fail("consent_required", "Microsoft Entra requires additional user or admin consent for Work IQ.");
+        }
+        catch (MsalServiceException ex)
+        {
+            logger.LogWarning("Work IQ OBO exchange failed for connection {ConnectionId}: {MsalError}", connectionId, ex.ErrorCode);
+            return MapServiceError(ex);
+        }
+        catch (MsalClientException ex)
+        {
+            logger.LogWarning("Work IQ OBO client configuration error for connection {ConnectionId}: {MsalError}", connectionId, ex.ErrorCode);
             return Fail("token_configuration_error", "The Microsoft identity client configuration is invalid for this operation.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -303,6 +372,13 @@ public sealed class MsalConnectionTokenService(
         var scopes = result.Scopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
         scopes.UnionWith(claimScopes);
         return TokenSuccess(result.AccessToken, result.ExpiresOn, scopes, claimRoles);
+    }
+
+    /// <summary>Granted scopes come from the token's own scp claim, never from the requested list alone (AGW-WIQ-001).</summary>
+    private TokenAcquisitionResult WorkIqSuccess(AuthenticationResult result)
+    {
+        var (claimScopes, _) = ReadJwtClaims(result.AccessToken);
+        return TokenSuccess(result.AccessToken, result.ExpiresOn, claimScopes, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
     }
 
     private TokenAcquisitionResult TokenSuccess(string accessToken, DateTimeOffset expiresOn, HashSet<string> scopes, HashSet<string> roles)

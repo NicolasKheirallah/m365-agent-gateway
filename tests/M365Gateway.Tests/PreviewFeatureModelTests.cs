@@ -47,26 +47,32 @@ public sealed class PreviewFeatureModelTests
     [Fact]
     public void Tool_availability_matches_the_previous_gate_rules_for_every_catalogue_tool()
     {
-        // Eight combinations of the three tool-gating features. The expected value is written out from the settings
+        // Thirty-two combinations of the five tool-gating features. The expected value is written out from the settings
         // properties directly, so it does not depend on the model under test.
-        for (var mask = 0; mask < 8; mask++)
+        for (var mask = 0; mask < 32; mask++)
         {
             var fileText = (mask & 1) != 0;
             var fileWrite = (mask & 2) != 0;
             var mailBody = (mask & 4) != 0;
+            var workIq = (mask & 8) != 0;
+            var workIqRetrieve = (mask & 16) != 0;
             var settings = new GatewaySettings();
             settings.FileText.Enabled = fileText;
             settings.FileWrite.Enabled = fileWrite;
             settings.MailBody.Enabled = mailBody;
+            settings.WorkIq.Enabled = workIq;
+            settings.WorkIqRetrieve.Enabled = workIqRetrieve;
 
             foreach (var tool in ToolCatalog.All)
             {
                 var expected = (!tool.RequiresFileTextEnabled || fileText)
                     && (!tool.RequiresFileWriteEnabled || fileWrite)
-                    && (!tool.RequiresMailBodyEnabled || mailBody);
+                    && (!tool.RequiresMailBodyEnabled || mailBody)
+                    && (!tool.RequiresWorkIqEnabled || workIq)
+                    && (!tool.RequiresWorkIqRetrieveEnabled || workIqRetrieve);
                 Assert.True(
                     expected == PreviewFeatures.IsToolAvailable(settings, tool),
-                    $"{tool.Name} with FileText={fileText}, FileWrite={fileWrite}, MailBody={mailBody}");
+                    $"{tool.Name} with FileText={fileText}, FileWrite={fileWrite}, MailBody={mailBody}, WorkIq={workIq}, WorkIqRetrieve={workIqRetrieve}");
             }
         }
     }

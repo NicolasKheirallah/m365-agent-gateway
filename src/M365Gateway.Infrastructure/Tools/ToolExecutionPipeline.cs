@@ -53,6 +53,7 @@ public sealed class ToolExecutionPipeline(
     IOnBehalfOfTokenProvider onBehalfOfTokens,
     IApplicationTokenProvider applicationTokens,
     IDelegatedTokenProvider delegatedTokens,
+    IWorkIqOnBehalfOfTokenProvider workIqTokens,
     IProviderRegistry providerRegistry,
     TimeProvider timeProvider,
     IOptions<GatewaySettings> settings,
@@ -506,6 +507,26 @@ public sealed class ToolExecutionPipeline(
                 clientAppId = principal.ClientAppId;
                 break;
 
+            case AuthenticationMode.WorkIqDelegated:
+                // AGW-WIQ-001: a Work IQ call needs an Entra user token from the agent's registered client, on a Work IQ connection.
+                // A Graph connection or a Graph principal never matches here, and neither does an API key.
+                if (connection.Provider != MsalConnectionTokenService.WorkIqProvider ||
+                    principal.CredentialKind != CredentialKind.EntraUserToken ||
+                    principal.AuthenticationMode != AuthenticationMode.WorkIqDelegated ||
+                    principal.AgentId != agent.Id ||
+                    !string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal) ||
+                    string.IsNullOrEmpty(agent.EntraClientId) ||
+                    !string.Equals(agent.EntraClientId, principal.ClientAppId, StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrWhiteSpace(principal.IncomingUserAssertion))
+                {
+                    return await DenyAuthContextAsync();
+                }
+                userObjectId = principal.UserObjectId ?? string.Empty;
+                userPrincipalName = principal.UserPrincipalName;
+                clientAppId = principal.ClientAppId;
+                userGroups = principal.UserGroups;
+                break;
+
             default:
                 reasonCode = "auth_mode_not_available";
                 return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("auth_mode_not_available", "This authentication mode is not available for tool execution."), null, null, "gateway", false, null, "authentication_error");
@@ -756,6 +777,17 @@ public sealed class ToolExecutionPipeline(
                 granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
                 break;
 
+            case AuthenticationMode.WorkIqDelegated:
+                // AGW-WIQ-001: the exchange requests only the fixed Work IQ scope. No Graph scope is requested on this path.
+                var workIq = await workIqTokens.ExchangeAsync(connection.Id, principal.IncomingUserAssertion!, cancellationToken);
+                if (!workIq.Success || workIq.Credential is null)
+                {
+                    return await DownstreamFailureAsync(workIq.ErrorCode, workIq.SafeMessage, "delegated");
+                }
+                downstream = workIq.Credential;
+                granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                break;
+
             default:
                 reasonCode = "auth_mode_not_available";
                 return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("auth_mode_not_available", "This authentication mode is not available for tool execution."), null, null, "gateway", false, null, "authentication_error");
@@ -787,7 +819,9 @@ public sealed class ToolExecutionPipeline(
             UserPrincipalName = userPrincipalName,
             ClientAppId = clientAppId!,
             AuthenticationMode = authMode.Value,
-            DownstreamResource = connection.Provider == "mock" ? "Synthetic Microsoft 365 data" : "Microsoft Graph v1.0",
+            DownstreamResource = connection.Provider == "mock" ? "Synthetic Microsoft 365 data"
+                : connection.Provider == MsalConnectionTokenService.WorkIqProvider ? "Work IQ MCP"
+                : "Microsoft Graph v1.0",
             DownstreamBaseUrl = connection.Provider == "graph" ? connection.GraphBaseUrl : null,
             GrantedPermissions = granted,
             Operation = tool.Name,
@@ -1070,6 +1104,11 @@ public sealed class ToolExecutionPipeline(
             AuthenticationMode.Delegated => connection.Provider == "graph" && principal.CredentialKind == CredentialKind.DelegatedSession &&
                 principal.AuthenticationMode == AuthenticationMode.Delegated && principal.AgentId == agent.Id &&
                 string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal),
+            AuthenticationMode.WorkIqDelegated => connection.Provider == MsalConnectionTokenService.WorkIqProvider &&
+                principal.CredentialKind == CredentialKind.EntraUserToken &&
+                principal.AuthenticationMode == AuthenticationMode.WorkIqDelegated && principal.AgentId == agent.Id &&
+                string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(agent.EntraClientId) && string.Equals(agent.EntraClientId, principal.ClientAppId, StringComparison.OrdinalIgnoreCase),
             _ => false,
         };
     }
