@@ -88,7 +88,8 @@ OAuth client flow are not implemented.
     "correlationId": "req_…",
     "auditId": "123",
     "providerRequestId": null,
-    "providerClientRequestId": null
+    "providerClientRequestId": null,
+    "contentTrust": { "level": "untrusted", "source": "tenant-content" }
   }
 }
 ```
@@ -96,6 +97,31 @@ OAuth client flow are not implemented.
 For Microsoft Graph calls, `providerRequestId` is the upstream `request-id` and
 `providerClientRequestId` is the `client-request-id` the gateway sent (quote both to Microsoft
 support). Both are `null` for mock and gateway-only results.
+
+#### Content trust label (`meta.contentTrust`)
+
+`meta.contentTrust` tells a client what kind of text a result carries (AGW-TOOL-004). It has two
+fields, both from a closed vocabulary:
+
+| `level` | Meaning | `source` |
+|---|---|---|
+| `untrusted` | The result carries text that people or other principals in the tenant wrote, such as mail subjects and sender names, file and site names, calendar subjects and profile names. | `tenant-content` |
+| `structured` | The result carries only identifiers, timestamps, counts and enumerated values that the service produced, such as the ID of a sent message. It has no free text written by others. | `service-metadata` |
+
+- The value is declared per tool in the reviewed catalog. It is never inferred from the response data.
+- It appears in `meta` of the text content and of `structuredContent`, and `meta.contentTrust` is
+  listed as required in each tool's `outputSchema`. Existing fields are unchanged.
+- It is present on every result for a catalog tool name, including denials, approvals and gateway
+  errors. A call that names no catalog tool has no label.
+- Current values: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, `m365_list_sites`,
+  `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
+  `m365_get_message_metadata` are `untrusted` / `tenant-content`. `m365_send_email` and
+  `m365_post_teams_message` are `structured` / `service-metadata`.
+
+This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
+whether text is safe. The label adds no filtering: it does not change, remove or redact any content,
+and the existing response sanitizer behaves as before. Clients that pass tool output to a model
+should keep `untrusted` text in the data role whatever else the result says.
 
 | Status | Typically means | MCP `isError` |
 |---|---|---|

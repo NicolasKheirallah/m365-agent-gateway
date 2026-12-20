@@ -74,7 +74,7 @@ public static class McpGatewayEndpoint
         var services = context.Services;
         if (services is null)
         {
-            return ToCallToolResult(ErrorEnvelope(ToolResultStatuses.InternalError, new ToolError("internal_error", "The gateway request scope is unavailable."), "gateway_internal", null));
+            return ToCallToolResult(ErrorEnvelope(ToolResultStatuses.InternalError, new ToolError("internal_error", "The gateway request scope is unavailable."), "gateway_internal", null, contentTrust: ContentTrustFor(context.Params?.Name ?? string.Empty)));
         }
         var principal = ResolvePrincipal(services);
         var httpContext = services.GetService<IHttpContextAccessor>()?.HttpContext;
@@ -87,7 +87,7 @@ public static class McpGatewayEndpoint
             envelope = ErrorEnvelope(
                 ToolResultStatuses.AuthenticationError,
                 new ToolError("unauthenticated", "An authenticated agent identity is required."),
-                "authentication_error", null, correlation);
+                "authentication_error", null, correlation, contentTrust: ContentTrustFor(toolName));
         }
         else
         {
@@ -101,7 +101,7 @@ public static class McpGatewayEndpoint
                     envelope = ErrorEnvelope(
                         ToolResultStatuses.RateLimited,
                         new ToolError("agent_concurrency_limited", "Too many concurrent tool calls for this agent. Wait for an in-flight call to complete and retry.", "rate_limit", new Dictionary<string, string> { ["retryAfterSeconds"] = "1" }),
-                        "rate_limit", correlation);
+                        "rate_limit", correlation, contentTrust: ContentTrustFor(toolName));
                 }
                 else
                 {
@@ -113,13 +113,13 @@ public static class McpGatewayEndpoint
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                envelope = ErrorEnvelope(ToolResultStatuses.Cancelled, new ToolError("cancelled", "The tool call was cancelled."), null, null, correlation);
+                envelope = ErrorEnvelope(ToolResultStatuses.Cancelled, new ToolError("cancelled", "The tool call was cancelled."), null, null, correlation, contentTrust: ContentTrustFor(toolName));
             }
             catch (Exception ex)
             {
                 var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("McpCallTool");
                 logger.LogError("Gateway pipeline failure for tool {Tool}: {ErrorType}", toolName.Length > 100 ? toolName[..100] : toolName, ex.GetType().Name);
-                envelope = ErrorEnvelope(ToolResultStatuses.InternalError, new ToolError("internal_error", "The gateway could not complete the request safely. No write was attempted."), "gateway_internal", null, correlation);
+                envelope = ErrorEnvelope(ToolResultStatuses.InternalError, new ToolError("internal_error", "The gateway could not complete the request safely. No write was attempted."), "gateway_internal", null, correlation, contentTrust: ContentTrustFor(toolName));
             }
         }
 
@@ -150,7 +150,7 @@ public static class McpGatewayEndpoint
     }
 
     private static ToolResultEnvelope ErrorEnvelope(
-        string status, ToolError error, string? category, string? correlation, string? codeOverride = null)
+        string status, ToolError error, string? category, string? correlation, string? codeOverride = null, ToolContentTrust? contentTrust = null)
     {
         return new ToolResultEnvelope
         {
@@ -164,9 +164,14 @@ public static class McpGatewayEndpoint
                 null,
                 0,
                 correlation,
-                null),
+                null,
+                ContentTrust: contentTrust),
         };
     }
+
+    /// <summary>The reviewed content-trust label for a catalog tool name; null for any other name (AGW-TOOL-004).</summary>
+    private static ToolContentTrust? ContentTrustFor(string toolName) =>
+        ToolCatalog.TryGet(toolName, out var definition) ? definition.ContentTrust : null;
 
     private static Tool ToProtocolTool(ToolDefinition tool)
     {
@@ -259,7 +264,7 @@ public static class McpGatewayEndpoint
                 ["meta"] = new JsonObject
                 {
                     ["type"] = "object",
-                    ["required"] = new JsonArray("requestId", "dataSource", "isSynthetic", "durationMs"),
+                    ["required"] = new JsonArray("requestId", "dataSource", "isSynthetic", "durationMs", "contentTrust"),
                     ["properties"] = new JsonObject
                     {
                         ["requestId"] = new JsonObject { ["type"] = "string" },
@@ -269,6 +274,24 @@ public static class McpGatewayEndpoint
                         ["durationMs"] = new JsonObject { ["type"] = "integer" },
                         ["correlationId"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["auditId"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                        ["contentTrust"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["required"] = new JsonArray("level", "source"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["level"] = new JsonObject
+                                {
+                                    ["type"] = "string",
+                                    ["enum"] = new JsonArray(ToolContentTrust.UntrustedLevel, ToolContentTrust.StructuredLevel),
+                                },
+                                ["source"] = new JsonObject
+                                {
+                                    ["type"] = "string",
+                                    ["enum"] = new JsonArray(ToolContentTrust.TenantContentSource, ToolContentTrust.ServiceMetadataSource),
+                                },
+                            },
+                        },
                     },
                 },
             },

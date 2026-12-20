@@ -42,6 +42,7 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Tool results carry `meta.contentTrust` (`level` and `source`) for every catalog tool (AGW-TOOL-004). The value is declared per tool in the reviewed catalog. `untrusted` / `tenant-content` marks results with text that people or other tenant principals wrote, such as mail subjects, file and site names and calendar subjects. `structured` / `service-metadata` marks results with only service-generated identifiers, timestamps and counts. The field is in `meta` of `structuredContent` and the text content, and `meta.contentTrust` is listed as required in each tool's output schema. Existing fields are unchanged. It is a label for clients, not a prevention control, and it does not change or filter content. See docs/API.md, "Content trust label".
 - Opt-in `Gateway:DelegatedOAuth:RequireAgentUserAssignment` (default `false`, AGW-AUTH-007). When `true`, a Mode A agent
   with an empty per-agent user list cannot start sign-in, complete a callback or use an existing delegated session.
   Entra group assignment is not implemented; it needs a product decision and a live tenant.

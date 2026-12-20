@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Tools;
 using Xunit;
@@ -9,6 +10,80 @@ namespace M365Gateway.Tests;
 public sealed class PromptInjectionBoundaryTests
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
+    // AGW-TOOL-004 review table. Each catalog tool must appear here with the value a reviewer chose for
+    // its output schema. A tool that is added to ToolCatalog without a row here fails the test below.
+    private static readonly IReadOnlyDictionary<string, ToolContentTrust> ReviewedContentTrust =
+        new Dictionary<string, ToolContentTrust>(StringComparer.Ordinal)
+        {
+            ["m365_user_profile"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_search_files"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_get_file_metadata"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_list_sites"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_get_site"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_list_drives"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_list_calendar_events"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_list_mail_metadata"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_get_message_metadata"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_send_email"] = ToolContentTrust.StructuredServiceMetadata,
+            ["m365_post_teams_message"] = ToolContentTrust.StructuredServiceMetadata,
+        };
+
+    [Fact]
+    public void Every_catalog_tool_declares_a_reviewed_content_trust_value_and_every_review_row_is_a_catalog_tool()
+    {
+        Assert.Equal(ToolCatalog.All.Count, ReviewedContentTrust.Count);
+        foreach (var tool in ToolCatalog.All)
+        {
+            Assert.True(
+                ReviewedContentTrust.TryGetValue(tool.Name, out var reviewed),
+                $"Tool '{tool.Name}' has no reviewed content trust value. Add it to ReviewedContentTrust after review.");
+            Assert.Equal(reviewed, tool.ContentTrust);
+        }
+        foreach (var name in ReviewedContentTrust.Keys)
+        {
+            Assert.True(ToolCatalog.TryGet(name, out _), $"Review row '{name}' is not a catalog tool.");
+        }
+    }
+
+    [Fact]
+    public void Content_trust_vocabulary_is_fixed_and_pairs_text_with_tenant_content()
+    {
+        Assert.Equal("untrusted", ToolContentTrust.UntrustedTenantContent.Level);
+        Assert.Equal("tenant-content", ToolContentTrust.UntrustedTenantContent.Source);
+        Assert.Equal("structured", ToolContentTrust.StructuredServiceMetadata.Level);
+        Assert.Equal("service-metadata", ToolContentTrust.StructuredServiceMetadata.Source);
+    }
+
+    [Fact]
+    public void Content_trust_is_an_additive_meta_field_and_leaves_existing_meta_fields_unchanged()
+    {
+        var meta = new ToolResultMeta(
+            "request-fixture",
+            "synthetic-mock",
+            IsSynthetic: true,
+            "mock",
+            7,
+            ContentTrust: ToolContentTrust.UntrustedTenantContent);
+
+        var json = JsonSerializer.SerializeToElement(meta, WebJson);
+
+        Assert.Equal("request-fixture", json.GetProperty("requestId").GetString());
+        Assert.Equal("synthetic-mock", json.GetProperty("dataSource").GetString());
+        Assert.True(json.GetProperty("isSynthetic").GetBoolean());
+        Assert.Equal("mock", json.GetProperty("provider").GetString());
+        Assert.Equal(7, json.GetProperty("durationMs").GetInt64());
+        var trust = json.GetProperty("contentTrust");
+        Assert.Equal("untrusted", trust.GetProperty("level").GetString());
+        Assert.Equal("tenant-content", trust.GetProperty("source").GetString());
+        Assert.Equal(2, trust.EnumerateObject().Count());
+
+        var withoutTrust = JsonSerializer.SerializeToElement(new ToolResultMeta("request-fixture", "gateway", false, null, 0), OmittingNulls);
+        Assert.False(withoutTrust.TryGetProperty("contentTrust", out _));
+    }
+
+    private static readonly JsonSerializerOptions OmittingNulls =
+        new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     private static readonly string[] Corpus =
     [

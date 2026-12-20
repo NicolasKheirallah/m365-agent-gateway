@@ -168,6 +168,8 @@ public sealed class ToolExecutionPipeline(
             long? auditId)
         {
             var elapsed = Math.Max(0, (long)stopwatch.Elapsed.TotalMilliseconds);
+            // The label is the reviewed catalog value for the requested name (AGW-TOOL-004). Unknown names get none.
+            ToolContentTrust? contentTrust = ToolCatalog.TryGet(toolName, out var catalogEntry) ? catalogEntry.ContentTrust : null;
             return new ToolResultEnvelope
             {
                 Ok = status == ToolResultStatuses.Completed,
@@ -184,7 +186,8 @@ public sealed class ToolExecutionPipeline(
                     correlation,
                     auditId?.ToString(CultureInfo.InvariantCulture),
                     providerCall?.RequestId,
-                    providerCall?.ClientRequestId),
+                    providerCall?.ClientRequestId,
+                    contentTrust),
             };
         }
 

@@ -423,6 +423,70 @@ public sealed class OboAndApplicationModeTests
     }
 
     [Fact]
+    public async Task Graph_results_declare_untrusted_tenant_content_in_text_and_structured_content()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            var reg = await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.Application, ["m365_list_sites"], TestGatewayFactory.TestClientId);
+            await using var client = await ConnectWithBearerAsync(f.Factory, reg.ApiKey);
+
+            var sites = await CallAsync(client, "m365_list_sites", new { query = "finance", top = 5 });
+
+            Assert.True(sites.Envelope.Ok, sites.Text);
+            Assert.Equal("microsoft-graph-fixture", sites.Envelope.Meta.DataSource);
+            Assert.Equal(ToolContentTrust.UntrustedTenantContent, sites.Envelope.Meta.ContentTrust);
+            using var text = JsonDocument.Parse(sites.Text);
+            AssertContentTrustJson(text.RootElement.GetProperty("meta"), "untrusted", "tenant-content");
+            Assert.True(sites.Raw.StructuredContent.HasValue);
+            AssertContentTrustJson(sites.Raw.StructuredContent.Value.GetProperty("meta"), "untrusted", "tenant-content");
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Graph_write_approval_result_declares_service_metadata_content_trust_without_calling_the_provider()
+    {
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_send_email"], TestGatewayFactory.TestClientId);
+            await using var client = await ConnectWithBearerAsync(f.Factory, UserToken(f, TenantA));
+
+            var call = await CallAsync(client, "m365_send_email", new
+            {
+                to = new[] { "alex.wilber@contoso.example" },
+                subject = "Untrusted marking check",
+                body_text = "Synthetic message for an approval check.",
+            });
+
+            Assert.Equal(ToolResultStatuses.ApprovalRequired, call.Envelope.Status);
+            Assert.Equal(ToolContentTrust.StructuredServiceMetadata, call.Envelope.Meta.ContentTrust);
+            Assert.Equal(0, f.Graph.Calls);
+            using var text = JsonDocument.Parse(call.Text);
+            AssertContentTrustJson(text.RootElement.GetProperty("meta"), "structured", "service-metadata");
+            Assert.True(call.Raw.StructuredContent.HasValue);
+            AssertContentTrustJson(call.Raw.StructuredContent.Value.GetProperty("meta"), "structured", "service-metadata");
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    private static void AssertContentTrustJson(JsonElement meta, string level, string source)
+    {
+        var trust = meta.GetProperty("contentTrust");
+        Assert.Equal(level, trust.GetProperty("level").GetString());
+        Assert.Equal(source, trust.GetProperty("source").GetString());
+    }
+
+    [Fact]
     public async Task Approved_write_with_invalid_provider_output_is_indeterminate_and_is_not_retried_automatically()
     {
         var f = CreateFixture();

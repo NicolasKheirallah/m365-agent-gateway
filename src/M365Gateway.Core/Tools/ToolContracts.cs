@@ -68,6 +68,30 @@ public enum ToolConstraintType
 public sealed record ToolConstraintDescriptor(string Argument, ToolConstraintType Type, string? EndArgument = null);
 
 /// <summary>
+/// Label that tells clients what kind of text a tool result carries (AGW-TOOL-004). It is declared per
+/// tool in the reviewed catalog and returned as <c>meta.contentTrust</c>. It is a label for clients only:
+/// it does not prevent prompt injection, and the gateway never alters or filters the content it labels.
+/// Use the presets; the vocabulary is closed so clients can branch on it.
+/// </summary>
+public sealed record ToolContentTrust(string Level, string Source)
+{
+    /// <summary>The result carries text that people or other principals in the tenant wrote.</summary>
+    public const string UntrustedLevel = "untrusted";
+
+    /// <summary>The result carries only identifiers, timestamps, counts and enumerated values; no free text written by others.</summary>
+    public const string StructuredLevel = "structured";
+
+    /// <summary>The text originates from tenant content such as mail subjects, file and site names, or calendar subjects.</summary>
+    public const string TenantContentSource = "tenant-content";
+
+    /// <summary>The values were produced by the Microsoft 365 service, such as message identifiers and submission times.</summary>
+    public const string ServiceMetadataSource = "service-metadata";
+
+    public static readonly ToolContentTrust UntrustedTenantContent = new(UntrustedLevel, TenantContentSource);
+    public static readonly ToolContentTrust StructuredServiceMetadata = new(StructuredLevel, ServiceMetadataSource);
+}
+
+/// <summary>
 /// Declarative contract for one gateway tool. Microsoft permission names are data,
 /// not claims that tenant consent exists.
 /// </summary>
@@ -92,6 +116,12 @@ public sealed class ToolDefinition
     public string? ResourceArgument { get; init; }
     public string? ExampleArguments { get; init; }
     public IReadOnlyList<ToolConstraintDescriptor> Constraints { get; init; } = [];
+
+    /// <summary>
+    /// Reviewed label for the text this tool returns (AGW-TOOL-004). Required, with no default, so a new
+    /// catalog entry cannot omit it. The value is chosen by review, never inferred from the response data.
+    /// </summary>
+    public required ToolContentTrust ContentTrust { get; init; }
 
     public IReadOnlyList<string> RequiredPermissionsFor(Auth.AuthenticationMode mode) =>
         ToolClassification.IsDelegatedMode(mode)
@@ -137,7 +167,8 @@ public sealed record ToolResultMeta(
     string? CorrelationId = null,
     string? AuditId = null,
     string? ProviderRequestId = null,
-    string? ProviderClientRequestId = null);
+    string? ProviderClientRequestId = null,
+    ToolContentTrust? ContentTrust = null);
 
 public sealed record ToolResultEnvelope
 {
