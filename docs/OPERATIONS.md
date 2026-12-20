@@ -415,6 +415,13 @@ on-behalf-of tokens.
   `tool.invocation` event. Quote them when opening a Microsoft support case. Only short
   letter/digit/hyphen values are kept; tokens, headers and response bodies are never recorded.
 
+## Audit export
+
+- **Choose the export by size.** `GET /api/admin/audit/export` returns at most 5,000 rows, newest first, and reports `truncated` when more matched. `GET /api/admin/audit/export/stream` (AGW-OBS-007) returns every matching row as NDJSON, oldest first, for retention pulls. Use the stream for anything larger than a few thousand rows.
+- **Resume, do not restart.** Save the `id` of the last `event` line you wrote. If the transfer fails, request the stream again with `cursor` set to that `id`, the same filters and the header's `through`. The stream is complete only when the `trailer` line arrives.
+- **Each page is a separate read.** The stream does not hold a database read transaction open while a slow client downloads, so long exports do not block the gateway. Memory use is one page (`pageSize`, default 500).
+- **Filters are not stored.** Keep the filters with the saved cursor. A resume with different filters returns a different set of rows.
+
 ## Incident response (high level)
 
 1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.

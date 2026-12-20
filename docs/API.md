@@ -220,7 +220,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /approvals` (metadata list) | Yes | Yes | Yes | No (`403`) |
 | `GET /approvals/{id}` (decrypted arguments) | Yes | Yes | No (`403`) | No (`403`) |
 | `POST /approvals/{id}/approve` and `/reject` | Yes | Yes | No (`403`) | No (`403`) |
-| `GET /audit`, `/audit/export`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
+| `GET /audit`, `/audit/export`, `/audit/export/stream`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /controls` (emergency control state) | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
 | `GET /policy-changes`, `GET /policy-changes/{id}`, `POST /policy-changes/{id}/approve`, `/reject`, `/withdraw` (AGW-POL-004) | Yes | No (`403`) | No (`403`) |
@@ -269,6 +269,8 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /delegated-sessions` | Recent Mode A sessions (max 200) with status, bound user/agent/connection/client app, permission names, and timestamps. Never returns token hashes, upstream caches, or credentials. |
 | `POST /delegated-sessions/{id}/revoke` | Revoke an active Mode A session (`{ "reason": "optional" }`) and clear its encrypted upstream cache/account identifier; `409` if already revoked/expired, `404` if absent. Audit records `delegated.session_revoked`. |
 | `GET /audit` | Filtered audit query (`agentId`, `tool`, `decision`, `outcome`, `since`, `limit`≤200, `offset`) |
+| `GET /audit/export` | Bounded JSON export of audit metadata, newest first, at most 5,000 rows (`truncated` says whether more matched). Unchanged |
+| `GET /audit/export/stream` | Streaming NDJSON export, oldest first, resumable by cursor (AGW-OBS-007). See [Streaming audit export](#streaming-audit-export-agw-obs-007) |
 | `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |
 | `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections |
@@ -412,6 +414,26 @@ Content-Type: application/json
 
 Response includes `valid`, `error` (safe schema path, no secret values), `tool`, and
 `executed: false`.
+
+### Streaming audit export (AGW-OBS-007)
+
+`GET /audit/export/stream` returns `application/x-ndjson` as an attachment named `m365-audit-export-<UTC time>.ndjson`. It has the same role check as `/audit/export` (`Gateway.Administrator` and `Gateway.Auditor`), the same filters (`agentId`, `tool`, `decision`, `outcome`, `since`) and the same redacted event view. `/audit/export` is unchanged.
+
+Each line is one JSON object, in this order:
+
+- `{"type":"header","formatVersion":1,"exportedAt":"…","order":"id_ascending","cursor":0,"through":123,"pageSize":500}`
+- `{"type":"event","event":{…}}`, one per audit event in ascending `id` order. `event` has the same fields as an item of `/audit/export`.
+- `{"type":"trailer","exported":N,"lastId":M,"complete":true}`
+
+Query parameters beyond the filters:
+
+- `pageSize`: 1 to 1,000, default 500. Rows are read in database pages of this size, so memory is bounded by one page however many rows match.
+- `cursor`: default 0. Only events with a greater `id` are returned. It is the `id` of the last event delivered.
+- `through`: default the highest event `id` when the request starts. Events with a greater `id` are not returned, so an export does not include rows appended while it runs. Use the header's `through` when resuming.
+
+Resuming: a stream that ends without a trailer was cut short. Request it again with `cursor` set to the `id` of the last `event` line received, the same filters and the header's `through`. Event ids are never reused (`AUTOINCREMENT`) and nothing deletes audit rows, so a resumed stream has no gaps and no repeats. The cursor does not encode the filters, so the client must repeat them.
+
+Errors are returned before any line is written: `400 invalid_cursor` (not a non-negative id, or greater than `through`), `400 invalid_through`, and `400 invalid_page_size`. Unauthenticated requests get `401` and requests without an audit role get `403`, as for the other audit routes.
 
 ### Emergency controls
 

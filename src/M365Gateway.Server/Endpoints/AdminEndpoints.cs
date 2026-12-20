@@ -81,6 +81,7 @@ public static class AdminEndpoints
 
         auditRead.MapGet("/audit", QueryAudit);
         auditRead.MapGet("/audit/export", ExportAudit);
+        auditRead.MapGet("/audit/export/stream", ExportAuditStream);
         auditRead.MapGet("/audit/verify", VerifyAudit);
 
         admin.MapGet("/security", GetSecurityOverview);
@@ -1130,6 +1131,88 @@ public static class AdminEndpoints
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, AuditExportJsonOptions);
         return Results.File(bytes, "application/json", $"m365-audit-export-{now.ToString("yyyyMMddTHHmmssZ", System.Globalization.CultureInfo.InvariantCulture)}.json");
+    }
+
+    private const int AuditStreamDefaultPageSize = 500;
+    private const int AuditStreamMaxPageSize = 1000;
+
+    /// <summary>
+    /// Streams audit metadata as NDJSON (AGW-OBS-007). The first line is a header, each following line is one event in
+    /// ascending id order, and the last line is a trailer. Rows are read in keyset pages of at most
+    /// <c>pageSize</c>, so memory is bounded by one page however many rows match.
+    /// <para>
+    /// The cursor is the id of the last event delivered. To resume after an interrupted stream, pass that id as
+    /// <c>cursor</c> with the same filters, and the header's <c>through</c> as <c>through</c>. <c>through</c> is the
+    /// snapshot bound: rows appended after the export started are not included. A stream without a trailer was cut
+    /// short; resume it from the last event line received.
+    /// </para>
+    /// Filters, role checks and redaction are the same as <c>/audit/export</c>, which is unchanged.
+    /// </summary>
+    private static async Task<IResult> ExportAuditStream(
+        string? agentId, string? tool, string? decision, string? outcome, DateTimeOffset? since,
+        string? cursor, string? through, string? pageSize,
+        GatewayDbContext db, TimeProvider timeProvider, HttpContext http)
+    {
+        if (!TryParseAuditId(cursor, out var startAfter)) return Error("invalid_cursor", "cursor must be a non-negative audit event id.");
+        if (through is not null && !TryParseAuditId(through, out _)) return Error("invalid_through", "through must be a non-negative audit event id.");
+        long? requestedThrough = through is null ? null : long.Parse(through, NumberStyles.None, CultureInfo.InvariantCulture);
+        if (requestedThrough is { } bound && bound < startAfter) return Error("invalid_cursor", "cursor must not be greater than through.");
+        int size;
+        if (pageSize is null)
+        {
+            size = AuditStreamDefaultPageSize;
+        }
+        else if (!int.TryParse(pageSize, NumberStyles.None, CultureInfo.InvariantCulture, out size) || size < 1 || size > AuditStreamMaxPageSize)
+        {
+            return Error("invalid_page_size", $"pageSize must be between 1 and {AuditStreamMaxPageSize}.");
+        }
+
+        IQueryable<AuditEventEntity> query = db.AuditEvents.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(agentId)) query = query.Where(e => e.AgentId == agentId);
+        if (!string.IsNullOrWhiteSpace(tool)) query = query.Where(e => e.ToolName == tool);
+        if (!string.IsNullOrWhiteSpace(decision)) query = query.Where(e => e.PolicyDecision == decision);
+        if (!string.IsNullOrWhiteSpace(outcome)) query = query.Where(e => e.Outcome == outcome);
+        if (since.HasValue) query = query.Where(e => e.Timestamp >= since.Value);
+
+        var snapshot = requestedThrough ?? await db.AuditEvents.MaxAsync(e => (long?)e.Id, http.RequestAborted) ?? 0;
+        var now = timeProvider.GetUtcNow();
+        var cancellation = http.RequestAborted;
+        var fileName = $"m365-audit-export-{now.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture)}.ndjson";
+
+        return Results.Stream(async body =>
+        {
+            await using var writer = new StreamWriter(body, new System.Text.UTF8Encoding(false), leaveOpen: true) { NewLine = "\n" };
+            await WriteAuditLineAsync(writer, new { type = "header", formatVersion = 1, exportedAt = now, order = "id_ascending", cursor = startAfter, through = snapshot, pageSize = size }, cancellation);
+            var last = startAfter;
+            var exported = 0;
+            while (true)
+            {
+                var page = await query.Where(e => e.Id > last && e.Id <= snapshot)
+                    .OrderBy(e => e.Id).Take(size).ToListAsync(cancellation);
+                if (page.Count == 0) break;
+                foreach (var entity in page)
+                {
+                    await WriteAuditLineAsync(writer, new { type = "event", @event = ToAuditView(entity) }, cancellation);
+                }
+                exported += page.Count;
+                last = page[^1].Id;
+                await writer.FlushAsync(cancellation);
+            }
+            await WriteAuditLineAsync(writer, new { type = "trailer", exported, lastId = last, complete = true }, cancellation);
+            await writer.FlushAsync(cancellation);
+        }, contentType: "application/x-ndjson", fileDownloadName: fileName);
+    }
+
+    private static bool TryParseAuditId(string? value, out long id)
+    {
+        id = 0;
+        if (string.IsNullOrEmpty(value)) return value is null;
+        return long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id >= 0;
+    }
+
+    private static async Task WriteAuditLineAsync(TextWriter writer, object line, CancellationToken cancellation)
+    {
+        await writer.WriteLineAsync(JsonSerializer.Serialize(line, AuditExportJsonOptions).AsMemory(), cancellation);
     }
 
     private static async Task<IResult> VerifyAudit(IAuditService audit, CancellationToken ct)
