@@ -824,6 +824,65 @@ public static class ToolCatalog
             Constraints = [new ToolConstraintDescriptor("team_id", ToolConstraintType.Identifier)],
             ExampleArguments = """{"team_id":"44444444-4444-4444-4444-444444444444","top":5}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_list_planner_tasks",
+            Title = "List my Planner tasks",
+            Description = "Lists the Microsoft Planner tasks assigned to the signed-in user, with task ID, title, plan and bucket IDs, progress, priority and dates. Returns no task descriptions, checklists or assignees, and never changes a task. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "tasks"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "hasDescription"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "title": { "type": ["string", "null"] },
+                          "planId": { "type": ["string", "null"] },
+                          "bucketId": { "type": ["string", "null"] },
+                          "percentComplete": { "type": ["integer", "null"] },
+                          "priority": { "type": ["integer", "null"] },
+                          "startDateTime": { "type": ["string", "null"] },
+                          "dueDateTime": { "type": ["string", "null"] },
+                          "createdDateTime": { "type": ["string", "null"] },
+                          "completedDateTime": { "type": ["string", "null"] },
+                          "hasDescription": { "type": "boolean" }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Tasks.Read"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"top":5}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

@@ -61,6 +61,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_find_people" => FindPeople(dataset, identity, arguments),
             "m365_list_joined_teams" => ListJoinedTeams(dataset, identity, arguments),
             "m365_list_team_channels" => ListTeamChannels(dataset, identity, arguments),
+            "m365_list_planner_tasks" => ListPlannerTasks(dataset, identity, arguments),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -143,6 +144,31 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         var channels = page.Select(c => new { id = c.Id, displayName = c.DisplayName, membershipType = c.MembershipType, isArchived = c.IsArchived }).ToArray();
         return ToElement(new { count = channels.Length, channels, nextCursor, hasMore = nextCursor is not null });
     }
+
+    /// <summary>AGW-GRAPH-007. Synthetic Planner tasks, paged like the Graph provider, with only the declared fields.</summary>
+    private JsonElement ListPlannerTasks(MockData.Dataset data, IdentityContext identity, JsonElement args)
+    {
+        var top = OptionalTop(args, 10);
+        var matches = MockData.PlannerTasks(data).OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var tasks = page.Select(PlannerTaskSummary).ToArray();
+        return ToElement(new { count = tasks.Length, tasks, nextCursor, hasMore = nextCursor is not null });
+    }
+
+    private static object PlannerTaskSummary(MockData.MockPlannerTask t) => new
+    {
+        id = t.Id,
+        title = t.Title,
+        planId = t.PlanId,
+        bucketId = t.BucketId,
+        percentComplete = t.PercentComplete,
+        priority = t.Priority,
+        startDateTime = t.StartDateTime?.ToString("O"),
+        dueDateTime = t.DueDateTime?.ToString("O"),
+        createdDateTime = t.CreatedDateTime.ToString("O"),
+        completedDateTime = t.CompletedDateTime?.ToString("O"),
+        hasDescription = t.HasDescription,
+    };
 
     private JsonElement SearchFiles(MockData.Dataset data, IdentityContext identity, JsonElement args)
     {

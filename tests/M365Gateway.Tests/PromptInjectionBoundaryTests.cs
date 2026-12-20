@@ -31,6 +31,7 @@ public sealed class PromptInjectionBoundaryTests
             ["m365_list_joined_teams"] = ToolContentTrust.UntrustedTenantContent,
             ["m365_list_team_channels"] = ToolContentTrust.UntrustedTenantContent,
             ["m365_search_sharepoint_files"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_list_planner_tasks"] = ToolContentTrust.UntrustedTenantContent,
         };
 
     [Fact]

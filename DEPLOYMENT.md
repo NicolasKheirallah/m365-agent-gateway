@@ -363,6 +363,16 @@ no new scope and existing Application roles do not change.
 Tenant or user consent for a new scope must exist before an agent is assigned the tool. The gateway does not
 test that consent live; treat the scope as unverified until a non-production tenant run confirms it.
 
+### Planner task permission (AGW-GRAPH-007)
+
+`m365_list_planner_tasks` uses one delegated permission and no application permission. An agent requests `Tasks.Read` only when it is assigned this tool.
+
+| Delegated permission | Tool | Graph request | Delegated admin consent | Evidence |
+|---|---|---|---|---|
+| `Tasks.Read` | `m365_list_planner_tasks` | `GET /me/planner/tasks`, no query options | No (repository research in `docs/research/MICROSOFT_PERMISSIONS.md`; not re-checked on the permissions reference this session) | Microsoft Learn `planneruser-list-tasks`: least privileged delegated `Tasks.Read`; higher delegated `Group.Read.All`, `Group.ReadWrite.All`, `Tasks.ReadWrite` are not requested |
+
+Tenant or user consent for `Tasks.Read` must exist before an agent is assigned the tool. The gateway does not test that consent live.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

@@ -152,7 +152,7 @@ code. Audit records never include arguments, message bodies, tokens, or raw Grap
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
-(the lookup tools, see "Lookup tools" below). Approval-gated write tools: `m365_send_email`,
+(the lookup tools, see "Lookup tools" below), and `m365_list_planner_tasks` (see "Planner tasks" below). Approval-gated write tools: `m365_send_email`,
 `m365_post_teams_message` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
@@ -186,10 +186,18 @@ No existing agent or policy receives them: an administrator must add a lookup to
 
 `m365_search_sharepoint_files` searches SharePoint and OneDrive items with Microsoft Search (`POST /search/query`, entity `driveItem`). It is delegated only and requests `Files.Read.All`. It returns metadata only: `id`, `name`, `driveId`, `siteId`, `webUrl`, `size`, `lastModifiedDateTime`, `isFolder` and `mimeType`. The hit summary, which is a content snippet, is dropped, and the tool never reads file contents. `query` is 1 to 200 characters. It is sent as one JSON string in the request body and never in the URL. `top` is 1 to 25 (default 10), and pages use the same sealed `cursor` as the other paged tools. `m365_search_files` is unchanged: it still searches the signed-in user's OneDrive with `Files.Read`. No agent receives the new tool unless an operator adds it to the agent's allowed tools.
 
+### Planner tasks
+
+`m365_list_planner_tasks` lists the Microsoft Planner tasks assigned to the signed-in user (`GET /me/planner/tasks`). It is read-only, delegated only, and requests `Tasks.Read`. It has no application permission and no application mode. Microsoft Learn documents no query options for this request, so the gateway sends none. It follows a Graph `@odata.nextLink` only when the existing link check accepts it, and pages at most 500 tasks locally.
+
+Each result returns `id`, `title`, `planId`, `bucketId`, `percentComplete`, `priority`, `startDateTime`, `dueDateTime`, `createdDateTime`, `completedDateTime` and `hasDescription`. Task details (the description and checklist), assignments and creator identities are not returned. The `title` is user-written text, so the result is labelled `untrusted` / `tenant-content`. The tool does not create, update or complete a task.
+
+Unverified: live tenant behavior, and whether Graph pages this list through `@odata.nextLink`. The synthetic mock returns the same shape from fixed data.
+
 ### Pagination
 
 `m365_search_files`, `m365_search_sharepoint_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events`,
-`m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
+`m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams`, `m365_list_team_channels` and `m365_list_planner_tasks` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
 (string, or `null` on the last page). To read the next page, repeat the same arguments and add `cursor`
 set to the previous `nextCursor`. The cursor is opaque and sealed by the gateway. It holds no Graph URL or
 skip token, is bound to the tool, the calling agent, tenant, user and the exact arguments (other than

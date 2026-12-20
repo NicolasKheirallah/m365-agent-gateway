@@ -126,6 +126,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_find_people" => await FindPeopleAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_list_joined_teams" => await ListJoinedTeamsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_list_team_channels" => await ListTeamChannelsAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_list_planner_tasks" => await ListPlannerTasksAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -524,6 +525,37 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     }
 
     /// <summary>
+    /// AGW-GRAPH-007. Tasks assigned to the signed-in user through <c>GET /me/planner/tasks</c>, which Learn documents
+    /// with no query options, so the pages are followed without any and then paged locally with sealed offsets. Only
+    /// identifiers, the title, progress, priority and dates leave the provider: task details, assignments and creator
+    /// identities are not requested into the output.
+    /// </summary>
+    private async Task<JsonElement> ListPlannerTasksAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var top = OptionalTop(args, 10);
+        var offset = LocalOffsetFor(identity, args);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/me/planner/tasks";
+        var (tasks, incomplete) = await CollectAsync<PlannerTask, PlannerTaskCollectionResponse>(
+            token => graph.Me.Planner.Tasks.GetAsync(cancellationToken: token),
+            (url, token) => graph.RequestAdapter.SendAsync(PageRequest(url), PlannerTaskCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: token),
+            response => response.Value ?? new List<PlannerTask>(),
+            response => response.OdataNextLink,
+            graphBase,
+            expectedPath,
+            ct);
+        var page = tasks.Skip(offset).Take(top).Select(PlannerTaskSummary).ToArray();
+        var nextOffset = offset + page.Length;
+        return ToElement(new
+        {
+            count = page.Length,
+            tasks = page,
+            nextCursor = nextOffset < tasks.Count ? SealOffset(identity, args, nextOffset) : null,
+            hasMore = nextOffset < tasks.Count || incomplete,
+        });
+    }
+
+    /// <summary>
     /// Follows Graph next links, each validated against the expected collection, until the list ends or a bound is reached.
     /// Returns at most <see cref="MaxLookupItems"/> items; the flag is true when more items exist than were returned.
     /// </summary>
@@ -639,6 +671,21 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         importance = message.Importance?.ToString()?.ToLowerInvariant(),
         hasAttachments = message.HasAttachments ?? false,
         conversationId = message.ConversationId,
+    };
+
+    private static object PlannerTaskSummary(PlannerTask task) => new
+    {
+        id = task.Id ?? string.Empty,
+        title = task.Title,
+        planId = task.PlanId,
+        bucketId = task.BucketId,
+        percentComplete = task.PercentComplete,
+        priority = task.Priority,
+        startDateTime = task.StartDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        dueDateTime = task.DueDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        createdDateTime = task.CreatedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        completedDateTime = task.CompletedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+        hasDescription = task.HasDescription ?? false,
     };
 
     /// <summary>

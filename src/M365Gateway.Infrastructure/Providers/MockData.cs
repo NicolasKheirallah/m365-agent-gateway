@@ -23,6 +23,28 @@ internal static class MockData
     internal sealed record MockPerson(string Id, string DisplayName, string Mail, string UserPrincipalName);
     internal sealed record MockChannel(string Id, string DisplayName, string MembershipType, bool IsArchived);
     internal sealed record MockTeam(string Id, string DisplayName, bool IsArchived, MockChannel[] Channels);
+    internal sealed record MockPlannerTask(
+        string Id, string Title, string PlanId, string BucketId, int PercentComplete, int Priority,
+        DateTimeOffset? StartDateTime, DateTimeOffset? DueDateTime, DateTimeOffset CreatedDateTime,
+        DateTimeOffset? CompletedDateTime, bool HasDescription);
+
+    /// <summary>Synthetic Planner tasks for the signed-in user. Contoso has a small planning board; other tenants get one task.</summary>
+    public static MockPlannerTask[] PlannerTasks(Dataset data)
+    {
+        if (!string.Equals(data.TenantId, ToolCatalog.MockTenantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return [new MockPlannerTask($"task-{data.Prefix}-onboarding", $"Onboard the {data.Prefix} tenant", $"plan-{data.Prefix}", $"bucket-{data.Prefix}-todo", 0, 5, null, new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), null, false)];
+        }
+
+        var created = new DateTimeOffset(2026, 12, 10, 8, 0, 0, TimeSpan.Zero);
+        return
+        [
+            new MockPlannerTask("task-budget-review", "Prepare the FY26 budget review", "plan-finance-planning", "bucket-finance-todo", 50, 3, created.AddDays(2), new DateTimeOffset(2026, 12, 30, 17, 0, 0, TimeSpan.Zero), created, null, true),
+            new MockPlannerTask("task-board-pack", "Assemble the board pack", "plan-finance-planning", "bucket-finance-doing", 20, 5, null, new DateTimeOffset(2027, 1, 8, 17, 0, 0, TimeSpan.Zero), created, null, false),
+            new MockPlannerTask("task-audit-trail", "Confirm the audit trail retention", "plan-engineering-guild", "bucket-guild-done", 100, 7, created, created.AddDays(3), created, created.AddDays(4), false),
+        ];
+    }
+
 
     /// <summary>Synthetic directory for the people lookup. Contoso has named colleagues; other tenants get the signed-in user and one colleague.</summary>
     public static MockPerson[] People(Dataset data)
