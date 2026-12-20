@@ -23,6 +23,7 @@ been exercised in this environment.
 | `/health/ready` 503 `database: unavailable` | Missing/unwritable data directory, volume full, SQLite busy | Check volume and file ownership (runtime UID 1654); restart after fixing storage. |
 | `401`/`403` on `/api/admin` with an agent key | Agent keys are scoped to `/mcp`; admin API requires the administrator principal | Use an Entra administrator token (or temporary bootstrap key only for onboarding); agent keys only for `/mcp`. |
 | Tool returns `denied` reason `tool_not_assigned_to_agent` / `auth_mode_not_allowed_by_policy` | Structural assignment/policy outer bound | Fix agent assignment or policy; do not widen casually. |
+| Approval stays `pending` after one approval, or a decision returns `distinct_approver_required` | Two-approver rule is on (AGW-APR-008). The first approval is recorded; a second, different approver must approve. The same approver cannot give both | Ask a second approver to decide within the TTL. A request that expires must be re-requested. |
 | Tool returns `approval_required` repeatedly | No human approval yet, or arguments/binding changed | Compare exact arguments, agent/policy version, and identity; approve deliberately or start a new action. |
 | Approved request returns `denied` / approval unavailable | Approval expired (including approved-but-unconsumed), was rejected, consumed, superseded, or policy version changed | Submit a new request after review; never retry a completed write automatically. Expiry sweep marks both overdue pending and approved-unconsumed requests expired. |
 | Write returns `indeterminate` | Provider timeout/cancel/transient error or invalid provider response after execution | **Do not auto-retry.** Verify the mailbox/Teams target manually, then record the verified outcome with `POST /api/admin/approvals/{id}/reconcile` (see [Reconciling indeterminate writes](#reconciling-indeterminate-writes-agw-apr-009)). A fresh approval is required for another attempt. |
@@ -428,6 +429,24 @@ Reconciliation records a verdict only. It does not run, retry or cancel the writ
 changed through the gateway, and the gateway has no correction path for a verdict recorded in error. Document any
 correction through your change process. A second attempt needs a new approval request. Only the approver and
 administrator roles can record a verdict, and the admin console does not offer this action yet; use the API.
+
+## Two-approver rule for high-risk tools (AGW-APR-008)
+
+Use this when a tenant requires two people to approve high-risk writes. It is off by default, and nothing changes until you enable it.
+
+1. Make sure two approver identities exist, each a Microsoft Entra account with the `Gateway.Approver` role (or the administrator role). The bootstrap key counts as one identity, so it cannot satisfy the rule alone.
+2. Set `Gateway__Approvals__TwoApprover__Enabled=true`. Set `Gateway__Approvals__TwoApprover__MinimumRisk` to `High` (the default) or `Critical`. Restart. Startup refuses any other `MinimumRisk` and names the setting.
+3. Verify with one high-risk write. Its approval shows `requiredApprovals: 2` in `GET /api/admin/approvals?status=pending`. The first approver's decision returns `reasonCode: first_approval_recorded` and leaves the status `pending`. A second approver's decision moves it to `approved`. `GET /api/admin/audit` shows `approval.first_approved`, then `approval.approved`. Both name their approver.
+
+What operators should expect:
+
+- A high-risk write waits for two decisions. Each pending request still expires at its TTL (15 minutes by default), so plan for the second approver to act in that window. An expired partly approved request must be re-requested.
+- The same person cannot give both approvals. Their repeat is refused with `403 distinct_approver_required`. The requesting user cannot give either approval.
+- The rule is stored on each request when it is created. Turning it on or off changes only requests created afterwards. A request that is already pending keeps its count.
+- A rejection by any approver ends the request, even after the first approval.
+- The rule is one global setting. It is not scoped by tenant, agent or policy. Medium-risk and lower writes keep one approval.
+
+Delegation and escalation of pending approvals (AGW-APR-007) are not implemented.
 
 ## Call budgets (AGW-AGT-005)
 

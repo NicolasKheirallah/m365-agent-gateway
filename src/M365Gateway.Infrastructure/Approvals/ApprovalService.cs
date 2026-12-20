@@ -124,6 +124,30 @@ public sealed class ApprovalService(
         !string.IsNullOrWhiteSpace(adminId) &&
         string.Equals(approval.UserObjectId.Trim(), adminId.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>True when the first approver recorded on a two-approver request is the same identity as the caller.</summary>
+    public static bool IsSameApprover(string? recordedApprover, string adminId) =>
+        recordedApprover is not null &&
+        string.Equals(recordedApprover.Trim(), adminId.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The result when a decision did not change the row. Distinguishes an expired request, a request whose first
+    /// approval landed concurrently, and a request decided by someone else.
+    /// </summary>
+    private static ApprovalOperationResult UndecidedResult(ApprovalEntity? entity, DateTimeOffset now)
+    {
+        if (entity is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+        if (entity.Status == ApprovalStatus.Expired || (entity.Status == ApprovalStatus.Pending && entity.ExpiresAt <= now))
+        {
+            return new ApprovalOperationResult(false, entity, "approval_expired", "The approval request has expired.");
+        }
+        if (entity.Status == ApprovalStatus.Pending)
+        {
+            return new ApprovalOperationResult(false, entity, "approval_changed_concurrently",
+                "The approval changed while it was being decided. Refresh it and try again.");
+        }
+        return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
+    }
+
     public async Task<ApprovalEntity?> FindReusablePendingAsync(ApprovalBinding binding, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -170,9 +194,11 @@ public sealed class ApprovalService(
                 if (pendingForUser >= settings.Value.Approvals.MaxPendingPerUser) throw new ApprovalCapacityExceededException();
             }
 
+            var requiredApprovals = RequiredApprovalsFor(risk);
             var entity = new ApprovalEntity
             {
                 Id = "apr_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),
+                RequiredApprovals = requiredApprovals,
                 AgentId = binding.AgentId,
                 PolicyId = binding.PolicyId,
                 PolicyVersion = binding.PolicyVersion,
@@ -210,16 +236,34 @@ public sealed class ApprovalService(
                 ApprovalId = entity.Id,
                 Outcome = "pending",
                 ReasonCode = "approval_required",
-                Metadata = new Dictionary<string, string>
-                {
-                    ["expiresAt"] = entity.ExpiresAt.ToString("O"),
-                    ["toolVersion"] = binding.ToolVersion,
-                },
+                Metadata = RequestedMetadata(entity, binding),
             }, ct);
             await transaction.CommitAsync(ct);
             await NotifyNewPendingAsync(entity, binding, risk, ct);
             return entity;
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Approvals a new request needs for this tool risk (AGW-APR-008). Two when the two-approver rule is enabled and the
+    /// risk is at or above its minimum, otherwise one. An unknown risk keeps the single approval.
+    /// </summary>
+    public int RequiredApprovalsFor(ToolRisk? risk)
+    {
+        var rule = settings.Value.Approvals.TwoApprover;
+        if (!rule.Enabled || risk is null) return 1;
+        return ToolClassification.Rank(risk.Value) >= ToolClassification.Rank(rule.MinimumRisk) ? 2 : 1;
+    }
+
+    private static Dictionary<string, string> RequestedMetadata(ApprovalEntity entity, ApprovalBinding binding)
+    {
+        var metadata = new Dictionary<string, string>
+        {
+            ["expiresAt"] = entity.ExpiresAt.ToString("O"),
+            ["toolVersion"] = binding.ToolVersion,
+        };
+        if (entity.RequiredApprovals > 1) metadata["requiredApprovals"] = entity.RequiredApprovals.ToString(CultureInfo.InvariantCulture);
+        return metadata;
     }
 
     /// <summary>
@@ -241,7 +285,8 @@ public sealed class ApprovalService(
                 agentName,
                 risk?.ToString().ToLowerInvariant() ?? "unknown",
                 entity.ExpiresAt,
-                settings.Value.PublicBaseUrl.TrimEnd('/') + "/admin/approvals"));
+                settings.Value.PublicBaseUrl.TrimEnd('/') + "/admin/approvals",
+                entity.RequiredApprovals));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -347,28 +392,85 @@ public sealed class ApprovalService(
                 return new ApprovalOperationResult(false, target, "self_approval_forbidden",
                     "The requesting user cannot approve their own operation. A different administrator must decide.");
             }
+            if (target.Status == ApprovalStatus.Pending && target.ExpiresAt > now && IsSameApprover(target.FirstApprovedBy, adminId))
+            {
+                // Only a two-approver request has a first approver, so a single-approval request never reaches this refusal.
+                await AppendApprovalAudit(target, "approval.second_approval_denied", "denied", correlationId,
+                    "distinct_approver_required", ct, adminId, actorType);
+                return new ApprovalOperationResult(false, target, "distinct_approver_required",
+                    "This approver already gave the first approval. A different approver must give the second approval.");
+            }
+
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var updated = await db.Approvals
-                .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(a => a.Status, ApprovalStatus.Approved)
-                    .SetProperty(a => a.DecidedAt, now)
-                    .SetProperty(a => a.DecidedBy, adminId)
-                    .SetProperty(a => a.DecisionComment, safeComment), ct);
+            if (target.RequiredApprovals > 1 && target.FirstApprovedBy is null)
+            {
+                // The first of two approvals. The request stays pending; FirstApprovedBy is set only while it is still empty.
+                var firstRecorded = await db.Approvals
+                    .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now && a.FirstApprovedBy == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(a => a.FirstApprovedBy, adminId.Trim())
+                        .SetProperty(a => a.FirstApprovedAt, now)
+                        .SetProperty(a => a.FirstApprovalComment, safeComment), ct);
+                var current = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, ct);
+                if (firstRecorded != 1)
+                {
+                    await transaction.RollbackAsync(ct);
+                    return UndecidedResult(current, now);
+                }
+
+                await audit.AppendAsync(new AuditDraft
+                {
+                    EventType = "approval.first_approved",
+                    ActorType = actorType,
+                    ActorId = adminId,
+                    CorrelationId = correlationId,
+                    AgentId = current!.AgentId,
+                    TenantId = current.TenantId,
+                    UserObjectId = current.UserObjectId,
+                    ToolName = current.ToolName,
+                    Operation = "write",
+                    AuthenticationMode = current.AuthenticationMode.ToString(),
+                    PolicyId = current.PolicyId,
+                    PolicyVersion = current.PolicyVersion,
+                    ApprovalId = current.Id,
+                    Outcome = "pending_second_approval",
+                    ReasonCode = "first_of_two_approved",
+                    Metadata = new Dictionary<string, string>
+                    {
+                        ["requiredApprovals"] = current.RequiredApprovals.ToString(CultureInfo.InvariantCulture),
+                        ["toolVersion"] = current.ToolVersion,
+                    },
+                }, ct);
+                await transaction.CommitAsync(ct);
+                return new ApprovalOperationResult(true, current, "first_approval_recorded",
+                    "First approval recorded. A second approval from a different approver is required before the gateway can execute.");
+            }
+
+            // A two-approver request is finalised only while its first approver is still the one recorded.
+            var firstApprover = target.FirstApprovedBy;
+            var pendingForDecision = db.Approvals.Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Pending && a.ExpiresAt > now);
+            if (target.RequiredApprovals > 1) pendingForDecision = pendingForDecision.Where(a => a.FirstApprovedBy == firstApprover);
+            var updated = await pendingForDecision.ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Status, ApprovalStatus.Approved)
+                .SetProperty(a => a.DecidedAt, now)
+                .SetProperty(a => a.DecidedBy, adminId)
+                .SetProperty(a => a.DecisionComment, safeComment), ct);
 
             var entity = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, ct);
             if (updated != 1)
             {
                 await transaction.RollbackAsync(ct);
-                if (entity is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
-                if (entity.Status == ApprovalStatus.Expired || (entity.Status == ApprovalStatus.Pending && entity.ExpiresAt <= now))
-                {
-                    return new ApprovalOperationResult(false, entity, "approval_expired", "The approval request has expired.");
-                }
-                return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
+                return UndecidedResult(entity, now);
             }
 
-            await AppendApprovalAudit(entity!, "approval.approved", "approved", correlationId, "human_approved", ct, adminId, actorType);
+            var finalMetadata = target.RequiredApprovals > 1
+                ? new Dictionary<string, string>
+                {
+                    ["requiredApprovals"] = target.RequiredApprovals.ToString(CultureInfo.InvariantCulture),
+                    ["firstApprovedBy"] = firstApprover!,
+                }
+                : null;
+            await AppendApprovalAudit(entity!, "approval.approved", "approved", correlationId, "human_approved", ct, adminId, actorType, finalMetadata);
             await transaction.CommitAsync(ct);
             return new ApprovalOperationResult(true, entity, "approved", "Approval recorded. The agent must retry the exact operation; the gateway will revalidate and execute once.");
         }, cancellationToken);
@@ -577,8 +679,17 @@ public sealed class ApprovalService(
         string reasonCode,
         CancellationToken cancellationToken,
         string? adminId = null,
-        string actorType = "Administrator")
+        string actorType = "Administrator",
+        IReadOnlyDictionary<string, string>? extraMetadata = null)
     {
+        var metadata = new Dictionary<string, string>
+        {
+            ["toolVersion"] = approval.ToolVersion,
+        };
+        if (extraMetadata is not null)
+        {
+            foreach (var (key, value) in extraMetadata) metadata[key] = value;
+        }
         await audit.AppendAsync(new AuditDraft
         {
             EventType = eventType,
@@ -596,10 +707,7 @@ public sealed class ApprovalService(
             ApprovalId = approval.Id,
             Outcome = outcome,
             ReasonCode = reasonCode,
-            Metadata = new Dictionary<string, string>
-            {
-                ["toolVersion"] = approval.ToolVersion,
-            },
+            Metadata = metadata,
         }, cancellationToken);
     }
 

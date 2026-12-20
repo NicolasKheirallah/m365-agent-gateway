@@ -316,7 +316,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `POST /policy-changes/{id}/approve`, `/reject`, `/withdraw` | Decide a pending change. Optional body `{ "comment": "..." }`. See [Two-person review](#two-person-review-of-policy-changes-agw-pol-004) |
 | `GET /approvals?status=pending\|history\|decided\|all` | Pending (unexpired), decided history, approved-unconsumed, or all |
 | `GET /approvals/{id}` | Approval view plus decrypted exact arguments for review (admin only) |
-| `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment |
+| `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment. With the two-approver rule, the first approval is recorded and the request stays pending; see [Two-approver rule](#two-approver-rule-for-high-risk-tools-agw-apr-008) |
 | `POST /approvals/{id}/reconcile` | Record the verified outcome of an `indeterminate` write: `{ "outcome": "confirmedExecuted" \| "confirmedNotExecuted", "note": "..." }`. See [Reconciling indeterminate writes](#reconciling-indeterminate-writes-agw-apr-009) |
 | `GET /delegated-sessions` | Recent Mode A sessions (max 200) with status, bound user/agent/connection/client app, permission names, and timestamps. Never returns token hashes, upstream caches, or credentials. |
 | `POST /delegated-sessions/{id}/revoke` | Revoke an active Mode A session (`{ "reason": "optional" }`) and clear its encrypted upstream cache/account identifier; `409` if already revoked/expired, `404` if absent. Audit records `delegated.session_revoked`. |
@@ -616,6 +616,31 @@ Refusals:
 
 Refusals other than `invalid_reconciliation_outcome` return `{ success, reasonCode, message, approval }` with
 `success` set to `false`. `GET /approvals?status=history` lists reconciled approvals; `pending` and `decided` are unchanged.
+
+### Two-approver rule for high-risk tools (AGW-APR-008)
+
+Off by default. Set `Gateway:Approvals:TwoApprover:Enabled` to `true` (environment variable `Gateway__Approvals__TwoApprover__Enabled`) to require two approvals for a write whose tool risk is at or above `Gateway:Approvals:TwoApprover:MinimumRisk`. The minimum is `High` by default and may be set to `Critical`; startup refuses any other value. The setting is read at startup.
+
+- **Fixed per request.** The rule is decided when an approval request is created and stored with it as `requiredApprovals` (`1` or `2`). Changing the setting does not change a pending request. An identical retry reuses the pending request and keeps its count.
+- **First approval.** An approver's `POST /api/admin/approvals/{id}/approve` records the first approval and returns `200` with `success: true`, `reasonCode: "first_approval_recorded"`, `approval.status` still `pending`, and `approval.firstApprovedBy`, `approval.firstApprovedAt` and `approval.firstApprovalComment` set. The write cannot run yet.
+- **Second approval.** An approval by a different approver returns `200` with `reasonCode: "approved"` and `approval.status: "approved"`. `approval.decidedBy` is the second approver. Execution then works as for a single approval: the agent retries the identical call, and the approval is consumed once.
+- **Distinct approvers.** The second approver must be a different identity. Identities are compared as trimmed, case-insensitive object IDs. A repeat by the same approver is refused with `403 distinct_approver_required` and audited as `approval.second_approval_denied`. The bootstrap key is one identity (`bootstrap-admin`), so it cannot give both approvals.
+- **Requester.** The requesting user cannot give either approval. The refusal is the existing `403 self_approval_forbidden`.
+- **Reject.** One rejection rejects the request, including after a first approval. The result is `approval.status: "rejected"`, and the write cannot run.
+- **Expiry.** A partly approved request expires at its normal TTL like any pending request and cannot execute.
+- **Concurrency.** Decisions are serialized and written with conditions on the stored first approver, so two distinct approvers racing record one first approval and one final approval. The same approver racing counts once.
+- **Audit.** The first approval is `approval.first_approved` with outcome `pending_second_approval`, reason `first_of_two_approved` and metadata `requiredApprovals`. The final approval is `approval.approved` with metadata `requiredApprovals` and `firstApprovedBy`. Each event names its approver in `actorId`.
+- **Notifications.** When the approval webhook is enabled, a request that needs two approvals adds `"requiredApprovals": 2` to the `approval.requested` body. Other requests send the same body as before. See [Approval webhook notifications](#approval-webhook-notifications-agw-apr-004).
+- **Views.** Every approval view carries `requiredApprovals` (default `1`), `firstApprovedBy`, `firstApprovedAt` and `firstApprovalComment` (null until a first approval).
+
+Refusals from the decision endpoints use the `{ success, reasonCode, message, approval }` body:
+
+| HTTP | `reasonCode` | Meaning |
+|---|---|---|
+| `403` | `distinct_approver_required` | This approver already gave the first approval |
+| `403` | `self_approval_forbidden` | The requesting user cannot approve, as before |
+| `409` | `approval_changed_concurrently` | The first approval changed while this decision was being made. Refresh and retry |
+| `409` | `approval_expired` | The request expired (for example, between the first and second approval) |
 
 ### Approval webhook notifications (AGW-APR-004)
 

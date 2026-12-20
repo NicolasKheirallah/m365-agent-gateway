@@ -189,6 +189,17 @@ namespace M365Gateway.Infrastructure.Migrations
                     b.Property<string>("FailureCode")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FirstApprovalComment")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("FirstApprovedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FirstApprovedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PolicyId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -209,6 +220,11 @@ namespace M365Gateway.Infrastructure.Migrations
 
                     b.Property<string>("ReconciliationNote")
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("RequiredApprovals")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");

@@ -1080,7 +1080,7 @@ public static class AdminEndpoints
         {
             var status = result.ReasonCode == "not_found"
                 ? StatusCodes.Status404NotFound
-                : result.ReasonCode == "self_approval_forbidden"
+                : result.ReasonCode is "self_approval_forbidden" or "distinct_approver_required"
                     ? StatusCodes.Status403Forbidden
                     : StatusCodes.Status409Conflict;
             var existing = result.Approval is null ? null : ToApprovalView(result.Approval, await AgentNameAsync(db, result.Approval.AgentId, ct), timeProvider.GetUtcNow());
@@ -1149,7 +1149,8 @@ public static class AdminEndpoints
         a.ClientAppId, a.AuthenticationMode, a.PolicyId, a.PolicyVersion, a.ConnectionId, a.ArgumentsHash,
         a.CreatedAt, a.ExpiresAt, a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now,
         a.DecidedAt, a.DecidedBy, a.DecisionComment, a.ConsumedAt, a.CompletedAt, a.FailureCode,
-        a.ReconciledAt, a.ReconciledBy, a.ReconciliationNote);
+        a.ReconciledAt, a.ReconciledBy, a.ReconciliationNote,
+        a.RequiredApprovals, a.FirstApprovedBy, a.FirstApprovedAt, a.FirstApprovalComment);
 
     // ---------------------------------------------------------------- Audit
 

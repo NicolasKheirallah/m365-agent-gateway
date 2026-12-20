@@ -164,6 +164,22 @@ public sealed class ApprovalWebhookTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Two_approver_requests_name_the_required_approval_count_without_changing_the_default_payload()
+    {
+        using var handler = new ScriptedWebhookHandler((_, _) => Status(HttpStatusCode.OK));
+        using var factory = CreateFactory(handler, new Dictionary<string, string?> { ["Gateway:Approvals:TwoApprover:Enabled"] = "true" });
+        using var scope = factory.Services.CreateScope();
+
+        await CreatePendingAsync(scope.ServiceProvider, "two-approver-webhook", ArgumentsJson, ToolRisk.High);
+        var request = Assert.Single(await WaitForRequestsAsync(handler, 1));
+
+        using var json = JsonDocument.Parse(request.Body);
+        Assert.Equal(2, json.RootElement.GetProperty("requiredApprovals").GetInt32());
+        Assert.Equal("approval.requested", json.RootElement.GetProperty("event").GetString());
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Each_request_is_signed_with_hmac_sha256_over_timestamp_dot_body()
     {
         using var handler = new ScriptedWebhookHandler((_, _) => Status(HttpStatusCode.OK));

@@ -22,16 +22,19 @@ public static class ApprovalWebhookPayload
             return Encoding.UTF8.GetBytes(BuildTeamsWorkflow(notification).ToJsonString());
         }
 
-        return JsonSerializer.SerializeToUtf8Bytes(new
+        // requiredApprovals is added only for a two-approver request, so the default body is unchanged.
+        var body = new Dictionary<string, object?>
         {
-            @event = "approval.requested",
-            approvalId = notification.ApprovalId,
-            toolName = notification.ToolName,
-            agentName = notification.AgentName,
-            risk = notification.Risk,
-            expiresAt = notification.ExpiresAt,
-            consoleUrl = notification.ConsoleUrl,
-        });
+            ["event"] = "approval.requested",
+            ["approvalId"] = notification.ApprovalId,
+            ["toolName"] = notification.ToolName,
+            ["agentName"] = notification.AgentName,
+            ["risk"] = notification.Risk,
+            ["expiresAt"] = notification.ExpiresAt,
+            ["consoleUrl"] = notification.ConsoleUrl,
+        };
+        if (notification.RequiredApprovals > 1) body["requiredApprovals"] = notification.RequiredApprovals;
+        return JsonSerializer.SerializeToUtf8Bytes(body);
     }
 
     /// <summary>The X-Gateway-Signature value: "sha256=" followed by lowercase hex HMAC-SHA256 over "timestamp.body".</summary>
@@ -47,6 +50,15 @@ public static class ApprovalWebhookPayload
 
     private static JsonObject BuildTeamsWorkflow(ApprovalNotification n)
     {
+        var facts = new JsonArray(
+            Fact("Approval", n.ApprovalId),
+            Fact("Agent", n.AgentName),
+            Fact("Risk", n.Risk),
+            Fact("Expires", n.ExpiresAt.ToString("u", CultureInfo.InvariantCulture)));
+        if (n.RequiredApprovals > 1)
+        {
+            facts.Add(Fact("Approvals", n.RequiredApprovals.ToString(CultureInfo.InvariantCulture) + " required, from different approvers"));
+        }
         var card = new JsonObject
         {
             ["$schema"] = "http://adaptivecards.io/schemas/adaptive-card.json",
@@ -63,11 +75,7 @@ public static class ApprovalWebhookPayload
                 new JsonObject
                 {
                     ["type"] = "FactSet",
-                    ["facts"] = new JsonArray(
-                        Fact("Approval", n.ApprovalId),
-                        Fact("Agent", n.AgentName),
-                        Fact("Risk", n.Risk),
-                        Fact("Expires", n.ExpiresAt.ToString("u", CultureInfo.InvariantCulture))),
+                    ["facts"] = facts,
                 },
                 new JsonObject
                 {

@@ -114,6 +114,9 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.Property(x => x.ConnectionId).HasMaxLength(64);
             e.Property(x => x.ToolName).HasMaxLength(100);
             e.Property(x => x.ArgumentsHash).HasMaxLength(64);
+            e.Property(x => x.FirstApprovedBy).HasMaxLength(128);
+            e.Property(x => x.FirstApprovalComment).HasMaxLength(500);
+            e.Property(x => x.RequiredApprovals).HasDefaultValue(1);
             e.HasIndex(x => new { x.Status, x.ExpiresAt });
             e.HasIndex(x => new { x.AgentId, x.ToolName, x.CreatedAt });
             e.HasIndex(x => x.ArgumentsHash);

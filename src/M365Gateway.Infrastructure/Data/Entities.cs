@@ -164,6 +164,13 @@ public sealed class ApprovalEntity
     public string? ReconciledBy { get; set; }
     /// <summary>The operator's required note for the verified outcome (at most 500 characters).</summary>
     public string? ReconciliationNote { get; set; }
+    /// <summary>Approvals needed before the gateway may execute (AGW-APR-008). Fixed when the request is created; 1 unless the two-approver rule applied.</summary>
+    public int RequiredApprovals { get; set; } = 1;
+    /// <summary>The first approver of a two-approver request (AGW-APR-008). Null until the first approval is recorded.</summary>
+    public string? FirstApprovedBy { get; set; }
+    public DateTimeOffset? FirstApprovedAt { get; set; }
+    /// <summary>The first approver's comment, at most 500 characters.</summary>
+    public string? FirstApprovalComment { get; set; }
 }
 
 public sealed class AuditEventEntity

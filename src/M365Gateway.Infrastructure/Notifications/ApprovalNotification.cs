@@ -14,7 +14,8 @@ public sealed record ApprovalNotification(
     string AgentName,
     string Risk,
     DateTimeOffset ExpiresAt,
-    string ConsoleUrl);
+    string ConsoleUrl,
+    int RequiredApprovals = 1);
 
 /// <summary>Delivery counters and the most recent failure category. Contains no URL and no secret.</summary>
 public sealed record ApprovalWebhookSnapshot(

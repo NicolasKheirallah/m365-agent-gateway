@@ -158,6 +158,22 @@ public sealed class ApprovalSettings
 
     /// <summary>Pending approvals one requesting user may hold across all agents. Must be 1-1000.</summary>
     public int MaxPendingPerUser { get; set; } = DefaultMaxPendingPerUser;
+
+    /// <summary>Two-approver rule for high-risk tools (AGW-APR-008). Off by default.</summary>
+    public TwoApproverSettings TwoApprover { get; set; } = new();
+}
+
+/// <summary>
+/// When Enabled, a write whose tool risk is at or above MinimumRisk needs two approvals from two distinct approvers,
+/// neither of them the requester. The rule is fixed on each approval request when it is created, so changing it
+/// never changes a request that is already pending.
+/// </summary>
+public sealed class TwoApproverSettings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>Lowest tool risk that needs two approvals. High (default) or Critical.</summary>
+    public M365Gateway.Core.Tools.ToolRisk MinimumRisk { get; set; } = M365Gateway.Core.Tools.ToolRisk.High;
 }
 
 /// <summary>Lifecycle bound for local agent API keys. Zero disables expiry and is refused in Production.</summary>

@@ -288,7 +288,11 @@ public sealed record ApprovalView(
     string? FailureCode,
     DateTimeOffset? ReconciledAt = null,
     string? ReconciledBy = null,
-    string? ReconciliationNote = null);
+    string? ReconciliationNote = null,
+    int RequiredApprovals = 1,
+    string? FirstApprovedBy = null,
+    DateTimeOffset? FirstApprovedAt = null,
+    string? FirstApprovalComment = null);
 
 public sealed record ApprovalDetailView(ApprovalView Approval, JsonElement? Arguments, string? ArgumentsError);
 

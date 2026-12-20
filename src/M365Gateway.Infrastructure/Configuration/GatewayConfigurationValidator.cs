@@ -63,6 +63,11 @@ public static class GatewayConfigurationValidator
             errors.Add("Gateway:Approvals:MaxPendingPerUser must be between 1 and 1000. Set a value in that range.");
         }
 
+        if (settings.Approvals.TwoApprover.MinimumRisk is not (M365Gateway.Core.Tools.ToolRisk.High or M365Gateway.Core.Tools.ToolRisk.Critical))
+        {
+            errors.Add("Gateway:Approvals:TwoApprover:MinimumRisk must be High or Critical. Set one of those values.");
+        }
+
         if (settings.DelegatedOAuth.AllowedUserObjectIds.Any(id => !Guid.TryParse(id?.Trim(), out _)))
         {
             errors.Add("Gateway:DelegatedOAuth:AllowedUserObjectIds must contain only GUID user object IDs. Correct or remove the invalid entry.");
