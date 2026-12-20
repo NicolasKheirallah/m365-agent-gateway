@@ -87,7 +87,7 @@ public static class McpGatewayEndpoint
             envelope = ErrorEnvelope(
                 ToolResultStatuses.AuthenticationError,
                 new ToolError("unauthenticated", "An authenticated agent identity is required."),
-                "authentication_error", null, correlation, contentTrust: ContentTrustFor(toolName));
+                "authentication_error", correlation, contentTrust: ContentTrustFor(toolName));
         }
         else
         {
@@ -113,13 +113,13 @@ public static class McpGatewayEndpoint
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                envelope = ErrorEnvelope(ToolResultStatuses.Cancelled, new ToolError("cancelled", "The tool call was cancelled."), null, null, correlation, contentTrust: ContentTrustFor(toolName));
+                envelope = ErrorEnvelope(ToolResultStatuses.Cancelled, new ToolError("cancelled", "The tool call was cancelled."), null, correlation, contentTrust: ContentTrustFor(toolName));
             }
             catch (Exception ex)
             {
                 var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("McpCallTool");
                 logger.LogError("Gateway pipeline failure for tool {Tool}: {ErrorType}", toolName.Length > 100 ? toolName[..100] : toolName, ex.GetType().Name);
-                envelope = ErrorEnvelope(ToolResultStatuses.InternalError, new ToolError("internal_error", "The gateway could not complete the request safely. No write was attempted."), "gateway_internal", null, correlation, contentTrust: ContentTrustFor(toolName));
+                envelope = ErrorEnvelope(ToolResultStatuses.InternalError, new ToolError("internal_error", "The gateway could not complete the request safely. No write was attempted."), "gateway_internal", correlation, contentTrust: ContentTrustFor(toolName));
             }
         }
 
@@ -150,7 +150,7 @@ public static class McpGatewayEndpoint
     }
 
     private static ToolResultEnvelope ErrorEnvelope(
-        string status, ToolError error, string? category, string? correlation, string? codeOverride = null, ToolContentTrust? contentTrust = null)
+        string status, ToolError error, string? category, string? correlation, ToolContentTrust? contentTrust = null)
     {
         return new ToolResultEnvelope
         {
