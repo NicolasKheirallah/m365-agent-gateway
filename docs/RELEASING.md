@@ -36,8 +36,9 @@ for approval.
    - `Directory.Build.props` `<Version>`. The workflow reads this file.
    - `deploy/helm/m365-agent-gateway/Chart.yaml` `version` and `appVersion`.
    - `deploy/helm/m365-agent-gateway/values.yaml` `image.tag`.
-   - `scripts/verify-sbom.mjs` hard-codes the version. The `sbom` job fails if the generated SBOM
-     names a different version.
+   - `scripts/verify-sbom.mjs` reads the version from `Directory.Build.props` (through
+     `scripts/lib/build-version.mjs`), so it needs no edit. The `sbom` job fails if the generated SBOM
+     names a different version from the tag.
 3. Update the remaining hard-coded copies by hand. The workflow does not check them. Run
    `git grep -n '<previous version>'` and review each hit. At commit `ac1d443` the string appears in
    27 files, including C# constants in `src/M365Gateway.Server/Endpoints/AdminEndpoints.cs`,
@@ -67,8 +68,8 @@ cosign verify ghcr.io/OWNER/m365-agent-gateway@sha256:DIGEST \
 
 gh attestation verify oci://ghcr.io/OWNER/m365-agent-gateway@sha256:DIGEST --repo OWNER/m365-agent-gateway
 
-# TODO: replace with the CycloneDX predicate type URI that actions/attest records, confirmed on the first real release.
-gh attestation verify oci://ghcr.io/OWNER/m365-agent-gateway@sha256:DIGEST --repo OWNER/m365-agent-gateway --predicate-type TODO-CYCLONEDX-PREDICATE-TYPE
+# The SBOM attestation's predicate type is https://cyclonedx.org/bom, as set by actions/attest (src/sbom.ts).
+gh attestation verify oci://ghcr.io/OWNER/m365-agent-gateway@sha256:DIGEST --repo OWNER/m365-agent-gateway --predicate-type https://cyclonedx.org/bom
 ```
 
 ## Maintainer configuration (not in the repository)
@@ -87,7 +88,8 @@ gh attestation verify oci://ghcr.io/OWNER/m365-agent-gateway@sha256:DIGEST --rep
 
 - `ci.yml` (2 uses) pins `pnpm/action-setup` to `f40ffcd9367d9f12939873eb1018b921a783ffaa`. `security.yml`
   (2 uses) pins `github/codeql-action/init` and `analyze` to `6c5e0c29fc5fd9142d11e4ec66d615dd8aeeb0fc`.
-  The GitHub API returns "No commit found" for both SHAs in their upstream repositories. Replace them
+  The GitHub API returned HTTP 422 "No commit found" for both SHAs in their upstream repositories on
+  2026-12-20, so those workflows cannot resolve these actions. Replace them
   with SHAs you have confirmed. The release workflow uses `pnpm/action-setup` `b906affcce14559ad1aafd4ab0e942779e9f58b1`
   (tag `v4.3.0`) instead.
 - `scripts/verify-sbom.mjs` is not run by CI. Its output is not validated by a CycloneDX schema tool.

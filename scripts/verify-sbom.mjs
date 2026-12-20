@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { assert, fail, root } from './lib/common.mjs';
+import { buildVersionFromProps } from './lib/build-version.mjs';
 
 // Generates a deterministic CycloneDX 1.5 JSON inventory from the resolved NuGet and pnpm graphs.
 // This is a local inventory check, not a substitute for schema/signature validation by a dedicated SBOM tool.
@@ -68,7 +69,11 @@ const bom = {
   version: 1,
   metadata: {
     tools: { components: [{ type: 'application', name: 'm365-agent-gateway-verify-sbom', version: '1.0.0' }] },
-    component: { type: 'application', name: 'm365-agent-gateway', version: '0.1.0-alpha' },
+    component: {
+      type: 'application',
+      name: 'm365-agent-gateway',
+      version: buildVersionFromProps(readFileSync(path.join(root, 'Directory.Build.props'), 'utf8')),
+    },
   },
   components: sorted,
 };

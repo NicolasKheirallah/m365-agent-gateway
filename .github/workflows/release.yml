@@ -169,7 +169,7 @@ jobs:
           set -euo pipefail
           sbom=artifacts/sbom.cdx.json
           test -s "$sbom"
-          # scripts/verify-sbom.mjs hard-codes metadata.component.version; this fails on a version bump until it is updated.
+          # scripts/verify-sbom.mjs takes metadata.component.version from Directory.Build.props, the file the prepare job checks against the tag.
           jq -e --arg v "$VERSION" '.bomFormat == "CycloneDX" and .specVersion == "1.5" and .metadata.component.version == $v' "$sbom" >/dev/null
           mkdir -p release
           cp "$sbom" "release/m365-agent-gateway-${VERSION}.cdx.json"
