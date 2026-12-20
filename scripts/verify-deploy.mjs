@@ -393,6 +393,35 @@ check(ciWorkflow.includes('kubectl -n m365-gateway exec deploy/gateway-m365-agen
 check(/RUNNER_TEMP[\s\S]*openssl pkcs12 -export/.test(ciWorkflow) && !existsSync(path.join(root, 'deploy/helm/ci/keyring.pfx')), 'The CI key ring must be generated under RUNNER_TEMP and never committed', 'CI kind install');
 check(!/--from-literal=password=(?!"\$password")/.test(ciWorkflow), 'ci.yml must not put a literal key-ring password in a command', 'CI kind install');
 
+// ------------------------------------------------------------------ Reverse proxy and TLS references (AGW-OPS-006)
+// Static rules only: nginx and Caddy are not run here. The files are examples with REPLACE_* placeholders.
+const nginxConf = read('deploy/reverse-proxy/nginx.conf.example');
+const caddyConf = read('deploy/reverse-proxy/Caddyfile.example');
+const proxySecretPattern = /BEGIN (RSA |EC |OPENSSH |)?PRIVATE KEY|m365(adm|agt)_[A-Za-z0-9_-]{24,}/;
+check(!proxySecretPattern.test(nginxConf) && !proxySecretPattern.test(caddyConf), 'Reverse-proxy examples must not contain private keys or gateway credentials', 'Reverse proxy');
+check(/^\s*ssl_protocols TLSv1\.2 TLSv1\.3;$/m.test(nginxConf) && (nginxConf.match(/ssl_protocols/g) ?? []).length === 1, 'nginx example must allow only TLS 1.2 and 1.3', 'Reverse proxy TLS');
+check(/return 308 https:\/\/\$host\$request_uri;/.test(nginxConf) && /listen 80;/.test(nginxConf), 'nginx example must redirect plain HTTP to HTTPS and serve nothing over HTTP', 'Reverse proxy TLS');
+check(/add_header Strict-Transport-Security "max-age=31536000" always;/.test(nginxConf) && /Strict-Transport-Security/.test(caddyConf), 'Reverse-proxy examples must send Strict-Transport-Security', 'Reverse proxy TLS');
+check(/server_tokens off;/.test(nginxConf) && /-Server/.test(caddyConf), 'Reverse-proxy examples must hide the server version header', 'Reverse proxy hardening');
+check(/client_max_body_size 1m;/.test(nginxConf) && /max_size 1MB/.test(caddyConf), 'Reverse-proxy examples must cap request bodies', 'Reverse proxy hardening');
+check(/proxy_set_header X-Forwarded-For \$remote_addr;/.test(nginxConf) && /header_up X-Forwarded-For \{remote_host\}/.test(caddyConf), 'Reverse-proxy examples must overwrite X-Forwarded-For with the connecting address', 'Reverse proxy forwarded headers');
+check(/proxy_set_header X-Forwarded-Proto \$scheme;/.test(nginxConf) && /header_up X-Forwarded-Proto \{scheme\}/.test(caddyConf), 'Reverse-proxy examples must set X-Forwarded-Proto from the TLS listener', 'Reverse proxy forwarded headers');
+check(/proxy_set_header Host \$host;/.test(nginxConf) && /header_up Host \{host\}/.test(caddyConf), 'Reverse-proxy examples must forward the public Host name (AllowedHosts must match it)', 'Reverse proxy forwarded headers');
+for (const route of ['/mcp', '/oauth/delegated/', '/api/admin/', '/admin/']) {
+  check(nginxConf.includes(route), `nginx example must route ${route}`, 'Reverse proxy routes');
+}
+for (const route of ['/mcp', '/oauth/delegated/*', '/api/admin', '/admin']) {
+  check(caddyConf.includes(route), `Caddy example must route ${route}`, 'Reverse proxy routes');
+}
+check(/location = \/mcp \{\s*proxy_buffering off;/.test(nginxConf), 'nginx example must disable buffering for /mcp streams', 'Reverse proxy streaming');
+check(/flush_interval -1/.test(caddyConf), 'Caddy example must disable response buffering for /mcp streams', 'Reverse proxy streaming');
+check(/location \^~ \/health\/ \{\s*return 404;\s*\}/.test(nginxConf) && /handle \/health\/\* \{\s*respond 404\s*\}/.test(caddyConf), 'Reverse-proxy examples must not publish health probes', 'Reverse proxy routes');
+check(/location \/ \{\s*return 404;\s*\}/.test(nginxConf) && /handle \{\s*respond 404\s*\}/.test(caddyConf), 'Reverse-proxy examples must return 404 for every path outside the gateway surface', 'Reverse proxy routes');
+check(/location \^~ \/api\/admin\/ \{\s*allow [^;]+;\s*deny all;/.test(nginxConf) && /location \^~ \/admin\/ \{\s*allow [^;]+;\s*deny all;/.test(nginxConf), 'nginx example must restrict the administrator API and console by network', 'Reverse proxy admin');
+check(/limit_req_zone \$binary_remote_addr zone=gateway_oauth/.test(nginxConf) && /limit_req zone=gateway_oauth/.test(nginxConf), 'nginx example must rate-limit /oauth/delegated at the edge', 'Reverse proxy OAuth');
+check(/server \S*REPLACE_GATEWAY_ADDRESS:8080;/.test(nginxConf) && /reverse_proxy REPLACE_GATEWAY_ADDRESS:8080/.test(caddyConf), 'Reverse-proxy upstream must be a placeholder for a private gateway address on port 8080', 'Reverse proxy upstream');
+check(!/proxy_pass https?:\/\/(?!m365_gateway)/.test(nginxConf), 'nginx example must proxy only to the gateway upstream', 'Reverse proxy upstream');
+
 const totalChecks = checks.length;
 if (problems.length > 0) {
   console.error('Deployment asset verification failed:');

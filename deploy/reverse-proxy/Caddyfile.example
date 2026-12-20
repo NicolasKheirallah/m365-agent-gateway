@@ -1,0 +1,57 @@
+# Reference Caddy reverse proxy for m365-agent-gateway (AGW-OPS-006).
+#
+# NOT EXECUTED: Caddy was not available in the authoring environment, so this file was checked only by
+# scripts/verify-deploy.mjs (static rules). Run `caddy validate --config <this file>` on your own host first.
+#
+# Caddy obtains and renews public certificates automatically when the name resolves to this host and
+# ports 80 and 443 are reachable. For a private CA or a certificate you manage, replace the automatic
+# behaviour with: tls /etc/caddy/tls/fullchain.pem /etc/caddy/tls/privkey.pem
+#
+# Gateway side, which must match this file (see DEPLOYMENT.md, "Reverse proxy and TLS"):
+#   Gateway__PublicBaseUrl=https://gateway.example.com
+#   AllowedHosts=gateway.example.com
+#   Gateway__Http__TrustedProxies__0=REPLACE_PROXY_ADDRESS
+
+gateway.example.com {
+    # Protocol floor for TLS 1.2 and later is Caddy's default; no weaker protocol is enabled here.
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    # Request limits. MCP and admin payloads are small.
+    request_body {
+        max_size 1MB
+    }
+
+    # The gateway surface only. Everything else returns 404 below.
+    @gateway path /mcp /.well-known/oauth-protected-resource/mcp /oauth/delegated/* /api/admin /api/admin/* /admin /admin/*
+
+    handle @gateway {
+        reverse_proxy REPLACE_GATEWAY_ADDRESS:8080 {
+            # Overwrite client-supplied forwarding headers. The gateway uses the right-most untrusted
+            # X-Forwarded-For entry, so a single value written here is the client address it sees.
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up Host {host}
+            # Stream MCP responses without buffering.
+            flush_interval -1
+            transport http {
+                read_timeout 120s
+                write_timeout 60s
+                dial_timeout 5s
+            }
+        }
+    }
+
+    # Health probes are for the orchestrator, which reaches the gateway directly.
+    handle /health/* {
+        respond 404
+    }
+
+    handle {
+        respond 404
+    }
+}

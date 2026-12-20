@@ -111,6 +111,29 @@ and `/health/live` inside the gateway container. No run of that job exists for t
 `verify-deploy.mjs` checks the job's action pins and that the rendered environment satisfies the Production
 startup rules; it does not start the gateway.
 
+## Reverse proxy and TLS (AGW-OPS-006)
+
+Reference configurations: [deploy/reverse-proxy/nginx.conf.example](deploy/reverse-proxy/nginx.conf.example)
+and [deploy/reverse-proxy/Caddyfile.example](deploy/reverse-proxy/Caddyfile.example). **Not executed:** nginx and
+Caddy were not available in the authoring environment, so `nginx -t` and `caddy validate` were not run.
+`scripts/verify-deploy.mjs` checks only static rules: TLS 1.2 and 1.3 only, HTTP redirected to HTTPS, forwarded
+headers overwritten, only the gateway routes (`/mcp`, `/oauth/delegated/`, `/api/admin/`, `/admin/`) proxied,
+`/health/*` and every other path returning 404, and `/mcp` responses unbuffered. Both files contain `REPLACE_*`
+placeholders and no certificate material.
+
+The proxy and the gateway must agree:
+
+- `Gateway__PublicBaseUrl` is the public HTTPS origin (Helm: `production.publicBaseUrl`).
+- `AllowedHosts` lists the exact public host name (Helm: `ingress.hosts`). Wildcards are refused in Production.
+- `Gateway__Http__TrustedProxies__0...` lists the proxy's address or CIDR only (Helm: `http.trustedProxies`). Without
+  it the gateway ignores `X-Forwarded-For` and `X-Forwarded-Proto`, so every client shares the proxy's rate-limit
+  bucket and the HTTPS scheme is not recognised.
+- Mode A callback: `https://<public-host>/oauth/delegated/callback`, registered on the gateway Entra app.
+- Administrator routes are restricted to an administrator network in the example. This is an additional control;
+  Entra administrator tokens still apply.
+
+Kubernetes probes and Compose health checks reach the gateway directly, not through this proxy.
+
 ## First administrator access (important)
 
 The bootstrap administrator is **off by default** in every environment (`Gateway:Admin:AllowBootstrapKey`
