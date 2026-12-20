@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "namePrefix": {
+      "value": "REPLACE_NAME_PREFIX"
+    },
+    "publicHostname": {
+      "value": "REPLACE_PUBLIC_HOSTNAME"
+    },
+    "adminTenantId": {
+      "value": "REPLACE_ADMIN_TENANT_GUID"
+    },
+    "gatewayAudience": {
+      "value": "REPLACE_GATEWAY_API_APP_CLIENT_ID"
+    },
+    "allowedClientIds": {
+      "value": [
+        "REPLACE_CALLING_CLIENT_APP_GUID"
+      ]
+    },
+    "agentKeyMaxAgeDays": {
+      "value": 90
+    },
+    "image": {
+      "value": "REPLACE_REGISTRY/m365-agent-gateway@sha256:REPLACE_DIGEST"
+    },
+    "registryServer": {
+      "value": "REPLACE_REGISTRY"
+    },
+    "keyRingPasswordSecretName": {
+      "value": "gateway-keyring-password"
+    },
+    "enableDataShare": {
+      "value": true
+    },
+    "storageAccountName": {
+      "value": "REPLACE_STORAGE_ACCOUNT_NAME"
+    }
+  }
+}

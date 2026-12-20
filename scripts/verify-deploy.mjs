@@ -442,6 +442,66 @@ check(noRanges.error.includes('networkPolicy.egress.ipBlocks must list'), 'Helm 
 const openRanges = renderHelm('egress enabled with 0.0.0.0/0 must fail', { networkPolicy: { egress: { enabled: true, ipBlocks: ['0.0.0.0/0'] } } }, { expectSuccess: false });
 check(openRanges.error.includes('must not contain 0.0.0.0/0'), 'Helm render must refuse an open egress range', 'Helm egress guardrails');
 
+// ------------------------------------------------------------------ Azure reference deployment (AGW-OPS-007)
+// Static only: the Bicep compiler, az CLI and Azure were not used. Checks structure, secure defaults and the
+// Production settings, and that no secret value is present in the template or the parameter example.
+const bicep = read('deploy/azure/main.bicep');
+const azureParameters = readJson('deploy/azure/main.parameters.example.json');
+const azureReadme = read('deploy/azure/README.md');
+const bicepCode = bicep.split('\n').map((line) => line.replace(/(^|\s)\/\/.*$/, '$1')).join('\n');
+const requiredBicepTerms = [
+  ['Microsoft.App/containerApps@', 'Container App resource'],
+  ['Microsoft.App/managedEnvironments@', 'Container Apps environment'],
+  ['Microsoft.ManagedIdentity/userAssignedIdentities@', 'user-assigned managed identity'],
+  ['Microsoft.KeyVault/vaults@', 'Key Vault'],
+  ['Microsoft.Authorization/roleAssignments@', 'role assignment for the identity'],
+  ["'4633458b-17de-408a-b874-0445c86b69e6'", 'Key Vault Secrets User role definition'],
+  ['enableRbacAuthorization: true', 'Key Vault RBAC authorization'],
+  ['enablePurgeProtection: true', 'Key Vault purge protection'],
+  ["defaultAction: 'Deny'", 'Key Vault deny-by-default network ACL'],
+  ['allowInsecure: false', 'no plain-HTTP ingress'],
+  ['minReplicas: 1', 'single replica minimum'],
+  ['maxReplicas: 1', 'single replica maximum'],
+  ["activeRevisionsMode: 'Single'", 'single active revision'],
+  ['keyVaultUrl:', 'Key Vault secret reference'],
+  ['@secure()\nparam storageAccountKey string', 'secure storage account key parameter'],
+  ['Gateway__DataProtection__CertificatePassword', 'key-ring password from a secret'],
+  ["secretRef: 'keyring-password'", 'key-ring password secret reference'],
+  ["value: 'Production'", 'Production environment'],
+  ['Gateway__PublicBaseUrl', 'public HTTPS origin'],
+  ['Gateway__Entra__AdminTenantIds__0', 'administrator tenant pin'],
+  ['Gateway__AgentKeys__MaxAgeDays', 'agent key expiry'],
+  ['Gateway__DataProtection__CertificatePath', 'key-ring certificate path'],
+  ["value: 'BuiltIn'", 'BuiltIn policy engine (no unmounted OPA dependency)'],
+  ["path: '/health/ready'", 'readiness probe'],
+  ["path: '/health/live'", 'liveness probe'],
+  ["value: 'SingleNode'", 'single-node deployment mode'],
+];
+for (const [term, label] of requiredBicepTerms) {
+  check(bicep.includes(term), `Azure reference must include ${label} (${term})`, 'Azure reference');
+}
+check((bicepCode.match(/listKeys\(\)/g) ?? []).length === 1 && /sharedKey: logs\.listKeys\(\)\.primarySharedKey/.test(bicepCode), 'Azure reference may read a key only for the Log Analytics shared key; no storage or vault key is listed', 'Azure reference secrets');
+check(!/AccountKey=|password:\s*'[^']+'|m365(adm|agt)_[A-Za-z0-9_-]{24,}|BEGIN (RSA |EC )?PRIVATE KEY/.test(bicepCode), 'Azure reference must not contain a literal key, password or gateway credential', 'Azure reference secrets');
+check(!/\bplaintext\b|\bsecureValue\b/i.test(bicepCode), 'Azure reference must not expose plaintext secret values', 'Azure reference secrets');
+// Parameters without a default value must appear in the example; defaulted parameters may be omitted.
+const bicepParams = [...bicep.matchAll(/^param (\w+) [^=\n]*$/gm)].map((match) => match[1]);
+const secureParams = [...bicep.matchAll(/@secure\(\)\s*\nparam (\w+) /g)].map((match) => match[1]);
+const exampleParams = Object.keys(azureParameters?.parameters ?? {});
+check(bicepParams.filter((name) => !secureParams.includes(name)).every((name) => exampleParams.includes(name)), 'Every required non-secret Bicep parameter must appear in main.parameters.example.json', 'Azure parameters');
+check(secureParams.every((name) => !exampleParams.includes(name)), 'Secure Bicep parameters must not appear in the parameter example', 'Azure parameters');
+for (const [name, entry] of Object.entries(azureParameters?.parameters ?? {})) {
+  const values = Array.isArray(entry.value) ? entry.value : [entry.value];
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    check(!/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value), `main.parameters.example.json ${name} must be a placeholder, not a GUID`, 'Azure parameters');
+    check(!/m365(adm|agt)_/.test(value), `main.parameters.example.json ${name} must not contain a gateway credential`, 'Azure parameters');
+  }
+}
+const bicepBalance = (code, open, close) => (code.match(new RegExp(`\\${open}`, 'g')) ?? []).length - (code.match(new RegExp(`\\${close}`, 'g')) ?? []).length;
+const strippedBicep = bicepCode.replace(/'[^'\n]*'/g, "''");
+check(bicepBalance(strippedBicep, '{', '}') === 0 && bicepBalance(strippedBicep, '[', ']') === 0 && bicepBalance(strippedBicep, '(', ')') === 0, 'Azure reference Bicep braces, brackets and parentheses must balance', 'Azure reference syntax');
+check(/NOT EXECUTED/.test(bicep) && /Not executed/.test(azureReadme) && /not verified/i.test(azureReadme), 'Azure reference files must state that nothing was executed and what was not verified', 'Azure reference');
+
 const totalChecks = checks.length;
 if (problems.length > 0) {
   console.error('Deployment asset verification failed:');
@@ -450,5 +510,5 @@ if (problems.length > 0) {
 }
 console.log(`Checked Dockerfile, .dockerignore, Compose, Helm chart (${expectedTemplates.length} templates + helpers + OPA policy), ${workflows.length} workflows, Dependabot, and example configs.`);
 console.log(`${totalChecks} checks passed, including Helm ${helm.version} lint --strict and template/schema rendering for default and alternate values.`);
-console.log('Not exercised by this verifier: Docker image build, Compose up, Kubernetes cluster install, and GitHub Actions execution.');
+console.log('Not exercised by this verifier: Docker image build, Compose up, Kubernetes cluster install, GitHub Actions execution, Bicep compilation, Azure deployment, and nginx or Caddy.');
 console.log('deployment asset verification passed');

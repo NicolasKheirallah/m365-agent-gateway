@@ -16,6 +16,9 @@ installed on a Kubernetes cluster (none was available). See
 | [helm/ci/kind-values.yaml](helm/ci/kind-values.yaml) | Production-mode values for the CI kind install job (`helm-kind-install`, AGW-OPS-002); placeholders only, not executed in this repository |
 | [reverse-proxy/nginx.conf.example](reverse-proxy/nginx.conf.example) | Reference nginx TLS (1.2/1.3), HTTP-to-HTTPS redirect, forwarded-header overwrite, gateway routes only, admin network restriction, edge rate limit for Mode A OAuth; not executed (AGW-OPS-006) |
 | [reverse-proxy/Caddyfile.example](reverse-proxy/Caddyfile.example) | Reference Caddy equivalent with automatic certificates; not executed (AGW-OPS-006) |
+| [azure/main.bicep](azure/main.bicep) | Azure Container Apps reference with a managed identity, Key Vault and single-replica settings; not compiled or deployed (AGW-OPS-007) |
+| [azure/main.parameters.example.json](azure/main.parameters.example.json) | Placeholder parameters for the Azure reference (`REPLACE_*`) |
+| [azure/README.md](azure/README.md) | Azure runbook, open risks and what was not verified |
 | [../examples/](../examples) | Production appsettings example, MCP client HTTP example, three seed-equivalent policy documents |
 | [../.env.example](../.env.example) | Annotated environment variable template with placeholders (never real secrets) |
 | [../.github/workflows/](../.github/workflows) | CI (`ci.yml`) and security (`security.yml`) workflows; Dependabot config at `.github/dependabot.yml` |

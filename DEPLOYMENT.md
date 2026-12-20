@@ -143,6 +143,16 @@ The proxy and the gateway must agree:
 
 Kubernetes probes and Compose health checks reach the gateway directly, not through this proxy.
 
+## Azure reference deployment (AGW-OPS-007)
+
+[deploy/azure/](deploy/azure/) holds a reference for Azure Container Apps: a single-replica app with a user-assigned
+managed identity, Key Vault for the key-ring password, Azure Files shares for `/data` and `keyring.pfx`, and a Log
+Analytics workspace. **Not executed:** no Bicep compile, `az` command, what-if or deployment was run, and no Azure
+resource exists for it. `verify-deploy.mjs` checks the structure, the Production settings, the secure defaults and the
+absence of secret values. [deploy/azure/README.md](deploy/azure/README.md) lists the runbook and the open risks. The
+main ones: SQLite on Azure Files is not validated, the Key Vault bypass for Container Apps is unverified, and the
+registry `AcrPull` assignment is an operator step.
+
 ## First administrator access (important)
 
 The bootstrap administrator is **off by default** in every environment (`Gateway:Admin:AllowBootstrapKey`
