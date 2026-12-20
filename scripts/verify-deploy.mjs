@@ -557,7 +557,7 @@ for (const { where, expr } of expressions) {
     else if (Object.values(pairs).includes(char)) balanced = balanced && stack.pop() === char;
   }
   check(balanced && stack.length === 0, `${where} expression has unbalanced brackets`, 'Alerts syntax');
-  check(!/approval_transitions/.test(expr), `${where} must not use gateway.approval.transitions, which is never recorded`, 'Alerts metrics');
+  check(!/approval_transitions/.test(expr), `${where} must not use gateway.approval.transitions, which these rules do not use`, 'Alerts metrics');
 }
 check((dashboard?.panels ?? []).length >= 8 && dashboard.panels.every((panel) => Array.isArray(panel.targets) && panel.targets.length > 0), 'Dashboard must have at least eight panels, each with at least one query', 'Dashboard');
 check(new Set((dashboard?.panels ?? []).map((panel) => panel.title)).size === (dashboard?.panels ?? []).length, 'Dashboard panel titles must be unique', 'Dashboard');
