@@ -54,6 +54,22 @@ public sealed class AgentEntity
     public DateTimeOffset? KeyRotatedAt { get; set; }
     /// <summary>When the current local API key stops authenticating (AGW-AUTH-005). Null for keys issued before per-key expiry existed.</summary>
     public DateTimeOffset? KeyExpiresAt { get; set; }
+    /// <summary>Optional call budget per UTC day (AGW-AGT-005). Null means no daily limit.</summary>
+    public int? DailyCallQuota { get; set; }
+    /// <summary>Optional call budget per UTC calendar month (AGW-AGT-005). Null means no monthly limit.</summary>
+    public int? MonthlyCallQuota { get; set; }
+}
+
+/// <summary>
+/// Persisted call count for one agent in one UTC period (AGW-AGT-005). Period is "day" or "month"; PeriodKey is
+/// yyyy-MM-dd or yyyy-MM. Counters change only inside a transaction that also checks the configured limit.
+/// </summary>
+public sealed class AgentQuotaCounterEntity
+{
+    public required string AgentId { get; set; }
+    public required string Period { get; set; }
+    public required string PeriodKey { get; set; }
+    public long CallCount { get; set; }
 }
 
 public sealed class PolicyEntity

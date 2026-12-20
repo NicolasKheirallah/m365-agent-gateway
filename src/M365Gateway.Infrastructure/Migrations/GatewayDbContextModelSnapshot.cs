@@ -48,6 +48,9 @@ namespace M365Gateway.Infrastructure.Migrations
                     b.Property<long>("CreatedAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("DailyCallQuota")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -73,6 +76,9 @@ namespace M365Gateway.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<long?>("LastUsedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MonthlyCallQuota")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Name")
@@ -107,6 +113,28 @@ namespace M365Gateway.Infrastructure.Migrations
                     b.HasIndex("PolicyId");
 
                     b.ToTable("Agents", (string)null);
+                });
+
+            modelBuilder.Entity("M365Gateway.Infrastructure.Data.AgentQuotaCounterEntity", b =>
+                {
+                    b.Property<string>("AgentId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Period")
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeriodKey")
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CallCount")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("AgentId", "Period", "PeriodKey");
+
+                    b.ToTable("AgentQuotaCounters", (string)null);
                 });
 
             modelBuilder.Entity("M365Gateway.Infrastructure.Data.ApprovalEntity", b =>
@@ -735,6 +763,15 @@ namespace M365Gateway.Infrastructure.Migrations
                     b.HasOne("M365Gateway.Infrastructure.Data.PolicyEntity", null)
                         .WithMany()
                         .HasForeignKey("PolicyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("M365Gateway.Infrastructure.Data.AgentQuotaCounterEntity", b =>
+                {
+                    b.HasOne("M365Gateway.Infrastructure.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

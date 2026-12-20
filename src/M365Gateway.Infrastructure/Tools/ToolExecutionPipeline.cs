@@ -18,6 +18,7 @@ using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Observability;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Providers;
+using M365Gateway.Infrastructure.Quotas;
 using M365Gateway.Infrastructure.RateLimiting;
 using M365Gateway.Infrastructure.Security;
 
@@ -45,6 +46,7 @@ public sealed class ToolExecutionPipeline(
     GatewayDbContext db,
     IPolicyEngine policyEngine,
     IRateLimiter rateLimiter,
+    AgentQuotaService quotas,
     ApprovalService approvals,
     IAuditService audit,
     IOnBehalfOfTokenProvider onBehalfOfTokens,
@@ -297,6 +299,26 @@ public sealed class ToolExecutionPipeline(
                 null, null, "gateway", false, null, "denied");
         }
 
+        // Refusal for an exhausted call budget. The reason is fixed text: no counters or limit values are returned.
+        async Task<ToolResultEnvelope> DenyQuotaAsync(AgentQuotaRefusal refusal)
+        {
+            reasonCode = "quota_exceeded";
+            var resetsAt = AgentQuotaPeriods.FormatReset(refusal.ResetsAt);
+            return await FinishAsync(
+                ToolResultStatuses.RateLimited,
+                new ToolError(
+                    "quota_exceeded",
+                    $"The agent's {refusal.Period} call budget is used up. It resets at {resetsAt}.",
+                    "rate_limit",
+                    new Dictionary<string, string>
+                    {
+                        ["quota"] = refusal.Period,
+                        ["resetsAt"] = resetsAt,
+                        ["retryAfterSeconds"] = AgentQuotaPeriods.RetryAfterSeconds(refusal.ResetsAt, now).ToString(CultureInfo.InvariantCulture),
+                    }),
+                null, null, "gateway", false, null, "rate_limited");
+        }
+
         async Task<ToolResultEnvelope> DownstreamFailureAsync(string errorCode, string safeMessage, string mode)
         {
             reasonCode = errorCode;
@@ -533,6 +555,18 @@ public sealed class ToolExecutionPipeline(
                 null, null, "gateway", false, null, "rate_limited");
         }
 
+        // 6b. Per-agent call budgets (AGW-AGT-005). This read-only check stops an exhausted agent from queueing new
+        // approvals. The authoritative, atomic reservation happens immediately before the provider can run (step 9b).
+        var quotaLimits = new AgentQuotaLimits(agent.DailyCallQuota, agent.MonthlyCallQuota);
+        if (quotaLimits.IsConfigured)
+        {
+            var quotaCheck = await quotas.CheckAsync(agent.Id, quotaLimits, now, cancellationToken);
+            if (!quotaCheck.Allowed)
+            {
+                return await DenyQuotaAsync(quotaCheck.Refusal!);
+            }
+        }
+
         // 7. Approval gate for every write and every tool marked RequiresApproval.
         var provider = providerRegistry.Resolve(connection.Provider);
         if (provider is null)
@@ -680,12 +714,30 @@ public sealed class ToolExecutionPipeline(
         var lateControlRefusal = await EnforceEmergencyControlsAsync(requiresApproval ? "require_approval" : "not_evaluated");
         if (lateControlRefusal is not null) return lateControlRefusal;
 
+        // 9b. Reserve one call from each configured budget immediately before the provider can run (AGW-AGT-005).
+        // Done before the approval is consumed, so a refused call leaves the approval usable.
+        var quotaReservedAt = timeProvider.GetUtcNow();
+        var quotaReserved = false;
+        if (quotaLimits.IsConfigured)
+        {
+            var reservation = await quotas.ReserveAsync(agent.Id, quotaLimits, quotaReservedAt, cancellationToken);
+            if (!reservation.Allowed)
+            {
+                return await DenyQuotaAsync(reservation.Refusal!);
+            }
+            quotaReserved = true;
+        }
+
         // 9. Atomically consume the approved operation immediately before the provider call.
         if (approvedToConsume is not null && binding is not null)
         {
             var consumed = await approvals.TryConsumeAsync(approvedToConsume.Id, binding, cancellationToken);
             if (!consumed)
             {
+                if (quotaReserved)
+                {
+                    await quotas.ReleaseAsync(agent.Id, quotaLimits, quotaReservedAt, CancellationToken.None);
+                }
                 reasonCode = "approval_not_available";
                 policyDecision = "require_approval";
                 return await FinishAsync(

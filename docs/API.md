@@ -500,6 +500,35 @@ UTC) by every agent response, including the one returned by `POST /agents` and `
 - **Security findings** (`GET /security`, active agents only): `agent_key_expiring_soon` (low) for a key that
   expires within 14 days, and `agent_key_expired` (medium) for a key that has already expired.
 
+### Per-agent call budgets (AGW-AGT-005)
+
+An agent can have a daily and a monthly call budget. Both are optional; the default is no limit.
+
+- **Set them on create and update.** `dailyCallQuota` and `monthlyCallQuota` are integers from `1` to `10000000`,
+  and `0` means no limit. On `POST /agents` an omitted value means no limit. On `PUT /agents/{id}` an omitted value
+  leaves the stored budget unchanged and `0` removes it. A value outside the range returns `400 validation_error`
+  and changes nothing. Agent responses always carry both fields, as `null` when unset.
+- **Periods are UTC.** A day is a UTC calendar day and a month is a UTC calendar month. The daily budget resets at
+  00:00:00 UTC, and the monthly budget at 00:00:00 UTC on the first day of the next month.
+- **What counts.** A call counts when the gateway commits to the provider: after policy, controls, the approval
+  check and token acquisition, and immediately before the provider runs. That includes the execution of an approved
+  write (the approval is consumed at that point) and a provider call that fails or returns an indeterminate result.
+  These do not count: calls denied by policy or emergency controls, calls that fail before the provider (for example
+  a missing consent), calls that only create or reuse an approval request, and calls refused by the per-minute limit.
+  A call refused by the budget does not consume its approval, which stays usable until it expires.
+- **Refusal.** A refused call returns status `rate_limited` with `error.code` `quota_exceeded` and
+  `error.details` `{ "quota": "daily" | "monthly", "resetsAt": "2026-12-19T00:00:00Z", "retryAfterSeconds": "10800" }`.
+  The message names the budget and the reset time and contains no counts or limit values. The audit event is
+  `tool.invocation` with `outcome` `rate_limited` and `reasonCode` `quota_exceeded`.
+- **Order of checks.** An exhausted agent is refused before a new approval request is created, so it cannot queue
+  approvals it cannot use. The counted reservation happens immediately before the provider call. When both budgets
+  are set, the reservation increments both counters in one transaction, and a refusal by either leaves both unchanged.
+- **Storage.** Counters are rows in `AgentQuotaCounters`, keyed by agent, period (`day` or `month`) and period key
+  (`yyyy-MM-dd` or `yyyy-MM`). They survive restarts. The gateway does not prune old rows. Current counter values are
+  not returned by the API or shown in the console.
+- **Scope of verification.** Tested against a single gateway process with SQLite, including 20 concurrent calls
+  against a budget of 5. Multi-replica enforcement is not verified.
+
 ### Connection test and tool readiness
 
 `POST /api/admin/connections/{id}/test` checks configuration and, for application connections, the app roles in

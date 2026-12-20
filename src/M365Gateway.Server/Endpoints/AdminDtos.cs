@@ -22,6 +22,10 @@ public sealed class CreateAgentRequest
     public List<string>? AllowedUserObjectIds { get; set; }
     /// <summary>Lifetime of the issued key in days (1-3650, never beyond the global MaxAgeDays). Omitted uses the default.</summary>
     public int? KeyLifetimeDays { get; set; }
+    /// <summary>Optional call budget per UTC day. Omitted or zero means no daily limit (AGW-AGT-005).</summary>
+    public int? DailyCallQuota { get; set; }
+    /// <summary>Optional call budget per UTC calendar month. Omitted or zero means no monthly limit (AGW-AGT-005).</summary>
+    public int? MonthlyCallQuota { get; set; }
 }
 
 /// <summary>Optional body for rotate-key. An omitted body or lifetime uses the default lifetime.</summary>
@@ -41,6 +45,10 @@ public sealed class UpdateAgentRequest
     public List<string>? AllowedTenants { get; set; }
     public string? EntraClientId { get; set; }
     public List<string>? AllowedUserObjectIds { get; set; }
+    /// <summary>Omitted leaves the daily budget unchanged. Zero removes it (AGW-AGT-005).</summary>
+    public int? DailyCallQuota { get; set; }
+    /// <summary>Omitted leaves the monthly budget unchanged. Zero removes it (AGW-AGT-005).</summary>
+    public int? MonthlyCallQuota { get; set; }
 }
 
 public sealed record AgentView(
@@ -68,7 +76,9 @@ public sealed record AgentView(
     DateTimeOffset? KeyRotatedAt,
     DateTimeOffset? KeyExpiresAt,
     IReadOnlyList<string> AllowedUserObjectIds,
-    bool LiveVerified);
+    bool LiveVerified,
+    int? DailyCallQuota,
+    int? MonthlyCallQuota);
 
 public sealed record AgentSecretResponse(AgentView Agent, string ApiKey, string Warning);
 

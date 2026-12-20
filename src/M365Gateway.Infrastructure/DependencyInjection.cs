@@ -13,6 +13,7 @@ using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Providers;
+using M365Gateway.Infrastructure.Quotas;
 using M365Gateway.Infrastructure.RateLimiting;
 using M365Gateway.Infrastructure.Security;
 using M365Gateway.Infrastructure.Tools;
@@ -125,6 +126,7 @@ public static class DependencyInjection
         services.AddSingleton<AuditChainGate>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<ApprovalService>();
+        services.AddScoped<AgentQuotaService>();
         services.AddHostedService<ApprovalExpiryWorker>();
         services.AddSingleton<IRateLimiter, InMemoryRateLimiter>();
         services.AddSingleton<IAgentConcurrencyLimiter, InMemoryAgentConcurrencyLimiter>();

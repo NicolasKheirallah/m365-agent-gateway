@@ -12,6 +12,7 @@ using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Quotas;
 using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Infrastructure.Admin;
@@ -27,8 +28,13 @@ public sealed record AgentDraft(
     IReadOnlyList<string>? AllowedTenants,
     string? EntraClientId,
     IReadOnlyList<string>? AllowedUserObjectIds = null,
-    int? KeyLifetimeDays = null);
+    int? KeyLifetimeDays = null,
+    int? DailyCallQuota = null,
+    int? MonthlyCallQuota = null);
 
+/// <summary>
+/// Quota fields are optional: null leaves the stored budget unchanged, zero removes it, and any other value sets it.
+/// </summary>
 public sealed record AgentUpdateDraft(
     string Name,
     string? Description,
@@ -38,7 +44,9 @@ public sealed record AgentUpdateDraft(
     IReadOnlyList<string>? AllowedTools,
     IReadOnlyList<string>? AllowedTenants,
     string? EntraClientId,
-    IReadOnlyList<string>? AllowedUserObjectIds = null);
+    IReadOnlyList<string>? AllowedUserObjectIds = null,
+    int? DailyCallQuota = null,
+    int? MonthlyCallQuota = null);
 
 public sealed record GatewayControlsDraft(bool Frozen, bool ReadOnly, IReadOnlyList<string> DisabledTools, int ExpectedVersion);
 
@@ -88,6 +96,21 @@ public sealed partial class RegistryService(
         }, ct);
     }
 
+    /// <summary>Zero (no limit) or a whole number up to the documented maximum. Null is not validated because it means "not supplied".</summary>
+    private static void ValidateQuota(string name, int? value, List<string> errors)
+    {
+        if (value is null) return;
+        if (value < 0 || value > AgentQuotaPeriods.MaxLimit)
+        {
+            errors.Add($"{name} must be 0 (no limit) or between 1 and {AgentQuotaPeriods.MaxLimit}.");
+        }
+    }
+
+    /// <summary>Zero removes the budget, so it is stored as null, which is the "no limit" state.</summary>
+    private static int? NormalizeQuota(int? value) => value is null or 0 ? (int?)null : value;
+
+    private static string QuotaText(int? value) => value?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
+
     public async Task<RegistryResult<AgentSecret>> CreateAgentAsync(AgentDraft draft, string adminId, CancellationToken ct)
     {
         var errors = new List<string>();
@@ -105,6 +128,8 @@ public sealed partial class RegistryService(
             errors.Add("EntraClientId is already bound to another agent.");
         }
         var keyLifetimeDays = ResolveKeyLifetime(draft.KeyLifetimeDays, errors);
+        ValidateQuota("dailyCallQuota", draft.DailyCallQuota, errors);
+        ValidateQuota("monthlyCallQuota", draft.MonthlyCallQuota, errors);
         if (errors.Count > 0 || connection is null || policy is null) return RegistryResult<AgentSecret>.Fail([.. errors]);
 
         var now = timeProvider.GetUtcNow();
@@ -125,6 +150,8 @@ public sealed partial class RegistryService(
             KeyHash = AgentKeyService.HashKey(rawKey),
             KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey),
             KeyExpiresAt = now.AddDays(keyLifetimeDays),
+            DailyCallQuota = NormalizeQuota(draft.DailyCallQuota),
+            MonthlyCallQuota = NormalizeQuota(draft.MonthlyCallQuota),
             Status = AgentStatus.Active,
             CreatedAt = now,
             UpdatedAt = now,
@@ -149,6 +176,8 @@ public sealed partial class RegistryService(
                     ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["authMode"] = connection.AuthenticationMode.ToString(),
                     ["keyLifetimeDays"] = keyLifetimeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["dailyCallQuota"] = QuotaText(agent.DailyCallQuota),
+                    ["monthlyCallQuota"] = QuotaText(agent.MonthlyCallQuota),
                 },
             }, ct), ct);
     }
@@ -173,6 +202,8 @@ public sealed partial class RegistryService(
         {
             errors.Add("EntraClientId is already bound to another agent.");
         }
+        ValidateQuota("dailyCallQuota", draft.DailyCallQuota, errors);
+        ValidateQuota("monthlyCallQuota", draft.MonthlyCallQuota, errors);
         if (errors.Count > 0) return RegistryResult<AgentEntity>.Fail([.. errors]);
 
         agent.Name = draft.Name.Trim();
@@ -186,6 +217,8 @@ public sealed partial class RegistryService(
         {
             agent.AllowedUserObjectIdsJson = JsonSerializer.Serialize(userIds);
         }
+        if (draft.DailyCallQuota is not null) agent.DailyCallQuota = NormalizeQuota(draft.DailyCallQuota);
+        if (draft.MonthlyCallQuota is not null) agent.MonthlyCallQuota = NormalizeQuota(draft.MonthlyCallQuota);
         var previousEntraClientId = agent.EntraClientId;
         var nextEntraClientId = NormalizeGuidNullable(draft.EntraClientId);
         agent.EntraClientId = nextEntraClientId;
@@ -207,6 +240,8 @@ public sealed partial class RegistryService(
                     ["policyId"] = agent.PolicyId,
                     ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["entraBindingChanged"] = (previousEntraClientId != nextEntraClientId).ToString(),
+                    ["dailyCallQuota"] = QuotaText(agent.DailyCallQuota),
+                    ["monthlyCallQuota"] = QuotaText(agent.MonthlyCallQuota),
                 },
             }, ct), ct);
     }

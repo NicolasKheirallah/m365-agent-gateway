@@ -388,6 +388,26 @@ user assignment (Mode A and on-behalf-of) is set with `allowedUserObjectIds` on 
 `user_not_assigned` at sign-in, on existing sessions and on
 on-behalf-of tokens.
 
+## Call budgets (AGW-AGT-005)
+
+Use a budget to cap how much one agent can do in a UTC day or UTC month, for example to limit the reach of a
+misbehaving or compromised agent key. Budgets are off for every agent until an administrator sets one.
+
+- **Set a budget.** `PUT /api/admin/agents/{id}` with `dailyCallQuota` and/or `monthlyCallQuota` (1 to 10000000).
+  Send the other fields as you normally would; an omitted quota field is left unchanged.
+- **Remove a budget.** Send `0` for the field. Removing a budget takes effect on the next call.
+- **Raising or lowering a budget** takes effect immediately. The counters already recorded in the period are kept, so
+  lowering a budget below the current count refuses the next call. Raising it does not reset the count.
+- **Reading a refusal.** Filter `GET /api/admin/audit` by `agentId` and `outcome=rate_limited`. A budget refusal has
+  `reasonCode` `quota_exceeded`. The response to the agent names the budget (`daily` or `monthly`) and the reset time.
+- **Resets** happen automatically at 00:00:00 UTC each day and at 00:00:00 UTC on the first day of each month. There
+  is no manual reset; to lift a limit now, remove the budget.
+- **Counter growth.** `AgentQuotaCounters` gets one row per budgeted agent per day and per month. Old rows are not
+  removed automatically; prune them with the database tools in your backup procedure only after the periods have
+  ended.
+- **Upgrade.** Migration `AddAgentCallQuotas` adds the columns and the table. Every existing agent starts with no
+  budget, so upgrading changes no agent's behaviour until a budget is set.
+
 ## Change management
 
 - Policies are versioned. Save a new version with a change note; old versions stay in history and

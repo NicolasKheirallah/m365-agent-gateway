@@ -265,7 +265,7 @@ Startup also refuses an expired certificate, so plan its renewal.
   configured canonical `Gateway:PublicBaseUrl` origin; foreign or opaque `null` origins receive
   `403`. Non-browser MCP clients omit `Origin`.
 - **Storage:** `Gateway__DataDirectory=/data` (or mount that path) and optionally
-  `ConnectionStrings__Gateway`. Back up SQLite + `<DataDirectory>/keys` together. Startup applies
+  `ConnectionStrings__Gateway`. Back up SQLite + `<DataDirectory>/keys` together. The per-agent call budget counters (AGW-AGT-005) are kept in the same SQLite file, so a restore restores them too. Startup applies
   versioned EF Core migrations and enables SQLite WAL; the generated default connection string
   sets a 30s busy timeout and foreign keys. Single replica only. No migration rollback automation
   exists; rehearse upgrades/restores on a copy first. Databases from pre-migration alpha builds

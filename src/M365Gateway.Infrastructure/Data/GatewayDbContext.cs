@@ -11,6 +11,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     public DbSet<PolicyRevisionEntity> PolicyRevisions => Set<PolicyRevisionEntity>();
     public DbSet<PolicyChangeEntity> PolicyChanges => Set<PolicyChangeEntity>();
     public DbSet<ApprovalEntity> Approvals => Set<ApprovalEntity>();
+    public DbSet<AgentQuotaCounterEntity> AgentQuotaCounters => Set<AgentQuotaCounterEntity>();
     public DbSet<AuditEventEntity> AuditEvents => Set<AuditEventEntity>();
     public DbSet<DelegatedSessionEntity> DelegatedSessions => Set<DelegatedSessionEntity>();
     public DbSet<DelegatedOAuthRequestEntity> DelegatedOAuthRequests => Set<DelegatedOAuthRequestEntity>();
@@ -58,6 +59,17 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.HasIndex(x => x.PolicyId);
             e.HasOne<ConnectionEntity>().WithMany().HasForeignKey(x => x.ConnectionId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<PolicyEntity>().WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AgentQuotaCounterEntity>(e =>
+        {
+            e.ToTable("AgentQuotaCounters");
+            // The composite key is the unique (agent, period, period) row that atomic reservations update.
+            e.HasKey(x => new { x.AgentId, x.Period, x.PeriodKey });
+            e.Property(x => x.AgentId).HasMaxLength(64);
+            e.Property(x => x.Period).HasMaxLength(8);
+            e.Property(x => x.PeriodKey).HasMaxLength(10);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<PolicyEntity>(e =>
