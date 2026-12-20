@@ -62,13 +62,14 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Equal(6, applied.Length);
+                Assert.Equal(7, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
                 Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
                 Assert.EndsWith("_M1EmergencyControlsAndAgentCredentials", applied[2]);
                 Assert.EndsWith("_RemoveAgentEnhancedAudit", applied[3]);
                 Assert.EndsWith("_AddAgentKeyExpiry", applied[4]);
                 Assert.EndsWith("_AddConnectionSitesSelected", applied[5]);
+                Assert.EndsWith("_AddPolicyScenarios", applied[6]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -124,6 +125,30 @@ public sealed class ReadinessAndMigrationTests
     /// SitesSelected, so EF would write a column that the older schema does not have. Values are the InitialCreate
     /// defaults: mock mode and the active status are both zero.
     /// </summary>
+    /// <summary>
+    /// Inserts a policy with the columns an install has before AddPolicyScenarios. The current entity maps
+    /// ScenariosJson, so saving it through EF would write a column that the older schema does not have.
+    /// </summary>
+    private static async Task InsertPolicyAtPreScenariosSchemaAsync(GatewayDbContext db, string id, string name)
+    {
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = """
+                INSERT INTO Policies (Id, Name, Description, Version, DocumentJson, IsActive, CreatedAt, CreatedBy, UpdatedAt, UpdatedBy)
+                VALUES ($id, $name, '', 1, '{}', 1, 639317160000000000, 'tests', 639317160000000000, 'tests');
+                """;
+            command.Parameters.Add(new Microsoft.Data.Sqlite.SqliteParameter("$id", id));
+            command.Parameters.Add(new Microsoft.Data.Sqlite.SqliteParameter("$name", name));
+            await command.ExecuteNonQueryAsync();
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     private static async Task InsertConnectionAtPreSitesSelectedSchemaAsync(GatewayDbContext db, string id, string name)
     {
         await using var command = db.Database.GetDbConnection().CreateCommand();
@@ -160,13 +185,7 @@ public sealed class ReadinessAndMigrationTests
             {
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 await db.GetService<IMigrator>().MigrateAsync("20261220083657_RemoveAgentEnhancedAudit");
-                db.Policies.Add(new PolicyEntity
-                {
-                    Id = "pol_key_upgrade_fixture",
-                    Name = "Key upgrade fixture policy",
-                    DocumentJson = "{}",
-                });
-                await db.SaveChangesAsync();
+                await InsertPolicyAtPreScenariosSchemaAsync(db, "pol_key_upgrade_fixture", "Key upgrade fixture policy");
 
                 await db.Database.OpenConnectionAsync();
                 await InsertConnectionAtPreSitesSelectedSchemaAsync(db, "conn_key_upgrade_fixture", "Key upgrade fixture connection");
@@ -236,13 +255,7 @@ public sealed class ReadinessAndMigrationTests
             {
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 await db.GetService<IMigrator>().MigrateAsync("20261219183623_M1EmergencyControlsAndAgentCredentials");
-                db.Policies.Add(new PolicyEntity
-                {
-                    Id = "pol_upgrade_fixture",
-                    Name = "Upgrade fixture policy",
-                    DocumentJson = "{}",
-                });
-                await db.SaveChangesAsync();
+                await InsertPolicyAtPreScenariosSchemaAsync(db, "pol_upgrade_fixture", "Upgrade fixture policy");
 
                 // Raw SQL: the current entity no longer maps EnhancedAudit, but the old column is still NOT NULL.
                 await db.Database.OpenConnectionAsync();
@@ -271,8 +284,9 @@ public sealed class ReadinessAndMigrationTests
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.EndsWith("_AddAgentKeyExpiry", applied[^2]);
-                Assert.EndsWith("_AddConnectionSitesSelected", applied[^1]);
+                Assert.EndsWith("_AddAgentKeyExpiry", applied[^3]);
+                Assert.EndsWith("_AddConnectionSitesSelected", applied[^2]);
+                Assert.EndsWith("_AddPolicyScenarios", applied[^1]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())

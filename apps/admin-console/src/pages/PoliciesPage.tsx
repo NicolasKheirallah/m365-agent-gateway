@@ -68,10 +68,15 @@ import {
   validateJsonText,
 } from '../lib/policyTemplates';
 import { authModeLabel, riskLabel, sensitivityLabel } from '../lib/format';
+import { readScenarioList } from '../lib/policyScenarios';
 import type {
   AgentView,
+  PolicyDiffLine,
+  PolicyDiffResult,
   PolicyDocument,
+  PolicyExplanation,
   PolicyHistoryView,
+  PolicyImpactResult,
   PolicyMutationResponse,
   PolicySimulationResult,
   PolicyView,
@@ -79,7 +84,7 @@ import type {
   ToolsResponse,
 } from '../lib/types';
 
-type PolicyTab = 'builder' | 'simulate' | 'history' | 'json';
+type PolicyTab = 'builder' | 'scenarios' | 'simulate' | 'history' | 'json';
 type NewTemplate = 'denyAll' | 'readOnly' | 'standard';
 
 const EMPTY_TOOL_LIST: ToolView[] = [];
@@ -104,6 +109,10 @@ export function PoliciesPage() {
   const [newTemplate, setNewTemplate] = useState<NewTemplate>('readOnly');
   const [creating, setCreating] = useState(false);
   const [newError, setNewError] = useState<string | undefined>(undefined);
+  const [scenarioText, setScenarioText] = useState('');
+  const [impact, setImpact] = useState<PolicyImpactResult | undefined>(undefined);
+  const [impactError, setImpactError] = useState<string | undefined>(undefined);
+  const [previewing, setPreviewing] = useState(false);
 
   const policyList = policies.data ?? [];
   const toolList = tools.data?.tools ?? EMPTY_TOOL_LIST;
@@ -117,6 +126,7 @@ export function PoliciesPage() {
   useEffect(() => {
     if (!selected) return;
     setEditorText(pretty(selected.document));
+    setScenarioText(pretty(selected.scenarios));
     setDescription(selected.description);
     setChangeNote('');
     setSaveError(undefined);
@@ -134,7 +144,9 @@ export function PoliciesPage() {
     Boolean(selected) &&
     (editorText !== pretty(selected?.document) ||
       changeNote.trim().length > 0 ||
-      description !== selected?.description);
+      description !== selected?.description ||
+      scenarioText !== pretty(selected?.scenarios));
+  const scenarioDirty = scenarioText !== pretty(selected?.scenarios);
   const assignedAgents = useMemo(() => agentList.filter((agent) => agent.policyId === selectedId), [agentList, selectedId]);
   const filteredPolicies = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -149,6 +161,12 @@ export function PoliciesPage() {
     () => (draft.ok ? validatePolicyDraft(draft.document, toolList) : undefined),
     [draft, toolList],
   );
+  const scenarioDraft = useMemo(() => readScenarioList(scenarioText), [scenarioText]);
+  useEffect(() => {
+    // A preview describes the draft it was run on; any edit makes it stale.
+    setImpact(undefined);
+    setImpactError(undefined);
+  }, [editorText, scenarioText]);
 
   const selectPolicy = (policy: PolicyView) => {
     if (policy.id === selectedId) return;
@@ -176,6 +194,7 @@ export function PoliciesPage() {
   const resetEditor = () => {
     if (!selected) return;
     setEditorText(pretty(selected.document));
+    setScenarioText(pretty(selected.scenarios));
     setDescription(selected.description);
     setChangeNote('');
     setSaveError(undefined);
@@ -196,18 +215,25 @@ export function PoliciesPage() {
       setSaveError('The policy document must be a JSON object. The schema is not an array or scalar.');
       return;
     }
+    const scenarioCheck = readScenarioList(scenarioText);
+    if (!scenarioCheck.ok) {
+      setSaveError(`The scenario list is not valid: ${scenarioCheck.error}`);
+      return;
+    }
     setSaving(true);
     try {
       const result = await apiPut<PolicyMutationResponse>(`/api/admin/policies/${selected.id}`, {
         expectedVersion: selected.version,
         description: description.trim(),
         document: parsed.value,
+        scenarios: scenarioCheck.value,
         changeNote: changeNote.trim() || undefined,
       });
       setNotice(`Saved ${result.policy.name} as version ${result.policy.version}. Previous approvals bound to the old policy version cannot be reused.`);
       setSaveWarnings(result.warnings);
       setChangeNote('');
       setEditorText(pretty(result.policy.document));
+      setScenarioText(pretty(result.policy.scenarios));
       setDescription(result.policy.description);
       policies.reload();
       agents.reload();
@@ -222,6 +248,50 @@ export function PoliciesPage() {
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const formatScenarios = () => {
+    const result = readScenarioList(scenarioText);
+    if (result.ok) {
+      setScenarioText(pretty(result.value));
+      setSaveError(undefined);
+    } else {
+      setSaveError(`The scenario list is not valid: ${result.error}`);
+    }
+  };
+
+  const resetScenarios = () => {
+    if (!selected) return;
+    setScenarioText(pretty(selected.scenarios));
+    setSaveError(undefined);
+  };
+
+  /** What saving the draft would change. Read-only: it does not save, call a provider, or write an audit entry. */
+  const previewImpact = async () => {
+    if (!selected) return;
+    const parsedDocument = validateJsonText(editorText);
+    if (!parsedDocument.ok || typeof parsedDocument.value !== 'object' || parsedDocument.value === null || Array.isArray(parsedDocument.value)) {
+      setImpactError('The policy document must be a valid JSON object before the impact can be checked.');
+      return;
+    }
+    const scenarioCheck = readScenarioList(scenarioText);
+    if (!scenarioCheck.ok) {
+      setImpactError(`The scenario list is not valid: ${scenarioCheck.error}`);
+      return;
+    }
+    setPreviewing(true);
+    setImpactError(undefined);
+    try {
+      setImpact(await apiPost<PolicyImpactResult>(`/api/admin/policies/${encodeURIComponent(selected.id)}/impact`, {
+        document: parsedDocument.value,
+        scenarios: scenarioCheck.value,
+      }));
+    } catch (error) {
+      setImpact(undefined);
+      setImpactError(errorMessage(error));
+    } finally {
+      setPreviewing(false);
     }
   };
 
@@ -274,6 +344,7 @@ export function PoliciesPage() {
     { value: 'builder', label: 'Builder' },
     { value: 'simulate', label: 'Simulation' },
     { value: 'history', label: 'History' },
+    { value: 'scenarios', label: 'Scenarios' },
     { value: 'json', label: 'JSON' },
   ];
 
@@ -491,14 +562,51 @@ export function PoliciesPage() {
                 <AdminTabs items={tabs} value={tab} onChange={setTab} ariaLabel="Policy workspace" idPrefix="policy" />
               </section>
 
-              {(tab === 'builder' || tab === 'json') && (
+              {(tab === 'builder' || tab === 'json' || tab === 'scenarios') && (
                 <section
                   className="panel policy-editor-panel"
                   id={`policy-panel-${tab}`}
                   role="tabpanel"
                   aria-labelledby={`policy-tab-${tab}`}
                 >
-                  {tab === 'builder' ? (
+                  {tab === 'scenarios' ? (
+                    <div className="editor-layout">
+                      <div className="editor-head">
+                        <div>
+                          <h3 className="detail-section-title">Saved test scenarios</h3>
+                          <p className="field-help">
+                            Each scenario fixes the decision one agent call must produce under this policy. Every save runs the scenarios against the new document. A failing blocking scenario refuses the save; a failing scenario that is not blocking is reported as a warning. Scenarios are stored with the policy and never change a decision.
+                          </p>
+                        </div>
+                        <div className="button-row">
+                          <Button size="small" icon={<Braces24Regular />} onClick={formatScenarios}>
+                            Format list
+                          </Button>
+                          <Button size="small" icon={<ArrowClockwise24Regular />} onClick={resetScenarios} disabled={!scenarioDirty || saving}>
+                            Reset
+                          </Button>
+                        </div>
+                      </div>
+                      <label className="field-label" htmlFor="policy-scenarios">
+                        Scenarios (JSON array)
+                      </label>
+                      <Textarea
+                        id="policy-scenarios"
+                        value={scenarioText}
+                        onChange={(_, data) => setScenarioText(data.value)}
+                        rows={20}
+                        resize="vertical"
+                        className="mono-input policy-editor"
+                        spellCheck={false}
+                        aria-describedby="policy-scenarios-help"
+                      />
+                      <p id="policy-scenarios-help" className="field-help">
+                        {scenarioDraft.ok
+                          ? `${scenarioDraft.value.length} scenario${scenarioDraft.value.length === 1 ? '' : 's'}, ${scenarioDraft.value.filter((scenario) => scenario.blocking).length} blocking. Each entry needs name, agentId, tool and expectedOutcome (allow, deny or require_approval). Optional: arguments, expectedReasonCode, tenantId, userObjectId, nowUtc, blocking.`
+                          : scenarioDraft.error}
+                      </p>
+                    </div>
+                  ) : tab === 'builder' ? (
                     draft.ok ? (
                       <PolicyBuilder
                         document={draft.document}
@@ -559,9 +667,13 @@ export function PoliciesPage() {
                     changeNote={changeNote}
                     onChangeNote={setChangeNote}
                     validation={validation}
-                    parseError={draft.ok ? undefined : draft.error}
+                    parseError={draft.ok ? (scenarioDraft.ok ? undefined : `Scenario list: ${scenarioDraft.error}`) : draft.error}
                     onSave={save}
                     onReset={resetEditor}
+                    impact={impact}
+                    impactError={impactError}
+                    previewing={previewing}
+                    onPreviewImpact={previewImpact}
                   />
                 </section>
               )}
@@ -695,6 +807,10 @@ function DraftFooter({
   parseError,
   onSave,
   onReset,
+  impact,
+  impactError,
+  previewing,
+  onPreviewImpact,
 }: {
   version: number;
   dirty: boolean;
@@ -705,10 +821,24 @@ function DraftFooter({
   parseError?: string;
   onSave: () => void;
   onReset: () => void;
+  impact?: PolicyImpactResult;
+  impactError?: string;
+  previewing: boolean;
+  onPreviewImpact: () => void;
 }) {
   return (
     <div className="draft-footer">
       <PolicyValidationSummary validation={validation} parseError={parseError} />
+      {impactError && (
+        <div className="validation-summary validation-error" role="status">
+          <Warning24Regular aria-hidden="true" />
+          <div>
+            <strong>Impact preview unavailable</strong>
+            <span>{impactError}</span>
+          </div>
+        </div>
+      )}
+      {impact && <ImpactSummary impact={impact} />}
       <div className="draft-footer-row">
         <div className="form-row change-note-row">
           <label className="field-label" htmlFor="policy-change-note">
@@ -722,6 +852,14 @@ function DraftFooter({
           />
         </div>
         <div className="save-actions">
+          <Button
+            appearance="secondary"
+            icon={<Search24Regular />}
+            onClick={onPreviewImpact}
+            disabled={previewing || saving || !dirty || Boolean(parseError)}
+          >
+            {previewing ? 'Checking impact…' : 'Preview impact'}
+          </Button>
           <Button appearance="secondary" onClick={onReset} disabled={!dirty || saving}>
             Reset
           </Button>
@@ -731,9 +869,52 @@ function DraftFooter({
         </div>
       </div>
       {!dirty && (
-        <span className="field-help">No changes to save. Edit a scope, rule, limit, description, or change note to create a version.</span>
+        <span className="field-help">No changes to save. Edit a scope, rule, limit, description, scenario, or change note to create a version.</span>
       )}
     </div>
+  );
+}
+
+/** Result of a read-only impact preview (AGW-INNO-002). Nothing has been saved when this is shown. */
+function ImpactSummary({ impact }: { impact: PolicyImpactResult }) {
+  const changes = impact.changes.length;
+  const tone = impact.wouldBlockSave ? 'validation-error' : changes > 0 || impact.scenarios.some((scenario) => !scenario.passed) ? 'validation-warning' : 'validation-ok';
+  const headline = impact.wouldBlockSave
+    ? 'Saving would be refused by a blocking scenario.'
+    : changes > 0
+      ? `Saving would change ${changes} decision${changes === 1 ? '' : 's'}.`
+      : 'Saving would not change any checked decision.';
+  return (
+    <section className={`validation-summary ${tone}`} aria-label="Impact preview" role="status">
+      {tone === 'validation-ok' ? <CheckmarkCircle24Regular aria-hidden="true" /> : <Warning24Regular aria-hidden="true" />}
+      <div>
+        <strong>{headline}</strong>
+        <span>
+          Checked {impact.evaluatedCount} agent and tool pair{impact.evaluatedCount === 1 ? '' : 's'} across {impact.agentsEvaluated} agent{impact.agentsEvaluated === 1 ? '' : 's'}: {impact.unchangedCount} unchanged, {impact.skippedCount} skipped. Nothing was saved and no provider was called.
+          {impact.truncated ? ' The check reached its limit, so some pairs were not compared.' : ''}
+        </span>
+        {changes > 0 && (
+          <ul className="warning-list">
+            {impact.changes.map((change) => (
+              <li key={`${change.agentId}-${change.tool}`}>
+                {change.agentId} / {change.tool}: {change.before.outcome} ({change.before.reasonCode}) becomes {change.after.outcome} ({change.after.reasonCode})
+              </li>
+            ))}
+          </ul>
+        )}
+        {impact.scenarios.length > 0 && (
+          <ul className="warning-list">
+            {impact.scenarios.map((scenario) => (
+              <li key={scenario.name}>
+                {scenario.passed ? 'Passes' : 'Fails'}: {scenario.name}, expected {scenario.expectedOutcome}, now {scenario.actualOutcome}
+                {scenario.previousOutcome ? ` (was ${scenario.previousOutcome})` : ''}
+                {scenario.blocking ? ' [blocking]' : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -1606,6 +1787,7 @@ function PolicySimulator({ policy, agents, tools }: { policy: PolicyView; agents
                     ))}
                   </ul>
                 )}
+                {result.explanation && <SimulationExplanation explanation={result.explanation} />}
               </div>
             )}
           </div>
@@ -1615,11 +1797,119 @@ function PolicySimulator({ policy, agents, tools }: { policy: PolicyView; agents
   );
 }
 
+const DECISIVE_STEP_LABELS: Record<string, string> = {
+  guard: 'a guard check',
+  deny_rule: 'a deny rule',
+  constraint: 'an argument constraint',
+  no_allow_rule: 'the absence of a matching allow rule',
+  approval_rule: 'an approval rule',
+  allow_rule: 'an allow rule',
+};
+
+/** Guard and rule trace of a simulated decision (AGW-POL-009). Administrator simulation only. */
+function SimulationExplanation({ explanation }: { explanation: PolicyExplanation }) {
+  if (!explanation.available) {
+    return (
+      <div className="stack-md">
+        <h4 className="detail-section-title">How this decision was reached</h4>
+        <p className="field-help">{explanation.unavailableReason ?? 'This engine does not explain its decisions.'}</p>
+      </div>
+    );
+  }
+  const step = (explanation.decisiveStep && DECISIVE_STEP_LABELS[explanation.decisiveStep]) || 'an unknown step';
+  return (
+    <div className="stack-md">
+      <h4 className="detail-section-title">How this decision was reached</h4>
+      <ol className="warning-list">
+        {explanation.guards.map((guard) => (
+          <li key={guard.name}>
+            {guard.passed ? 'Passed' : 'Failed'}: {guard.detail}
+          </li>
+        ))}
+      </ol>
+      <p className="field-help">
+        Decided by {step}
+        {explanation.decisiveRuleId ? ` (rule ${explanation.decisiveRuleId})` : ''}.
+      </p>
+      {explanation.rules.length > 0 && (
+        <ul className="history-list">
+          {explanation.rules.map((rule) => (
+            <li key={rule.ruleId} className="history-item">
+              <div className="history-card">
+                <div className="history-head">
+                  <code>{rule.ruleId}</code>
+                  <Badge appearance="tint" color={rule.applies ? 'success' : 'subtle'}>
+                    {rule.applies ? 'Applies' : 'Does not apply'}
+                  </Badge>
+                </div>
+                <p className="cell-secondary">Effect: {rule.effect}</p>
+                {rule.unmetConditions.length > 0 && (
+                  <ul className="warning-list">
+                    {rule.unmetConditions.map((condition) => (
+                      <li key={condition.condition}>
+                        {condition.condition}: expected {condition.expected}, got {condition.actual}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {rule.constraints.length > 0 && (
+                  <ul className="warning-list">
+                    {rule.constraints.map((constraint) => (
+                      <li key={constraint.argument}>
+                        {constraint.argument} ({constraint.type}): {constraint.state}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const DIFF_PREFIX: Record<PolicyDiffLine['kind'], string> = { same: '  ', added: '+ ', removed: '- ' };
+
 function PolicyHistory({ policyId, version }: { policyId: string; version: number }) {
   const history = useAsync<PolicyHistoryView[]>(
     (signal) => apiGet<PolicyHistoryView[]>(`/api/admin/policies/${encodeURIComponent(policyId)}/history`, signal),
     [policyId, version],
   );
+  const [fromChoice, setFromChoice] = useState<number | undefined>(undefined);
+  const [toChoice, setToChoice] = useState<number | undefined>(undefined);
+  const [diff, setDiff] = useState<PolicyDiffResult | undefined>(undefined);
+  const [diffError, setDiffError] = useState<string | undefined>(undefined);
+  const [comparing, setComparing] = useState(false);
+
+  useEffect(() => {
+    setDiff(undefined);
+    setDiffError(undefined);
+  }, [policyId, version]);
+
+  // History is newest first. By default compare the newest version with the one before it.
+  const versions = history.data?.map((entry) => entry.version) ?? [];
+  const fromVersion = fromChoice ?? versions[1];
+  const toVersion = toChoice ?? versions[0];
+
+  const compare = async () => {
+    if (fromVersion === undefined || toVersion === undefined) return;
+    setComparing(true);
+    setDiffError(undefined);
+    try {
+      setDiff(
+        await apiGet<PolicyDiffResult>(
+          `/api/admin/policies/${encodeURIComponent(policyId)}/diff?from=${fromVersion}&to=${toVersion}`,
+        ),
+      );
+    } catch (error) {
+      setDiff(undefined);
+      setDiffError(errorMessage(error));
+    } finally {
+      setComparing(false);
+    }
+  };
 
   return (
     <>
@@ -1633,6 +1923,65 @@ function PolicyHistory({ policyId, version }: { policyId: string; version: numbe
       {history.loading && !history.data && <LoadingPanel label="Loading policy history…" />}
       {history.error && <ErrorPanel message={history.error} onRetry={history.reload} />}
       {history.data && history.data.length === 0 && <EmptyPanel title="No history entries" description="No revisions are recorded for this policy." />}
+      {history.data && history.data.length > 1 && (
+        <div className="stack-md" aria-label="Compare policy versions">
+          <div className="button-row">
+            <Dropdown
+              aria-label="From version"
+              value={fromVersion !== undefined ? `Version ${fromVersion}` : ''}
+              selectedOptions={fromVersion !== undefined ? [String(fromVersion)] : []}
+              onOptionSelect={(_, data) => {
+                if (data.optionValue) setFromChoice(Number(data.optionValue));
+              }}
+            >
+              {versions.map((item) => (
+                <Option key={item} value={String(item)} text={`Version ${item}`}>
+                  {`Version ${item}`}
+                </Option>
+              ))}
+            </Dropdown>
+            <Dropdown
+              aria-label="To version"
+              value={toVersion !== undefined ? `Version ${toVersion}` : ''}
+              selectedOptions={toVersion !== undefined ? [String(toVersion)] : []}
+              onOptionSelect={(_, data) => {
+                if (data.optionValue) setToChoice(Number(data.optionValue));
+              }}
+            >
+              {versions.map((item) => (
+                <Option key={item} value={String(item)} text={`Version ${item}`}>
+                  {`Version ${item}`}
+                </Option>
+              ))}
+            </Dropdown>
+            <Button appearance="secondary" onClick={compare} disabled={comparing || fromVersion === undefined || toVersion === undefined}>
+              {comparing ? 'Comparing…' : 'Compare versions'}
+            </Button>
+          </div>
+          {diffError && <p className="field-help" role="alert">{diffError}</p>}
+          {diff && (
+            <>
+              <p className="field-help">
+                {diff.identical
+                  ? `Versions ${diff.from} and ${diff.to} have identical documents.`
+                  : `Version ${diff.to} adds ${diff.added} line${diff.added === 1 ? '' : 's'} and removes ${diff.removed} compared with version ${diff.from}.`}
+              </p>
+              {diff.truncated && (
+                <p className="field-help">These documents are too large for a line comparison. Open the two snapshots below instead.</p>
+              )}
+              {!diff.identical && diff.lines.length > 0 && (
+                <pre className="code-block" tabIndex={0} aria-label={`Changes from version ${diff.from} to version ${diff.to}`}>
+                  <code>
+                    {diff.lines.map((line, index) => (
+                      <span key={index}>{`${DIFF_PREFIX[line.kind]}${line.text}\n`}</span>
+                    ))}
+                  </code>
+                </pre>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {history.data && history.data.length > 0 && (
         <ol className="history-list">
           {history.data.map((entry) => (
@@ -1653,7 +2002,7 @@ function PolicyHistory({ policyId, version }: { policyId: string; version: numbe
                 </div>
                 <p className="history-note">{entry.changeNote || 'No change note recorded.'}</p>
                 <p className="cell-secondary">
-                  Authored by {entry.createdBy} · {entry.document.rules.length} rule{entry.document.rules.length === 1 ? '' : 's'} · {entry.document.allowedTools.length} allowed tool pattern{entry.document.allowedTools.length === 1 ? '' : 's'} · approval TTL {entry.document.approvalTtlMinutes} min
+                  Authored by {entry.createdBy} · {entry.document.rules.length} rule{entry.document.rules.length === 1 ? '' : 's'} · {entry.document.allowedTools.length} allowed tool pattern{entry.document.allowedTools.length === 1 ? '' : 's'} · {entry.scenarios.length} saved scenario{entry.scenarios.length === 1 ? '' : 's'}
                 </p>
                 <details className="history-details">
                   <summary>View document snapshot</summary>

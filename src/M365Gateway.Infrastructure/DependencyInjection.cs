@@ -159,6 +159,8 @@ public static class DependencyInjection
         services.AddScoped<RegistryService>();
         services.AddSingleton<GatewayControlStateService>();
         services.AddScoped<PolicySimulationService>();
+        services.AddSingleton<PolicyDocumentCache>();
+        services.AddScoped<PolicyImpactService>();
 
         return services;
     }

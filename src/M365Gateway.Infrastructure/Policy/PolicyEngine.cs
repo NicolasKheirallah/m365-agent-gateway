@@ -35,6 +35,15 @@ public sealed class PolicyEngine(
         };
     }
 
+    public async Task<PolicyEvaluation> ExplainAsync(PolicyEvaluationContext context, CancellationToken cancellationToken)
+    {
+        var selected = Name;
+        if (selected == BuiltInPolicyEvaluator.EngineName) return await builtIn.ExplainAsync(context, cancellationToken);
+        if (selected == OpaPolicyEvaluator.EngineName) return await opa.ExplainAsync(context, cancellationToken);
+        var decision = await EvaluateAsync(context, cancellationToken);
+        return new PolicyEvaluation(decision, PolicyExplanation.Unavailable(selected, "The configured policy engine is not valid, so no decision was explained."));
+    }
+
     public Task<PolicyEngineHealth> CheckHealthAsync(CancellationToken cancellationToken)
     {
         if (Name == BuiltInPolicyEvaluator.EngineName)

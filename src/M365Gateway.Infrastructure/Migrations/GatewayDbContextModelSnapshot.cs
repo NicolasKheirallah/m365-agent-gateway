@@ -585,6 +585,10 @@ namespace M365Gateway.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ScenariosJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("UpdatedAt")
                         .HasColumnType("INTEGER");
 
@@ -625,6 +629,10 @@ namespace M365Gateway.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PolicyId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScenariosJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
 

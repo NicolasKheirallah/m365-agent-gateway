@@ -36,14 +36,41 @@ public sealed record PolicySimulationResult
     public string? UserObjectId { get; init; }
     public string? ResourceValue { get; init; }
     public IReadOnlyList<string> Errors { get; init; } = [];
+
+    /// <summary>
+    /// Guard and rule explanation (AGW-POL-009). Administrator simulation only. Null when the request was refused before
+    /// the policy engine ran (for example an inactive agent or a tool the connection cannot use).
+    /// </summary>
+    public PolicyExplanation? Explanation { get; init; }
 }
+
+/// <summary>
+/// Everything one evaluation needs, already resolved from the registry. Built by the simulation and by the
+/// scenario and impact analysis, so that all three run the same checks in the same order.
+/// </summary>
+public sealed record PolicyTrial(
+    AgentEntity Agent,
+    ConnectionEntity Connection,
+    string PolicyId,
+    string PolicyName,
+    int PolicyVersion,
+    PolicyDocument Document,
+    ToolDefinition Tool,
+    string TenantId,
+    string UserObjectId,
+    JsonElement Arguments,
+    DateTimeOffset NowUtc);
 
 /// <summary>Read-only policy simulation with no token acquisition, approval creation, or execution.</summary>
 public sealed class PolicySimulationService(
     GatewayDbContext db,
     IPolicyEngine policyEngine,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    PolicyDocumentCache documents)
 {
+    /// <summary>Name of the engine that decides simulations and impact analysis.</summary>
+    public string EngineName => policyEngine.Name;
+
     public async Task<PolicySimulationResult> SimulateAsync(PolicySimulationRequest request, CancellationToken cancellationToken)
     {
         var engineName = policyEngine.Name;
@@ -78,19 +105,49 @@ public sealed class PolicySimulationService(
         PolicyDocument document;
         try
         {
-            document = PolicyJson.Deserialize(policy.DocumentJson);
+            document = documents.Get(policy);
         }
         catch (JsonException)
         {
             return Error("policy_invalid", "The assigned policy document is invalid.");
         }
 
-        var tenantId = string.IsNullOrWhiteSpace(request.TenantId) ? connection.TenantId : request.TenantId!.Trim();
+        var tenantId = ResolveTenant(request.TenantId, connection);
         var mode = connection.AuthenticationMode;
         var userId = string.IsNullOrWhiteSpace(request.UserObjectId)
             ? UserForMode(mode, connection, tenantId)
             : request.UserObjectId!.Trim();
         var args = request.Arguments is { ValueKind: JsonValueKind.Object } supplied ? supplied : JsonSerializer.SerializeToElement(new { });
+
+        var trial = new PolicyTrial(
+            agent,
+            connection,
+            policy.Id,
+            policy.Name,
+            policy.Version,
+            document,
+            tool,
+            tenantId,
+            userId,
+            args,
+            (request.NowUtc ?? timeProvider.GetUtcNow()).ToUniversalTime());
+        return await EvaluateTrialAsync(trial, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs schema validation, the structural guards, and the policy engine for one resolved trial. Makes no provider call,
+    /// writes nothing, and is the only place the simulation, scenarios and impact analysis reach a decision.
+    /// </summary>
+    public async Task<PolicySimulationResult> EvaluateTrialAsync(PolicyTrial trial, CancellationToken cancellationToken)
+    {
+        var engineName = policyEngine.Name;
+        var agent = trial.Agent;
+        var connection = trial.Connection;
+        var tool = trial.Tool;
+        var mode = connection.AuthenticationMode;
+        var tenantId = trial.TenantId;
+        var userId = trial.UserObjectId;
+        var args = trial.Arguments;
 
         var schema = JsonSchemaValidation.Validate(tool.InputSchema, args);
         if (!schema.IsValid)
@@ -102,8 +159,8 @@ public sealed class PolicySimulationService(
                 ReasonCode = "schema_validation_failed",
                 Reason = schema.Error ?? "Arguments do not match the tool schema.",
                 Engine = engineName,
-                PolicyId = policy.Id,
-                PolicyVersion = policy.Version,
+                PolicyId = trial.PolicyId,
+                PolicyVersion = trial.PolicyVersion,
                 AgentId = agent.Id,
                 ToolName = tool.Name,
                 AuthenticationMode = mode.ToString(),
@@ -122,7 +179,7 @@ public sealed class PolicySimulationService(
         var agentTools = ParseSet(agent.AllowedToolsJson);
         var agentTenants = ParseSet(agent.AllowedTenantsJson);
 
-        PolicySimulationResult Deny(string code, string reason)
+        PolicySimulationResult Deny(string code, string reason, PolicyExplanation? explanation = null, string? ruleId = null)
         {
             return new PolicySimulationResult
             {
@@ -131,14 +188,16 @@ public sealed class PolicySimulationService(
                 ReasonCode = code,
                 Reason = reason,
                 Engine = engineName,
-                PolicyId = policy.Id,
-                PolicyVersion = policy.Version,
+                PolicyId = trial.PolicyId,
+                PolicyVersion = trial.PolicyVersion,
                 AgentId = agent.Id,
                 ToolName = tool.Name,
                 AuthenticationMode = mode.ToString(),
                 TenantId = tenantId,
                 UserObjectId = userId,
                 ResourceValue = resourceValue,
+                MatchedRuleId = ruleId,
+                Explanation = explanation,
             };
         }
 
@@ -155,31 +214,32 @@ public sealed class PolicySimulationService(
             AgentId = agent.Id,
             AgentAllowedTools = agentTools,
             AgentAllowedTenants = agentTenants,
-            PolicyName = policy.Name,
-            PolicyVersion = policy.Version,
-            Policy = document,
+            PolicyName = trial.PolicyName,
+            PolicyVersion = trial.PolicyVersion,
+            Policy = trial.Document,
             Tool = tool,
             AuthenticationMode = mode,
             TenantId = tenantId,
             UserObjectId = userId,
             ResourceValue = resourceValue,
-            NowUtc = (request.NowUtc ?? timeProvider.GetUtcNow()).ToUniversalTime(),
+            NowUtc = trial.NowUtc,
             ConstrainedArguments = ToolConstraintArguments.Extract(tool, args),
         };
 
-        PolicyDecision decision;
+        PolicyEvaluation evaluation;
         try
         {
-            decision = await policyEngine.EvaluateAsync(context, cancellationToken);
+            evaluation = await policyEngine.ExplainAsync(context, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return Deny("policy_evaluation_failed", "Policy evaluation failed closed.");
         }
 
+        var decision = evaluation.Decision;
         if (decision.Outcome == PolicyOutcome.Deny)
         {
-            return Deny(decision.ReasonCode, decision.Reason) with { MatchedRuleId = decision.MatchedRuleId };
+            return Deny(decision.ReasonCode, decision.Reason, evaluation.Explanation, decision.MatchedRuleId);
         }
 
         var approvalNeeded = PolicyApprovalRules.RequiresHumanApproval(tool, decision.Outcome);
@@ -194,18 +254,24 @@ public sealed class PolicySimulationService(
             MatchedRuleId = decision.MatchedRuleId,
             RequiresApproval = approvalNeeded,
             Engine = decision.Engine,
-            PolicyId = policy.Id,
-            PolicyVersion = policy.Version,
+            PolicyId = trial.PolicyId,
+            PolicyVersion = trial.PolicyVersion,
             AgentId = agent.Id,
             ToolName = tool.Name,
             AuthenticationMode = mode.ToString(),
             TenantId = tenantId,
             UserObjectId = userId,
             ResourceValue = resourceValue,
+            Explanation = evaluation.Explanation,
         };
     }
 
-    private static string UserForMode(AuthenticationMode mode, ConnectionEntity connection, string tenantId) => mode switch
+    /// <summary>Tenant used by a simulation: the requested tenant when given, otherwise the connection's tenant.</summary>
+    public static string ResolveTenant(string? requestedTenantId, ConnectionEntity connection) =>
+        string.IsNullOrWhiteSpace(requestedTenantId) ? connection.TenantId : requestedTenantId!.Trim();
+
+    /// <summary>The user object identifier a connection's mode evaluates for, when the request does not name one.</summary>
+    public static string UserForMode(AuthenticationMode mode, ConnectionEntity connection, string tenantId) => mode switch
     {
         AuthenticationMode.MockDelegated => MockIdentity.ResolveUser(tenantId).Id,
         AuthenticationMode.Application => "application:" + connection.Id,

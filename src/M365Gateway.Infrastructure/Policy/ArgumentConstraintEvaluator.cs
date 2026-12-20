@@ -36,7 +36,15 @@ public static class ArgumentConstraintEvaluator
         @"^(19|20|21)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,7})?(Z|[+-]((0[0-9]|1[0-3]):[0-5][0-9]|14:00))\z",
         RegexOptions.CultureInvariant);
 
-    public static ConstraintState Evaluate(ToolDefinition tool, PolicyRule rule, IReadOnlyDictionary<string, JsonElement>? arguments)
+    /// <summary>
+    /// Overall state of a rule's constraints. When <paramref name="details"/> is given, one entry per constrained
+    /// argument is added for administrator explanations; the overall state is the same either way.
+    /// </summary>
+    public static ConstraintState Evaluate(
+        ToolDefinition tool,
+        PolicyRule rule,
+        IReadOnlyDictionary<string, JsonElement>? arguments,
+        List<PolicyConstraintCheck>? details = null)
     {
         var constraints = rule.Constraints;
         if (constraints is null || constraints.Count == 0)
@@ -44,12 +52,16 @@ public static class ArgumentConstraintEvaluator
             return ConstraintState.Satisfied;
         }
 
+        var undeclared = false;
         foreach (var argument in constraints.Keys)
         {
-            if (!tool.Constraints.Any(d => d.Argument == argument))
-            {
-                return ConstraintState.NotApplicable;
-            }
+            if (tool.Constraints.Any(d => d.Argument == argument)) continue;
+            undeclared = true;
+            details?.Add(new PolicyConstraintCheck(argument, "undeclared", "not_applicable"));
+        }
+        if (undeclared)
+        {
+            return ConstraintState.NotApplicable;
         }
 
         var result = ConstraintState.Satisfied;
@@ -57,17 +69,36 @@ public static class ArgumentConstraintEvaluator
         {
             var descriptor = tool.Constraints.First(d => d.Argument == argument);
             var state = EvaluateArgument(descriptor, constraint ?? new ArgumentConstraint(), arguments);
+            details?.Add(new PolicyConstraintCheck(argument, TypeName(descriptor.Type), StateName(state)));
             if (state == ConstraintState.NotEvaluable)
             {
-                return ConstraintState.NotEvaluable;
+                // Fail closed: one malformed argument makes the whole rule unevaluable.
+                result = ConstraintState.NotEvaluable;
             }
-            if (state == ConstraintState.Violated)
+            else if (state == ConstraintState.Violated && result == ConstraintState.Satisfied)
             {
                 result = ConstraintState.Violated;
             }
         }
         return result;
     }
+
+    private static string TypeName(ToolConstraintType type) => type switch
+    {
+        ToolConstraintType.Recipients => "recipients",
+        ToolConstraintType.Identifier => "identifier",
+        ToolConstraintType.DateSpan => "dateSpan",
+        _ => type.ToString(),
+    };
+
+    private static string StateName(ConstraintState state) => state switch
+    {
+        ConstraintState.Satisfied => "satisfied",
+        ConstraintState.Violated => "violated",
+        ConstraintState.NotEvaluable => "malformed",
+        ConstraintState.NotApplicable => "not_applicable",
+        _ => state.ToString(),
+    };
 
     private static ConstraintState EvaluateArgument(
         ToolConstraintDescriptor descriptor,

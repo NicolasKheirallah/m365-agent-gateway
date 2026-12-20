@@ -51,6 +51,7 @@ const policy: PolicyView = {
   updatedAt: '2026-12-19T10:00:00Z',
   updatedBy: 'admin-object-id',
   assignedAgentCount: 1,
+  scenarios: [],
   document: {
     schemaVersion: 1,
     description: '',

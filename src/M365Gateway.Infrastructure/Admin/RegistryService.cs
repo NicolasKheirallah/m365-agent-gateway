@@ -50,11 +50,11 @@ public sealed record RegistryResult<T>(bool Success, T? Value, IReadOnlyList<str
 }
 
 public sealed record AgentSecret(AgentEntity Agent, string ApiKey);
-public sealed record PolicyDraft(string Name, string? Description, string DocumentJson, string? ChangeNote);
-public sealed record PolicyUpdateDraft(int ExpectedVersion, string? Description, string DocumentJson, string? ChangeNote);
+public sealed record PolicyDraft(string Name, string? Description, string DocumentJson, string? ChangeNote, IReadOnlyList<PolicyScenario>? Scenarios = null);
+public sealed record PolicyUpdateDraft(int ExpectedVersion, string? Description, string DocumentJson, string? ChangeNote, IReadOnlyList<PolicyScenario>? Scenarios = null);
 public sealed record ConnectionDraft(string Name, string? Description, string Provider, string TenantId, string TenantName, string ClientId, AuthenticationMode AuthenticationMode, string? CredentialReference, bool SitesSelected = false);
 public sealed record ConnectionUpdateDraft(string Name, string? Description, string? TenantName);
-public sealed record PolicyMutation(PolicyEntity? Policy, IReadOnlyList<string> Warnings, IReadOnlyList<string> Errors, string? ErrorCode = null)
+public sealed record PolicyMutation(PolicyEntity? Policy, IReadOnlyList<string> Warnings, IReadOnlyList<string> Errors, string? ErrorCode = null, IReadOnlyList<PolicyScenarioResult>? ScenarioResults = null)
 {
     public bool Success => Errors.Count == 0 && Policy is not null;
 }
@@ -64,7 +64,8 @@ public sealed partial class RegistryService(
     TimeProvider timeProvider,
     IAuditService audit,
     IOptions<GatewaySettings> settings,
-    GatewayControlStateService controlState) : IDisposable
+    GatewayControlStateService controlState,
+    PolicyImpactService impact) : IDisposable
 {
     [GeneratedRegex("^[a-z][a-z0-9-]{2,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex PolicyNamePattern();
@@ -414,8 +415,18 @@ public sealed partial class RegistryService(
         if (document is null) return new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]);
         if (!validation!.IsValid) return new PolicyMutation(null, validation.Warnings, validation.Errors);
 
+        var scenarios = PolicyScenarioValidator.Normalize(draft.Scenarios ?? []);
+        var scenarioErrors = PolicyScenarioValidator.Validate(scenarios);
+        if (scenarioErrors.Count > 0) return new PolicyMutation(null, validation.Warnings, scenarioErrors, "invalid_scenarios");
+
         var now = timeProvider.GetUtcNow();
         var id = "pol_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var gate = await GateScenariosAsync(scenarios, document, new PolicyIdentity(id, draft.Name, 1), ct);
+        if (gate.Blocking.Count > 0)
+        {
+            return new PolicyMutation(null, [.. validation.Warnings, .. gate.Warnings], gate.Blocking, "scenario_blocked", gate.Results);
+        }
+
         var entity = new PolicyEntity
         {
             Id = id,
@@ -423,6 +434,7 @@ public sealed partial class RegistryService(
             Description = draft.Description?.Trim() ?? document.Description,
             Version = 1,
             DocumentJson = PolicyJson.Serialize(document),
+            ScenariosJson = PolicyScenarioJson.Serialize(scenarios),
             IsActive = true,
             CreatedAt = now,
             CreatedBy = adminId,
@@ -438,6 +450,7 @@ public sealed partial class RegistryService(
                 PolicyId = id,
                 Version = 1,
                 DocumentJson = entity.DocumentJson,
+                ScenariosJson = entity.ScenariosJson,
                 CreatedAt = now,
                 CreatedBy = adminId,
                 ChangeNote = draft.ChangeNote?.Trim() ?? "Initial version",
@@ -459,10 +472,10 @@ public sealed partial class RegistryService(
                 ActorId = adminId,
                 PolicyId = entity.Id,
                 PolicyVersion = entity.Version,
-                Metadata = new Dictionary<string, string> { ["policyName"] = entity.Name },
+                Metadata = WithScenarioCounts(new Dictionary<string, string> { ["policyName"] = entity.Name }, scenarios.Count, gate.Results),
             }, ct);
             await transaction.CommitAsync(serializedCt);
-            return new PolicyMutation(entity, validation.Warnings, []);
+            return new PolicyMutation(entity, [.. validation.Warnings, .. gate.Warnings], [], null, gate.Results);
         }, ct);
     }
 
@@ -479,9 +492,36 @@ public sealed partial class RegistryService(
         if (document is null) return new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]);
         if (!validation!.IsValid) return new PolicyMutation(null, validation.Warnings, validation.Errors);
 
-        var now = timeProvider.GetUtcNow();
+        // A save without a scenario list runs the stored scenarios, so an administrator cannot skip a saved check by omission.
+        IReadOnlyList<PolicyScenario> scenarios;
+        if (draft.Scenarios is not null)
+        {
+            scenarios = PolicyScenarioValidator.Normalize(draft.Scenarios);
+        }
+        else
+        {
+            try
+            {
+                scenarios = PolicyScenarioJson.Deserialize(existing.ScenariosJson);
+            }
+            catch (JsonException)
+            {
+                return new PolicyMutation(null, [], ["The stored scenarios cannot be read. Send the scenario list with the save."], "invalid_scenarios");
+            }
+        }
+        var scenarioErrors = PolicyScenarioValidator.Validate(scenarios);
+        if (scenarioErrors.Count > 0) return new PolicyMutation(null, validation.Warnings, scenarioErrors, "invalid_scenarios");
+
         var nextVersion = existing.Version + 1;
+        var gate = await GateScenariosAsync(scenarios, document, new PolicyIdentity(policyId, existing.Name, nextVersion), ct);
+        if (gate.Blocking.Count > 0)
+        {
+            return new PolicyMutation(null, [.. validation.Warnings, .. gate.Warnings], gate.Blocking, "scenario_blocked", gate.Results);
+        }
+
+        var now = timeProvider.GetUtcNow();
         var serialized = PolicyJson.Serialize(document);
+        var scenariosJson = PolicyScenarioJson.Serialize(scenarios);
         return await audit.ExecuteSerializedAsync(async serializedCt =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
@@ -491,6 +531,7 @@ public sealed partial class RegistryService(
                     .SetProperty(p => p.Version, nextVersion)
                     .SetProperty(p => p.Description, draft.Description?.Trim() ?? document.Description)
                     .SetProperty(p => p.DocumentJson, serialized)
+                    .SetProperty(p => p.ScenariosJson, scenariosJson)
                     .SetProperty(p => p.UpdatedAt, now)
                     .SetProperty(p => p.UpdatedBy, adminId), ct);
             if (updated != 1)
@@ -503,6 +544,7 @@ public sealed partial class RegistryService(
                 PolicyId = policyId,
                 Version = nextVersion,
                 DocumentJson = serialized,
+                ScenariosJson = scenariosJson,
                 CreatedAt = now,
                 CreatedBy = adminId,
                 ChangeNote = draft.ChangeNote?.Trim() ?? string.Empty,
@@ -516,15 +558,45 @@ public sealed partial class RegistryService(
                 ActorId = adminId,
                 PolicyId = policyId,
                 PolicyVersion = nextVersion,
-                Metadata = new Dictionary<string, string>
-                {
-                    ["policyName"] = current.Name,
-                    ["previousVersion"] = existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                },
+                Metadata = WithScenarioCounts(
+                    new Dictionary<string, string>
+                    {
+                        ["policyName"] = current.Name,
+                        ["previousVersion"] = existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    },
+                    scenarios.Count,
+                    gate.Results),
             }, ct);
             await transaction.CommitAsync(serializedCt);
-            return new PolicyMutation(current, validation.Warnings, []);
+            return new PolicyMutation(current, [.. validation.Warnings, .. gate.Warnings], [], null, gate.Results);
         }, ct);
+    }
+
+    /// <summary>
+    /// Runs the scenarios against the document about to be saved. Blocking failures refuse the save; other failures are warnings.
+    /// Nothing is written here.
+    /// </summary>
+    private async Task<ScenarioGate> GateScenariosAsync(IReadOnlyList<PolicyScenario> scenarios, PolicyDocument document, PolicyIdentity identity, CancellationToken ct)
+    {
+        var results = await impact.RunScenariosAsync(scenarios, document, identity, ct);
+        var warnings = results
+            .Where(r => !r.Passed && !r.Blocking)
+            .Select(r => $"Scenario '{r.Name}' failed: expected {r.ExpectedOutcome}, got {r.ActualOutcome} ({r.ActualReasonCode}). It does not block the save.")
+            .ToList();
+        var blocking = results
+            .Where(r => !r.Passed && r.Blocking)
+            .Select(r => $"Blocking scenario '{r.Name}' failed: expected {r.ExpectedOutcome}, got {r.ActualOutcome} ({r.ActualReasonCode}).")
+            .ToList();
+        return new ScenarioGate(results, warnings, blocking);
+    }
+
+    private sealed record ScenarioGate(IReadOnlyList<PolicyScenarioResult> Results, IReadOnlyList<string> Warnings, IReadOnlyList<string> Blocking);
+
+    private static Dictionary<string, string> WithScenarioCounts(Dictionary<string, string> metadata, int count, IReadOnlyList<PolicyScenarioResult> results)
+    {
+        metadata["scenarioCount"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        metadata["scenarioFailures"] = results.Count(r => !r.Passed).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return metadata;
     }
 
     public static (PolicyDocument? Document, PolicyValidationResult? Validation, string? Error) ParseAndValidatePolicy(string documentJson)

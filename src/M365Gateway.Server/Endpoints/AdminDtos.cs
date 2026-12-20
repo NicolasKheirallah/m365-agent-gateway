@@ -1,6 +1,9 @@
 using System.Text.Json;
 using M365Gateway.Core.Auth;
+using M365Gateway.Core.Policy;
+using M365Gateway.Infrastructure.Admin;
 using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Server.Endpoints;
@@ -136,6 +139,7 @@ public sealed class CreatePolicyRequest
     public string? Description { get; set; }
     public JsonElement? Document { get; set; }
     public string? ChangeNote { get; set; }
+    public JsonElement? Scenarios { get; set; }
 }
 
 public sealed class UpdatePolicyRequest
@@ -144,6 +148,14 @@ public sealed class UpdatePolicyRequest
     public string? Description { get; set; }
     public JsonElement? Document { get; set; }
     public string? ChangeNote { get; set; }
+    public JsonElement? Scenarios { get; set; }
+}
+
+/// <summary>Draft policy document for impact analysis. Scenarios omitted means the stored scenarios.</summary>
+public sealed class PolicyImpactRequest
+{
+    public JsonElement? Document { get; set; }
+    public JsonElement? Scenarios { get; set; }
 }
 
 public sealed class SimulatePolicyRequest
@@ -168,7 +180,8 @@ public sealed record PolicyView(
     string UpdatedBy,
     int AssignedAgentCount,
     JsonElement Document,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<PolicyScenario> Scenarios);
 
 public sealed record PolicyHistoryView(
     long Id,
@@ -177,9 +190,20 @@ public sealed record PolicyHistoryView(
     DateTimeOffset CreatedAt,
     string CreatedBy,
     string ChangeNote,
-    JsonElement Document);
+    JsonElement Document,
+    IReadOnlyList<PolicyScenario> Scenarios);
 
-public sealed record PolicyMutationResponse(PolicyView Policy, IReadOnlyList<string> Warnings);
+public sealed record PolicyMutationResponse(PolicyView Policy, IReadOnlyList<string> Warnings, IReadOnlyList<PolicyScenarioResult> ScenarioResults);
+
+public sealed record PolicyDiffView(
+    string PolicyId,
+    int From,
+    int To,
+    bool Identical,
+    bool Truncated,
+    int Added,
+    int Removed,
+    IReadOnlyList<PolicyDiffLine> Lines);
 
 public sealed class ApprovalDecisionRequest
 {

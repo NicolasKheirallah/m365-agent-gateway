@@ -190,6 +190,14 @@ Consequences to plan for:
   behaviour under sustained gateway writes, Windows, large databases, and the restore path in a
   container.
 
+## Policy scenarios, impact checks and explanations
+
+- **Migration.** `AddPolicyScenarios` applies at startup like the other migrations (see [Upgrade](#upgrade)). It adds `ScenariosJson` to `Policies` and `PolicyRevisions` with the default `[]`, so existing policies have no scenarios and save as before until one is added. There is no downgrade path; roll back by restoring the pre-upgrade bundle. The upgrade of an install from before this migration is covered by `PolicyScenarioMigrationTests`.
+- **Blocking scenarios are a control.** A blocking scenario for an agent that was deleted or disabled refuses every later save of its policy until it is edited or removed. Review blocking scenarios when an agent is retired.
+- **Impact preview cost.** A preview only calls the policy engine. With the built-in engine it runs in process. With `Gateway:Policy:Engine` set to `Opa`, one preview issues up to about 4,100 evaluations to the OPA endpoint: at most 2,000 agent and tool comparisons, each evaluating the stored and the draft policy, plus two evaluations for each of at most 50 saved scenarios. Check OPA latency before relying on previews for a large policy.
+- **Explanations under OPA are unavailable** by design. Use the built-in engine when an administrator needs the per-condition trace.
+- **Document cache.** The gateway parses each policy document once per version and reuses the parsed form. The policy row is still read on every request, and the cache is matched by version and exact stored text, so a saved change takes effect on the next request on every instance. The cache is in memory, has no setting, and is emptied by a restart.
+
 ## Secrets and credential handling
 
 - Agent keys are returned once by create/rotate. Store them in your MCP client secret store; only

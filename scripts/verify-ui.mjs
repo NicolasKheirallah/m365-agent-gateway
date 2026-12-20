@@ -23,7 +23,7 @@ stage('Install locked stdio bridge dependencies', 'pnpm', ['--dir', 'apps/mcp-st
 stage('Stdio bridge unit checks', 'pnpm', ['--dir', 'apps/mcp-stdio-bridge', 'test']);
 stage('TypeScript strict typecheck', 'pnpm', ['--dir', app, 'typecheck']);
 const unit = stage('Vitest unit and component tests', 'pnpm', ['--dir', app, 'test']);
-assert(/Tests\s+80 passed/.test(unit.stdout + unit.stderr), 'Expected 80 Vitest tests to pass (update verification evidence if counts changed)');
+assert(/Tests\s+86 passed/.test(unit.stdout + unit.stderr), 'Expected 86 Vitest tests to pass (update verification evidence if counts changed)');
 stage('Production Vite build', 'pnpm', ['--dir', app, 'build']);
 assert(existsSync(path.join(root, 'src/M365Gateway.Server/wwwroot/admin/index.html')), 'Admin console build was not emitted to Server/wwwroot/admin');
 const emittedAssets = readdirSync(path.join(root, 'src/M365Gateway.Server/wwwroot/admin/assets'));

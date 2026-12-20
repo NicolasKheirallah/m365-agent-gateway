@@ -71,6 +71,7 @@ public sealed class DelegatedOAuthService(
     IPayloadProtector protector,
     IDelegatedOAuthClient oauthClient,
     IAuditService audit,
+    PolicyDocumentCache policyDocuments,
     ILogger<DelegatedOAuthService> logger)
 {
     internal const string VerifierPurpose = "delegated-pkce-verifier-v1";
@@ -678,7 +679,7 @@ public sealed class DelegatedOAuthService(
         PolicyDocument document;
         try
         {
-            document = PolicyJson.Deserialize(policy.DocumentJson);
+            document = policyDocuments.Get(policy.Id, policy.Version, policy.DocumentJson);
         }
         catch (JsonException)
         {

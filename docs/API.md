@@ -255,8 +255,10 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `POST /tools/{name}/validate` | Validate arguments against the input schema only; never executes |
 | `GET /policies` | Policy views with document, version, warnings, assigned agent count |
 | `GET /policies/{id}` / `history` | Single policy view; revision snapshots (newest first) |
-| `POST /policies` / `PUT /policies/{id}` | Create/update versioned policy; `expectedVersion` required on update |
-| `POST /policies/simulate` | Read-only decision for an agent's saved active policy; no token/approval/execution/audit |
+| `POST /policies` / `PUT /policies/{id}` | Create/update versioned policy; `expectedVersion` required on update. Optional `scenarios` array (see [Saved scenarios](#saved-scenarios-agw-pol-005)); a failing blocking scenario returns `422` `scenario_blocked` and nothing is written |
+| `POST /policies/simulate` | Read-only decision for an agent's saved active policy; no token/approval/execution/audit. Adds `explanation` for administrators (see [Decision explanations](#decision-explanations-agw-pol-009)) |
+| `GET /policies/{id}/diff?from=&to=` | Line diff between two stored versions of one policy (AGW-POL-006). Reads only |
+| `POST /policies/{id}/impact` | What saving a draft would change (AGW-INNO-002). Body `{ document, scenarios? }`. Reads only: no provider call, no write, no audit event |
 | `GET /approvals?status=pending\|history\|decided\|all` | Pending (unexpired), decided history, approved-unconsumed, or all |
 | `GET /approvals/{id}` | Approval view plus decrypted exact arguments for review (admin only) |
 | `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment |
@@ -315,6 +317,51 @@ revision is kept. A malformed constrained argument is refused with error code `p
 `error.details.reasonCode` `constraint_not_evaluable`; a value outside a constraint is refused with
 `policy_denied` and `constraint_not_satisfied`. Version 1 documents are unchanged. Simulation
 (`POST /policies/simulate`) returns `requiresApproval: true` when a `requireApproval` rule applies.
+
+### Saved scenarios (AGW-POL-005)
+
+A policy can store up to 50 test scenarios. A scenario is one agent calling one tool with fixed arguments, and the outcome it must produce:
+
+```json
+{
+  "name": "profile readable",
+  "agentId": "agt_demo_standard",
+  "tool": "m365_user_profile",
+  "arguments": {},
+  "expectedOutcome": "allow",
+  "blocking": true
+}
+```
+
+Fields: `name` (unique within the policy, 1 to 100 characters), `agentId`, `tool` (a catalog name), `arguments` (a JSON object, default `{}`), `expectedOutcome` (`allow`, `deny` or `require_approval`), optional `expectedReasonCode`, optional `tenantId`, `userObjectId` and `nowUtc`, and `blocking` (default `false`). Scenarios are stored beside the policy document, never inside it, and do not change any decision.
+
+`POST /policies` and `PUT /policies/{id}` accept an optional `scenarios` array. A create, or an update that sends `scenarios`, stores that list. An update without `scenarios` runs the stored scenarios against the new document. Every save returns `scenarioResults`, one entry per scenario with `passed`, `actualOutcome`, `actualReasonCode`, `matchedRuleId`, `blocking` and `reason`.
+
+- A failing scenario that is not blocking does not stop the save. Its name appears in `warnings`.
+- A failing blocking scenario refuses the save with `422` and `code: "scenario_blocked"`. Nothing is written, no version is created, and the refused attempt is not recorded in the audit trail.
+- Invalid definitions (an unknown tool, an unknown `expectedOutcome`, duplicate names, more than 50 scenarios) are refused with `400` and `code: "invalid_scenarios"`.
+
+`GET /policies/{id}` returns the stored list as `scenarios`, and each history entry carries the list that was saved with that version. A successful save records `scenarioCount` and `scenarioFailures` in the `policy.created` or `policy.updated` audit metadata. A scenario whose agent no longer exists fails with `agent_not_found`, so a blocking scenario for a removed agent refuses later saves until it is edited or removed.
+
+### Impact preview and version diff (AGW-INNO-002, AGW-POL-006)
+
+`POST /policies/{id}/impact` with `{ "document": {...}, "scenarios": [...] }` reports what saving the draft would change. `scenarios` is optional; when omitted the stored scenarios are used. The check is bounded and read-only. Candidates are the agents assigned to the policy (at most 200, ordered by ID) and, for each agent, the catalog tools it may call, evaluated with the catalog's example arguments. A tool that needs a resource or constraint argument and has no example is skipped and counted in `skippedCount`. At most 2,000 agent and tool comparisons run; `truncated: true` means a bound was reached. The response contains:
+
+- `changes`: agent and tool pairs whose outcome or reason code differs, each with `before` and `after` (`outcome`, `reasonCode`, `matchedRuleId`).
+- `scenarios`: each saved scenario evaluated against the draft, with `previousOutcome` and `previousReasonCode` from the stored policy.
+- `wouldBlockSave`, `evaluatedCount`, `unchangedCount`, `skippedCount`, `agentsEvaluated`, `engine`.
+
+The preview calls no provider, writes nothing and appends no audit event. A draft that is not valid returns `400` without any evaluation.
+
+`GET /policies/{id}/diff?from=N&to=M` returns a line diff of two stored versions: `identical`, `added`, `removed`, `truncated` and `lines`, where each line has `kind` (`same`, `added` or `removed`) and `text`. The lines are the canonical, indented JSON of each document. `from` and `to` must be positive integers (`400` otherwise), and both versions must exist (`404` otherwise). A pair too large for a line comparison returns `truncated: true` with no lines.
+
+### Decision explanations (AGW-POL-009)
+
+`POST /policies/simulate` returns `explanation` next to the decision. It is for administrator simulation only. No runtime response, including MCP tool results and denials, contains it; agents see the same `policy_denied` envelope as before.
+
+- Built-in engine (`available: true`): `guards` lists the seven structural checks in evaluation order, each with `name`, `passed` and `detail`, and stops at the first failing guard. `rules` lists every rule in document order with `applies`, `conditionsMet`, `unmetConditions` (each `{condition, expected, actual}`) and `constraints` (each `{argument, type, state}`, where state is `satisfied`, `violated`, `malformed` or `not_applicable`). `decisiveStep` is one of `guard`, `deny_rule`, `constraint`, `no_allow_rule`, `approval_rule` or `allow_rule`, and `decisiveRuleId` names the rule that decided, when there is one.
+- OPA engine (`available: false`): OPA returns only the outcome, reason code and matched rule, so `unavailableReason` says so and no per-condition explanation is reconstructed.
+- A request refused before the policy engine runs (inactive agent, unavailable connection, tool not assigned, unsupported authentication mode, Sites.Selected restriction, missing permission contract, schema failure) returns `explanation: null`.
 
 ### Example: validation only (no execution)
 

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Policy;
 using M365Gateway.Infrastructure.Audit;
+using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Observability;
@@ -44,7 +45,8 @@ public sealed class GatewayAuthenticationHandler(
     AuthenticationFailureAuditLimiter authFailureAuditLimiter,
     ClientIpResolver clientIpResolver,
     IAuditService audit,
-    IHostEnvironment hostEnvironment)
+    IHostEnvironment hostEnvironment,
+    PolicyDocumentCache policyDocuments)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -144,7 +146,7 @@ public sealed class GatewayAuthenticationHandler(
         PolicyDocument document;
         try
         {
-            document = PolicyJson.Deserialize(policy.DocumentJson);
+            document = policyDocuments.Get(policy.Id, policy.Version, policy.DocumentJson);
         }
         catch (JsonException)
         {

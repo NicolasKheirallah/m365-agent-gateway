@@ -63,6 +63,9 @@ public sealed class PolicyEntity
     public string Description { get; set; } = string.Empty;
     public int Version { get; set; } = 1;
     public required string DocumentJson { get; set; }
+
+    /// <summary>Saved test scenarios (AGW-POL-005), a JSON array. Not part of the policy document or its decisions.</summary>
+    public string ScenariosJson { get; set; } = "[]";
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; }
     public string CreatedBy { get; set; } = string.Empty;
@@ -76,6 +79,7 @@ public sealed class PolicyRevisionEntity
     public required string PolicyId { get; set; }
     public int Version { get; set; }
     public required string DocumentJson { get; set; }
+    public string ScenariosJson { get; set; } = "[]";
     public DateTimeOffset CreatedAt { get; set; }
     public required string CreatedBy { get; set; }
     public string ChangeNote { get; set; } = string.Empty;

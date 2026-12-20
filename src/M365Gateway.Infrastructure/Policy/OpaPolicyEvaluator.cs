@@ -112,6 +112,14 @@ public sealed class OpaPolicyEvaluator(
         }
     }
 
+    /// <summary>OPA returns the outcome, reason code and matched rule only, so no per-condition explanation is reconstructed.</summary>
+    public async Task<PolicyEvaluation> ExplainAsync(PolicyEvaluationContext context, CancellationToken cancellationToken)
+    {
+        var decision = await EvaluateAsync(context, cancellationToken);
+        return new PolicyEvaluation(decision, PolicyExplanation.Unavailable(EngineName,
+            "The OPA engine returns the outcome, reason code and matched rule only. Per-condition explanations come from the built-in engine."));
+    }
+
     public async Task<PolicyEngineHealth> CheckHealthAsync(CancellationToken cancellationToken)
     {
         var checkedAt = timeProvider.GetUtcNow();

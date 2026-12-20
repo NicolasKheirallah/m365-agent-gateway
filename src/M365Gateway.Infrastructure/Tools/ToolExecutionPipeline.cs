@@ -54,6 +54,7 @@ public sealed class ToolExecutionPipeline(
     TimeProvider timeProvider,
     IOptions<GatewaySettings> settings,
     GatewayControlStateService controlState,
+    PolicyDocumentCache policyDocuments,
     ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
 {
     public async Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken)
@@ -84,7 +85,7 @@ public sealed class ToolExecutionPipeline(
         PolicyDocument document;
         try
         {
-            document = PolicyJson.Deserialize(policy.DocumentJson);
+            document = policyDocuments.Get(policy.Id, policy.Version, policy.DocumentJson);
         }
         catch (JsonException)
         {
@@ -339,7 +340,7 @@ public sealed class ToolExecutionPipeline(
 
         try
         {
-            document = PolicyJson.Deserialize(policy.DocumentJson);
+            document = policyDocuments.Get(policy.Id, policy.Version, policy.DocumentJson);
         }
         catch (JsonException)
         {

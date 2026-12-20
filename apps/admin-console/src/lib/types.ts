@@ -229,6 +229,117 @@ export interface PolicyView {
   assignedAgentCount: number;
   document: PolicyDocument;
   warnings: string[];
+  scenarios: PolicyScenario[];
+}
+
+/** Saved test scenario (AGW-POL-005). Stored with the policy, never inside its document. */
+export interface PolicyScenario {
+  name: string;
+  agentId: string;
+  tool: string;
+  arguments?: Record<string, unknown>;
+  userObjectId?: string | null;
+  tenantId?: string | null;
+  nowUtc?: string | null;
+  expectedOutcome: 'allow' | 'deny' | 'require_approval';
+  expectedReasonCode?: string | null;
+  blocking: boolean;
+}
+
+export interface PolicyScenarioResult {
+  name: string;
+  agentId: string;
+  tool: string;
+  expectedOutcome: string;
+  expectedReasonCode?: string | null;
+  actualOutcome: string;
+  actualReasonCode: string;
+  matchedRuleId?: string | null;
+  passed: boolean;
+  blocking: boolean;
+  reason: string;
+  previousOutcome?: string | null;
+  previousReasonCode?: string | null;
+}
+
+export interface PolicyImpactOutcome {
+  outcome: string;
+  reasonCode: string;
+  matchedRuleId?: string | null;
+}
+
+/** One agent and tool whose decision differs between the saved policy and the draft (AGW-INNO-002). */
+export interface PolicyImpactChange {
+  agentId: string;
+  tool: string;
+  before: PolicyImpactOutcome;
+  after: PolicyImpactOutcome;
+}
+
+export interface PolicyImpactResult {
+  engine: string;
+  scenarios: PolicyScenarioResult[];
+  changes: PolicyImpactChange[];
+  evaluatedCount: number;
+  unchangedCount: number;
+  skippedCount: number;
+  agentsEvaluated: number;
+  truncated: boolean;
+  wouldBlockSave: boolean;
+}
+
+export interface PolicyDiffLine {
+  kind: 'same' | 'added' | 'removed';
+  text: string;
+}
+
+export interface PolicyDiffResult {
+  policyId: string;
+  from: number;
+  to: number;
+  identical: boolean;
+  truncated: boolean;
+  added: number;
+  removed: number;
+  lines: PolicyDiffLine[];
+}
+
+export interface PolicyGuardCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface PolicyUnmetCondition {
+  condition: string;
+  expected: string;
+  actual: string;
+}
+
+export interface PolicyConstraintCheck {
+  argument: string;
+  type: string;
+  state: 'satisfied' | 'violated' | 'malformed' | 'not_applicable';
+}
+
+export interface PolicyRuleCheck {
+  ruleId: string;
+  effect: string;
+  conditionsMet: boolean;
+  applies: boolean;
+  unmetConditions: PolicyUnmetCondition[];
+  constraints: PolicyConstraintCheck[];
+}
+
+/** Administrator-only explanation of a simulated decision (AGW-POL-009). */
+export interface PolicyExplanation {
+  available: boolean;
+  engine: string;
+  unavailableReason?: string | null;
+  guards: PolicyGuardCheck[];
+  rules: PolicyRuleCheck[];
+  decisiveRuleId?: string | null;
+  decisiveStep?: string | null;
 }
 
 export interface PolicyHistoryView {
@@ -239,11 +350,13 @@ export interface PolicyHistoryView {
   createdBy: string;
   changeNote: string;
   document: PolicyDocument;
+  scenarios: PolicyScenario[];
 }
 
 export interface PolicyMutationResponse {
   policy: PolicyView;
   warnings: string[];
+  scenarioResults: PolicyScenarioResult[];
 }
 
 export interface PolicySimulationResult {
@@ -263,6 +376,7 @@ export interface PolicySimulationResult {
   userObjectId?: string | null;
   resourceValue?: string | null;
   errors: string[];
+  explanation?: PolicyExplanation | null;
 }
 
 export interface ApprovalView {

@@ -61,6 +61,8 @@ public static class AdminEndpoints
         admin.MapGet("/policies", ListPolicies);
         admin.MapGet("/policies/{id}", GetPolicy);
         admin.MapGet("/policies/{id}/history", GetPolicyHistory);
+        admin.MapGet("/policies/{id}/diff", GetPolicyDiff);
+        admin.MapPost("/policies/{id}/impact", AnalyzePolicyImpact);
         admin.MapPost("/policies", CreatePolicy);
         admin.MapPut("/policies/{id}", UpdatePolicy);
         admin.MapPost("/policies/simulate", SimulatePolicy);
@@ -682,7 +684,98 @@ public static class AdminEndpoints
     {
         if (!await db.Policies.AsNoTracking().AnyAsync(p => p.Id == id, ct)) return Error("policy_not_found", "Policy not found.", StatusCodes.Status404NotFound);
         var revisions = await db.PolicyRevisions.AsNoTracking().Where(r => r.PolicyId == id).OrderByDescending(r => r.Version).ToListAsync(ct);
-        return Results.Ok(revisions.Select(r => new PolicyHistoryView(r.Id, r.PolicyId, r.Version, r.CreatedAt, r.CreatedBy, r.ChangeNote, JsonElement.Parse(r.DocumentJson))).ToArray());
+        return Results.Ok(revisions.Select(r => new PolicyHistoryView(r.Id, r.PolicyId, r.Version, r.CreatedAt, r.CreatedBy, r.ChangeNote, JsonElement.Parse(r.DocumentJson), ScenariosOf(r.ScenariosJson))).ToArray());
+    }
+
+    /// <summary>Line diff between two stored versions of one policy (AGW-POL-006). Reads only.</summary>
+    private static async Task<IResult> GetPolicyDiff(string id, string? from, string? to, GatewayDbContext db, CancellationToken ct)
+    {
+        if (!int.TryParse(from, NumberStyles.None, CultureInfo.InvariantCulture, out var fromVersion) || fromVersion < 1 ||
+            !int.TryParse(to, NumberStyles.None, CultureInfo.InvariantCulture, out var toVersion) || toVersion < 1)
+        {
+            return Error("invalid_version", "from and to must be positive version numbers.");
+        }
+        var revisions = await db.PolicyRevisions.AsNoTracking()
+            .Where(r => r.PolicyId == id && (r.Version == fromVersion || r.Version == toVersion))
+            .ToListAsync(ct);
+        var before = revisions.FirstOrDefault(r => r.Version == fromVersion);
+        var after = revisions.FirstOrDefault(r => r.Version == toVersion);
+        if (before is null || after is null) return Error("version_not_found", "One of the requested policy versions does not exist.", StatusCodes.Status404NotFound);
+
+        var diff = PolicyVersionDiff.Compare(before.DocumentJson, after.DocumentJson);
+        return Results.Ok(new PolicyDiffView(id, fromVersion, toVersion, diff.Identical, diff.Truncated, diff.Added, diff.Removed, diff.Lines));
+    }
+
+    /// <summary>
+    /// What saving a draft would change (AGW-INNO-002). Bounded and read-only: no provider call, no writes, no audit entries.
+    /// </summary>
+    private static async Task<IResult> AnalyzePolicyImpact(
+        string id,
+        PolicyImpactRequest request,
+        GatewayDbContext db,
+        PolicyImpactService impact,
+        CancellationToken ct)
+    {
+        if (request.Document is not { ValueKind: JsonValueKind.Object } document)
+        {
+            return Error("invalid_policy_document", "document must be a JSON object.");
+        }
+        var (draft, validation, parseError) = RegistryService.ParseAndValidatePolicy(document.GetRawText());
+        if (draft is null) return Error("invalid_policy_document", parseError ?? "Policy document is invalid.", errors: validation?.Errors, warnings: validation?.Warnings);
+        if (!validation!.IsValid) return Error("invalid_policy_document", "The draft policy is invalid.", errors: validation.Errors, warnings: validation.Warnings);
+
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (policy is null) return Error("policy_not_found", "Policy not found.", StatusCodes.Status404NotFound);
+
+        IReadOnlyList<PolicyScenario> scenarios;
+        if (request.Scenarios is { } scenarioElement)
+        {
+            try
+            {
+                scenarios = PolicyScenarioJson.Parse(scenarioElement);
+            }
+            catch (JsonException)
+            {
+                return Error("invalid_scenarios", "scenarios must be an array of scenario objects.");
+            }
+        }
+        else
+        {
+            scenarios = ScenariosOf(policy.ScenariosJson);
+        }
+        var scenarioErrors = PolicyScenarioValidator.Validate(scenarios);
+        if (scenarioErrors.Count > 0) return Error("invalid_scenarios", "The scenario list is invalid.", errors: scenarioErrors);
+
+        var result = await impact.AnalyzeAsync(policy, draft, PolicyScenarioValidator.Normalize(scenarios), ct);
+        return Results.Ok(result);
+    }
+
+    private static IReadOnlyList<PolicyScenario> ScenariosOf(string? json)
+    {
+        try
+        {
+            return PolicyScenarioJson.Deserialize(string.IsNullOrWhiteSpace(json) ? "[]" : json);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static IResult ScenarioBlocked(PolicyMutation result) => Results.Json(new
+    {
+        error = "request_rejected",
+        code = "scenario_blocked",
+        message = "A blocking saved scenario failed, so the policy was not saved.",
+        errors = result.Errors,
+        warnings = result.Warnings,
+        scenarioResults = result.ScenarioResults ?? [],
+    }, statusCode: StatusCodes.Status422UnprocessableEntity);
+
+    private static IReadOnlyList<PolicyScenario>? ParseScenarios(JsonElement? element)
+    {
+        if (element is null) return null;
+        return PolicyScenarioJson.Parse(element.Value);
     }
 
     private static async Task<IResult> CreatePolicy(
@@ -696,13 +789,23 @@ public static class AdminEndpoints
         {
             return Error("invalid_policy_document", "document must be a JSON object.");
         }
-        var result = await registry.CreatePolicyAsync(new PolicyDraft(request.Name ?? string.Empty, request.Description, document.GetRawText(), request.ChangeNote), AdminId(http), ct);
+        IReadOnlyList<PolicyScenario>? scenarios;
+        try
+        {
+            scenarios = ParseScenarios(request.Scenarios);
+        }
+        catch (JsonException)
+        {
+            return Error("invalid_scenarios", "scenarios must be an array of scenario objects.");
+        }
+        var result = await registry.CreatePolicyAsync(new PolicyDraft(request.Name ?? string.Empty, request.Description, document.GetRawText(), request.ChangeNote, scenarios), AdminId(http), ct);
+        if (result.ErrorCode == "scenario_blocked") return ScenarioBlocked(result);
         if (!result.Success || result.Policy is null)
         {
             var status = result.ErrorCode == "policy_name_conflict" ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
             return Error(result.ErrorCode ?? "invalid_policy", "The policy could not be created.", status, result.Errors, result.Warnings);
         }
-        return Results.Json(new PolicyMutationResponse(ToPolicyView(result.Policy, 0), result.Warnings), statusCode: StatusCodes.Status201Created);
+        return Results.Json(new PolicyMutationResponse(ToPolicyView(result.Policy, 0), result.Warnings, result.ScenarioResults ?? []), statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> UpdatePolicy(
@@ -717,7 +820,17 @@ public static class AdminEndpoints
         {
             return Error("invalid_policy_document", "document must be a JSON object.");
         }
-        var result = await registry.UpdatePolicyAsync(id, new PolicyUpdateDraft(request.ExpectedVersion, request.Description, document.GetRawText(), request.ChangeNote), AdminId(http), ct);
+        IReadOnlyList<PolicyScenario>? scenarios;
+        try
+        {
+            scenarios = ParseScenarios(request.Scenarios);
+        }
+        catch (JsonException)
+        {
+            return Error("invalid_scenarios", "scenarios must be an array of scenario objects.");
+        }
+        var result = await registry.UpdatePolicyAsync(id, new PolicyUpdateDraft(request.ExpectedVersion, request.Description, document.GetRawText(), request.ChangeNote, scenarios), AdminId(http), ct);
+        if (result.ErrorCode == "scenario_blocked") return ScenarioBlocked(result);
         if (!result.Success || result.Policy is null)
         {
             var status = result.ErrorCode switch
@@ -729,7 +842,7 @@ public static class AdminEndpoints
             return Error(result.ErrorCode ?? "invalid_policy", "The policy could not be updated.", status, result.Errors, result.Warnings);
         }
         var count = await db.Agents.AsNoTracking().CountAsync(a => a.PolicyId == id, ct);
-        return Results.Ok(new PolicyMutationResponse(ToPolicyView(result.Policy, count), result.Warnings));
+        return Results.Ok(new PolicyMutationResponse(ToPolicyView(result.Policy, count), result.Warnings, result.ScenarioResults ?? []));
     }
 
     private static async Task<IResult> SimulatePolicy(SimulatePolicyRequest request, PolicySimulationService simulator, CancellationToken ct)
@@ -759,7 +872,7 @@ public static class AdminEndpoints
             document = JsonSerializer.SerializeToElement(new { invalid = true });
             warnings = ["Policy document is invalid and will fail closed at execution."];
         }
-        return new PolicyView(policy.Id, policy.Name, policy.Description, policy.Version, policy.IsActive, policy.CreatedAt, policy.CreatedBy, policy.UpdatedAt, policy.UpdatedBy, assignedAgents, document, warnings);
+        return new PolicyView(policy.Id, policy.Name, policy.Description, policy.Version, policy.IsActive, policy.CreatedAt, policy.CreatedBy, policy.UpdatedAt, policy.UpdatedBy, assignedAgents, document, warnings, ScenariosOf(policy.ScenariosJson));
     }
 
     // ---------------------------------------------------------------- Approvals
