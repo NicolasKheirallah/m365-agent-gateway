@@ -110,6 +110,18 @@
         "allowPrivilegeEscalation": { "const": false }
       }
     },
-    "existingSecret": { "type": "string" }
+    "existingSecret": { "type": "string" },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "egress": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "ipBlocks": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    }
   }
 }

@@ -422,6 +422,26 @@ check(/limit_req_zone \$binary_remote_addr zone=gateway_oauth/.test(nginxConf) &
 check(/server \S*REPLACE_GATEWAY_ADDRESS:8080;/.test(nginxConf) && /reverse_proxy REPLACE_GATEWAY_ADDRESS:8080/.test(caddyConf), 'Reverse-proxy upstream must be a placeholder for a private gateway address on port 8080', 'Reverse proxy upstream');
 check(!/proxy_pass https?:\/\/(?!m365_gateway)/.test(nginxConf), 'nginx example must proxy only to the gateway upstream', 'Reverse proxy upstream');
 
+// ------------------------------------------------------------------ Gateway egress NetworkPolicy (AGW-OPS-008)
+check(defaultRender.docs.every((doc) => doc?.kind !== 'NetworkPolicy'), 'Default Helm render must not create NetworkPolicy objects (egress restriction is opt-in)', 'Helm egress policy');
+const egressRender = renderHelm('egress restricted to DNS, OPA and HTTPS ranges', { networkPolicy: { enabled: false, egress: { enabled: true, ipBlocks: ['192.0.2.0/24', '2001:db8:1::/48'] } } });
+const egressPolicy = egressRender.docs.find((doc) => doc?.kind === 'NetworkPolicy' && String(doc.metadata?.name).endsWith('-egress'));
+const egressRules = egressPolicy?.spec?.egress ?? [];
+check(Boolean(egressPolicy) && JSON.stringify(egressPolicy.spec?.policyTypes) === '["Egress"]', 'Egress NetworkPolicy must exist and restrict only Egress', 'Helm egress policy');
+check(egressPolicy?.spec?.podSelector?.matchLabels?.['app.kubernetes.io/component'] === 'gateway', 'Egress NetworkPolicy must select gateway pods only', 'Helm egress policy');
+const dnsRule = egressRules.find((rule) => rule.ports?.some((port) => port.port === 53));
+check(dnsRule?.to?.[0]?.namespaceSelector?.matchLabels?.['kubernetes.io/metadata.name'] === 'kube-system' && dnsRule.ports.some((port) => port.protocol === 'UDP'), 'Egress policy must allow DNS (UDP and TCP 53) to the configured resolver only', 'Helm egress policy');
+const opaRule = egressRules.find((rule) => rule.ports?.some((port) => port.port === 8181));
+check(opaRule?.to?.[0]?.podSelector?.matchLabels?.['app.kubernetes.io/component'] === 'opa', 'Egress policy must allow TCP 8181 to the OPA pods only', 'Helm egress policy');
+const httpsRule = egressRules.find((rule) => rule.ports?.some((port) => port.port === 443));
+check(JSON.stringify(httpsRule?.to?.map((target) => target.ipBlock?.cidr)) === '["192.0.2.0/24","2001:db8:1::/48"]', 'Egress policy must allow HTTPS only to the configured Entra and Graph ranges', 'Helm egress policy');
+check(egressRules.every((rule) => (rule.ports ?? []).every((port) => [53, 8181, 443].includes(port.port))), 'Egress policy must not open any port beyond DNS, OPA and HTTPS', 'Helm egress policy');
+check(egressRules.every((rule) => !(rule.to ?? []).some((target) => target.ipBlock?.cidr === '0.0.0.0/0' || target.ipBlock?.cidr === '::/0')), 'Egress policy must not contain an open ipBlock', 'Helm egress policy');
+const noRanges = renderHelm('egress enabled with no ranges must fail', { networkPolicy: { egress: { enabled: true, ipBlocks: [] } } }, { expectSuccess: false });
+check(noRanges.error.includes('networkPolicy.egress.ipBlocks must list'), 'Helm render must refuse egress restriction without Entra and Graph ranges', 'Helm egress guardrails');
+const openRanges = renderHelm('egress enabled with 0.0.0.0/0 must fail', { networkPolicy: { egress: { enabled: true, ipBlocks: ['0.0.0.0/0'] } } }, { expectSuccess: false });
+check(openRanges.error.includes('must not contain 0.0.0.0/0'), 'Helm render must refuse an open egress range', 'Helm egress guardrails');
+
 const totalChecks = checks.length;
 if (problems.length > 0) {
   console.error('Deployment asset verification failed:');

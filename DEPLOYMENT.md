@@ -111,6 +111,15 @@ and `/health/live` inside the gateway container. No run of that job exists for t
 `verify-deploy.mjs` checks the job's action pins and that the rendered environment satisfies the Production
 startup rules; it does not start the gateway.
 
+**Egress restriction (AGW-OPS-008, opt-in).** `networkPolicy.egress.enabled=true` adds a NetworkPolicy that lets
+gateway pods reach only DNS (`networkPolicy.egress.dns`), the OPA pods on TCP 8181 (when `opa.enabled`), and TCP
+443 to `networkPolicy.egress.ipBlocks`. Set `ipBlocks` to the Microsoft Entra ID and Microsoft Graph ranges for your
+cloud. The chart refuses to render without them and refuses `0.0.0.0/0` and `::/0`. Standard NetworkPolicy matches
+addresses, not host names, so you must keep the ranges current with Microsoft's published endpoints. Add the approval
+webhook, SIEM and other HTTPS destinations to `ipBlocks`, and non-HTTPS destinations such as an OTLP gRPC collector to
+`networkPolicy.egress.extraRules`. Enforcement depends on a CNI that implements egress NetworkPolicy; no cluster was
+used to test it. `verify-deploy.mjs` checks the rendered rules and both refusals offline.
+
 ## Reverse proxy and TLS (AGW-OPS-006)
 
 Reference configurations: [deploy/reverse-proxy/nginx.conf.example](deploy/reverse-proxy/nginx.conf.example)

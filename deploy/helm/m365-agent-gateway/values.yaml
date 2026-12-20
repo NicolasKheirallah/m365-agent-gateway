@@ -138,6 +138,21 @@ podDisruptionBudget:
 networkPolicy:
   # Enable after selecting your ingress controller namespace/labels.
   enabled: false
+  # Egress restriction for gateway pods (AGW-OPS-008). Off by default: the allowed destinations are address
+  # ranges that the operator must supply and keep current, and an empty list would block Entra and Graph.
+  egress:
+    enabled: false
+    # IPv4 or IPv6 CIDRs for Microsoft Entra ID and Microsoft Graph, reached on TCP 443. Also add any other
+    # HTTPS destination the gateway needs (approval webhook, SIEM, HTTPS OTLP) or use extraRules. 0.0.0.0/0
+    # and ::/0 are rejected at render time. Standard NetworkPolicy matches addresses, not host names.
+    ipBlocks: []
+    # DNS resolver pods the gateway may query on port 53 (UDP and TCP). Default: kube-dns in kube-system.
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    # Additional NetworkPolicyEgressRule entries appended unchanged, for example an OTLP collector on TCP 4317.
+    extraRules: []
 
 gateway:
   # The gateway is served over HTTP inside the pod; terminate TLS at the ingress.

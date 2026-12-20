@@ -22,3 +22,64 @@ spec:
         - protocol: TCP
           port: 8181
 {{- end }}
+{{- if .Values.networkPolicy.egress.enabled }}
+{{- range .Values.networkPolicy.egress.ipBlocks }}
+{{- if or (eq . "0.0.0.0/0") (eq . "::/0") }}
+{{- fail "networkPolicy.egress.ipBlocks must not contain 0.0.0.0/0 or ::/0: that would allow egress to every address. List the Microsoft Entra ID and Microsoft Graph ranges only." }}
+{{- end }}
+{{- end }}
+{{- if not .Values.networkPolicy.egress.ipBlocks }}
+{{- fail "networkPolicy.egress.ipBlocks must list the Microsoft Entra ID and Microsoft Graph address ranges when networkPolicy.egress.enabled is true (see DEPLOYMENT.md)." }}
+{{- end }}
+---
+# AGW-OPS-008: the gateway pod may reach only DNS, the OPA sidecar (when enabled), and HTTPS to the
+# configured address ranges. Standard NetworkPolicy matches IP addresses, not host names: the ranges must
+# be kept current with the Microsoft endpoints, or the gateway cannot reach Entra or Graph.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "m365-agent-gateway.fullname" . }}-egress
+  labels:
+    {{- include "m365-agent-gateway.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "m365-agent-gateway.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.egress.dns.namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.egress.dns.podLabels | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.opa.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "m365-agent-gateway.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: opa
+      ports:
+        - protocol: TCP
+          port: 8181
+    {{- end }}
+    - to:
+        {{- range .Values.networkPolicy.egress.ipBlocks }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- with .Values.networkPolicy.egress.extraRules }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
