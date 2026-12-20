@@ -77,6 +77,14 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         ["id", "subject", "sender", "receivedDateTime", "isRead", "importance", "hasAttachments", "conversationId"];
     private static readonly string[] SiteSelect = ["id", "name", "displayName", "webUrl", "description"];
     private static readonly string[] DriveSelect = ["id", "name", "driveType", "webUrl", "owner"];
+    private static readonly string[] UserSelect = ["id", "displayName", "mail", "userPrincipalName"];
+    private static readonly string[] ChannelSelect = ["id", "displayName", "membershipType", "isArchived"];
+
+    // Bounds for the lookups that Graph cannot page with $top (joinedTeams) and that are therefore listed whole,
+    // then paged locally with sealed offsets. A list that stops at either bound reports hasMore without a cursor.
+    private const int MaxLookupItems = 500;
+    private const int MaxLookupGraphPages = 10;
+    private const string LocalOffsetPrefix = "offset:";
     private static readonly string[] FileSelect =
         ["id", "name", "size", "lastModifiedDateTime", "createdDateTime", "webUrl", "file", "folder", "parentReference", "sharepointIds", "createdBy", "lastModifiedBy"];
 
@@ -113,6 +121,9 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_get_message_metadata" => await GetMessageMetadataAsync(graph, arguments, cancellationToken),
                 "m365_send_email" => await SendEmailAsync(graph, arguments, cancellationToken),
                 "m365_post_teams_message" => await PostTeamsMessageAsync(graph, arguments, cancellationToken),
+                "m365_find_people" => await FindPeopleAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_list_joined_teams" => await ListJoinedTeamsAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_list_team_channels" => await ListTeamChannelsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -377,6 +388,171 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         return ToElement(new { accepted = true, messageId = created?.Id, submittedAt = now.ToString("O", CultureInfo.InvariantCulture) });
     }
 
+    private async Task<JsonElement> FindPeopleAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var query = LookupArguments.DirectoryQueryText(args);
+        var top = LookupArguments.Top(args);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/users";
+        var continuation = ContinuationFor(identity, args, graphBase, expectedPath);
+        var response = continuation is null
+            ? await graph.Users.GetAsync(cfg =>
+            {
+                // $search on directory objects requires the eventual consistency header. The quoted displayName form is the documented one.
+                cfg.Headers.Add("ConsistencyLevel", "eventual");
+                cfg.QueryParameters.Search = "\"displayName:" + query + "\"";
+                cfg.QueryParameters.Count = true;
+                cfg.QueryParameters.Orderby = ["displayName"];
+                cfg.QueryParameters.Top = top;
+                cfg.QueryParameters.Select = UserSelect;
+            }, ct)
+            : await graph.RequestAdapter.SendAsync(PageRequest(continuation, consistencyLevel: "eventual"), UserCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
+        var people = (response?.Value ?? []).Select(u => new
+        {
+            id = u.Id ?? string.Empty,
+            displayName = u.DisplayName ?? string.Empty,
+            mail = u.Mail,
+            userPrincipalName = u.UserPrincipalName,
+        }).ToArray();
+        return ToElement(new
+        {
+            count = people.Length,
+            people,
+            nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath),
+            hasMore = response?.OdataNextLink is not null,
+        });
+    }
+
+    private async Task<JsonElement> ListJoinedTeamsAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var top = LookupArguments.Top(args);
+        var offset = LocalOffsetFor(identity, args);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/me/joinedTeams";
+        // joinedTeams takes no OData query options, so the pages are followed without $select or $top.
+        var (teams, incomplete) = await CollectAsync<Team, TeamCollectionResponse>(
+            token => graph.Me.JoinedTeams.GetAsync(cancellationToken: token),
+            (url, token) => graph.RequestAdapter.SendAsync(PageRequest(url), TeamCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: token),
+            response => response.Value ?? new List<Team>(),
+            response => response.OdataNextLink,
+            graphBase,
+            expectedPath,
+            ct);
+        var page = teams.Skip(offset).Take(top).Select(t => new
+        {
+            id = t.Id ?? string.Empty,
+            displayName = t.DisplayName ?? string.Empty,
+            isArchived = t.IsArchived ?? false,
+        }).ToArray();
+        var nextOffset = offset + page.Length;
+        return ToElement(new
+        {
+            count = page.Length,
+            teams = page,
+            nextCursor = nextOffset < teams.Count ? SealOffset(identity, args, nextOffset) : null,
+            hasMore = nextOffset < teams.Count || incomplete,
+        });
+    }
+
+    private async Task<JsonElement> ListTeamChannelsAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var teamId = LookupArguments.TeamId(args);
+        var top = LookupArguments.Top(args);
+        var offset = LocalOffsetFor(identity, args);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/teams/" + teamId + "/channels";
+        var (channels, incomplete) = await CollectAsync<Channel, ChannelCollectionResponse>(
+            token => graph.Teams[teamId].Channels.GetAsync(cfg => cfg.QueryParameters.Select = ChannelSelect, token),
+            (url, token) => graph.RequestAdapter.SendAsync(PageRequest(url), ChannelCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: token),
+            response => response.Value ?? new List<Channel>(),
+            response => response.OdataNextLink,
+            graphBase,
+            expectedPath,
+            ct);
+        var page = channels.Skip(offset).Take(top).Select(c => new
+        {
+            id = c.Id ?? string.Empty,
+            displayName = c.DisplayName ?? string.Empty,
+            membershipType = c.MembershipType?.ToString()?.ToLowerInvariant(),
+            isArchived = c.IsArchived ?? false,
+        }).ToArray();
+        var nextOffset = offset + page.Length;
+        return ToElement(new
+        {
+            count = page.Length,
+            channels = page,
+            nextCursor = nextOffset < channels.Count ? SealOffset(identity, args, nextOffset) : null,
+            hasMore = nextOffset < channels.Count || incomplete,
+        });
+    }
+
+    /// <summary>
+    /// Follows Graph next links, each validated against the expected collection, until the list ends or a bound is reached.
+    /// Returns at most <see cref="MaxLookupItems"/> items; the flag is true when more items exist than were returned.
+    /// </summary>
+    private async Task<(List<T> Items, bool Incomplete)> CollectAsync<T, TResponse>(
+        Func<CancellationToken, Task<TResponse?>> firstPage,
+        Func<string, CancellationToken, Task<TResponse?>> nextPage,
+        Func<TResponse, IEnumerable<T>> itemsOf,
+        Func<TResponse, string?> nextLinkOf,
+        Uri graphBase,
+        string expectedPath,
+        CancellationToken ct)
+        where TResponse : class
+    {
+        var items = new List<T>();
+        var pages = 1;
+        var response = await firstPage(ct);
+        while (true)
+        {
+            if (response is not null) items.AddRange(itemsOf(response));
+            var next = response is null ? null : nextLinkOf(response);
+            if (items.Count >= MaxLookupItems)
+            {
+                return (items.Take(MaxLookupItems).ToList(), items.Count > MaxLookupItems || next is not null);
+            }
+            if (next is null) return (items, false);
+            if (pages >= MaxLookupGraphPages || !FollowableLink(next, graphBase, expectedPath)) return (items, true);
+            response = await nextPage(next, ct);
+            pages++;
+        }
+    }
+
+    private bool FollowableLink(string nextLink, Uri graphBase, string expectedPath)
+    {
+        try
+        {
+            _ = GraphPageLinks.Accept(nextLink, graphBase, expectedPath);
+            return true;
+        }
+        catch (ProviderException)
+        {
+            logger.LogWarning("Microsoft Graph returned a paging link the gateway does not follow; the list is returned as incomplete.");
+            return false;
+        }
+    }
+
+    /// <summary>The position of a local page, read from a cursor sealed by this gateway. Zero when the call has no cursor.</summary>
+    private int LocalOffsetFor(IdentityContext identity, JsonElement args)
+    {
+        if (!args.TryGetProperty(PaginationCursorService.ArgumentName, out var value)) return 0;
+        if (value.ValueKind != JsonValueKind.String) throw new ProviderException("invalid_cursor", "The pagination cursor is not valid for this request.");
+        var opened = cursors.Open(value.GetString()!, PaginationBinding.For(identity, args));
+        if (!opened.StartsWith(LocalOffsetPrefix, StringComparison.Ordinal)
+            || !int.TryParse(opened.AsSpan(LocalOffsetPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var offset)
+            || offset < 0)
+        {
+            throw new ProviderException("invalid_cursor", "The pagination cursor is not valid for this request.");
+        }
+        return offset;
+    }
+
+    private string? SealOffset(IdentityContext identity, JsonElement args, int offset)
+    {
+        var cursor = cursors.Seal(PaginationBinding.For(identity, args), LocalOffsetPrefix + offset.ToString(CultureInfo.InvariantCulture));
+        return cursor.Length <= PaginationCursorService.MaxCursorLength ? cursor : null;
+    }
+
     private static object FileSummary(DriveItem item) => new
     {
         id = item.Id ?? string.Empty,
@@ -462,10 +638,11 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         return cursor.Length <= PaginationCursorService.MaxCursorLength ? cursor : null;
     }
 
-    private static RequestInformation PageRequest(string url, string? prefer = null)
+    private static RequestInformation PageRequest(string url, string? prefer = null, string? consistencyLevel = null)
     {
         var request = new RequestInformation { HttpMethod = Method.GET, URI = new Uri(url) };
         if (prefer is not null) request.Headers.Add("Prefer", prefer);
+        if (consistencyLevel is not null) request.Headers.Add("ConsistencyLevel", consistencyLevel);
         return request;
     }
 

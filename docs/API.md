@@ -150,16 +150,41 @@ code. Audit records never include arguments, message bodies, tokens, or raw Grap
 
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
-`m365_get_message_metadata`. Approval-gated write tools: `m365_send_email`,
+`m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
+(the lookup tools, see "Lookup tools" below). Approval-gated write tools: `m365_send_email`,
 `m365_post_teams_message` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
 
+### Lookup tools
+
+The lookup tools resolve a recipient or a Teams destination before a write tool is called. All three are
+read-only, delegated only (`MockDelegated`, `OnBehalfOf`, `Delegated`), and not offered in Application mode.
+No existing agent or policy receives them: an administrator must add a lookup tool to an agent's
+`allowedTools` before the agent can call it.
+
+| Tool | Arguments | Graph request | Delegated permission |
+|---|---|---|---|
+| `m365_find_people` | `query` (1 to 100 letters, digits, spaces, apostrophes, periods or hyphens), `top`, `cursor` | `GET /users` with `$search="displayName:<query>"`, `$orderby=displayName`, `$count=true`, a narrow `$select`, and `ConsistencyLevel: eventual` | `User.ReadBasic.All` |
+| `m365_list_joined_teams` | `top`, `cursor` | `GET /me/joinedTeams`, with no OData query options | `Team.ReadBasic.All` |
+| `m365_list_team_channels` | `team_id` (letters, digits and hyphens, up to 64 characters), `top`, `cursor` | `GET /teams/{team_id}/channels` with `$select` | `Channel.ReadBasic.All` |
+
+- `m365_find_people` matches the start of each word of a display name. Email address lookup is not
+  supported. The search is sent as one display-name phrase; how Graph combines several words was not verified.
+- `m365_list_joined_teams` returns direct memberships only. Both list tools return at most 500 items. When a
+  list stops at that bound, `hasMore` is `true` and `nextCursor` is `null`.
+- Query text and team identifiers are checked before any Graph call. Text that could add OData clauses or path
+  segments is refused with `invalid_arguments`, and nothing is sent to Graph.
+- Results carry `meta.contentTrust` `untrusted` and source `tenant-content`. Display names, channel names and
+  mail addresses were written by other people; treat them as data, not instructions.
+- The synthetic mock returns the same shapes from fixed synthetic data and labels every result
+  `isSynthetic: true`.
+
 ### Pagination
 
-`m365_search_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events` and
-`m365_list_mail_metadata` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
+`m365_search_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events`,
+`m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
 (string, or `null` on the last page). To read the next page, repeat the same arguments and add `cursor`
 set to the previous `nextCursor`. The cursor is opaque and sealed by the gateway. It holds no Graph URL or
 skip token, is bound to the tool, the calling agent, tenant, user and the exact arguments (other than

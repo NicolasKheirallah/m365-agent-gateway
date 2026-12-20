@@ -57,6 +57,9 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_get_message_metadata" => GetMessageMetadata(dataset, arguments),
             "m365_send_email" => SendEmail(arguments, now),
             "m365_post_teams_message" => PostTeamsMessage(arguments, now),
+            "m365_find_people" => FindPeople(dataset, identity, arguments),
+            "m365_list_joined_teams" => ListJoinedTeams(dataset, identity, arguments),
+            "m365_list_team_channels" => ListTeamChannels(dataset, identity, arguments),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -105,6 +108,39 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             ? cursors.Seal(PaginationBinding.For(identity, args), (offset + page.Length).ToString(CultureInfo.InvariantCulture))
             : null;
         return (page, next);
+    }
+
+    private JsonElement FindPeople(MockData.Dataset data, IdentityContext identity, JsonElement args)
+    {
+        var query = LookupArguments.DirectoryQueryText(args);
+        var top = LookupArguments.Top(args);
+        // Every word of the query must start a word of the display name, which is the matching the live search is documented for.
+        var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var matches = MockData.People(data)
+            .Where(p => terms.All(term => p.DisplayName.Split(' ').Any(word => word.StartsWith(term, StringComparison.OrdinalIgnoreCase))))
+            .OrderBy(p => p.DisplayName, StringComparer.Ordinal)
+            .ToArray();
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var people = page.Select(p => new { id = p.Id, displayName = p.DisplayName, mail = p.Mail, userPrincipalName = p.UserPrincipalName }).ToArray();
+        return ToElement(new { count = people.Length, people, nextCursor, hasMore = nextCursor is not null });
+    }
+
+    private JsonElement ListJoinedTeams(MockData.Dataset data, IdentityContext identity, JsonElement args)
+    {
+        var top = LookupArguments.Top(args);
+        var (page, nextCursor) = Page(identity, args, MockData.Teams(data), top);
+        var teams = page.Select(t => new { id = t.Id, displayName = t.DisplayName, isArchived = t.IsArchived }).ToArray();
+        return ToElement(new { count = teams.Length, teams, nextCursor, hasMore = nextCursor is not null });
+    }
+
+    private JsonElement ListTeamChannels(MockData.Dataset data, IdentityContext identity, JsonElement args)
+    {
+        var teamId = LookupArguments.TeamId(args);
+        var top = LookupArguments.Top(args);
+        var team = MockData.Teams(data).FirstOrDefault(t => string.Equals(t.Id, teamId, StringComparison.Ordinal)) ?? throw NotFound();
+        var (page, nextCursor) = Page(identity, args, team.Channels, top);
+        var channels = page.Select(c => new { id = c.Id, displayName = c.DisplayName, membershipType = c.MembershipType, isArchived = c.IsArchived }).ToArray();
+        return ToElement(new { count = channels.Length, channels, nextCursor, hasMore = nextCursor is not null });
     }
 
     private JsonElement SearchFiles(MockData.Dataset data, IdentityContext identity, JsonElement args)

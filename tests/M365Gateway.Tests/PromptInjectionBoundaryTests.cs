@@ -27,6 +27,9 @@ public sealed class PromptInjectionBoundaryTests
             ["m365_get_message_metadata"] = ToolContentTrust.UntrustedTenantContent,
             ["m365_send_email"] = ToolContentTrust.StructuredServiceMetadata,
             ["m365_post_teams_message"] = ToolContentTrust.StructuredServiceMetadata,
+            ["m365_find_people"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_list_joined_teams"] = ToolContentTrust.UntrustedTenantContent,
+            ["m365_list_team_channels"] = ToolContentTrust.UntrustedTenantContent,
         };
 
     [Fact]

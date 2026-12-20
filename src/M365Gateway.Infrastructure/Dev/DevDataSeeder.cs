@@ -78,8 +78,16 @@ public static class DevDataSeeder
             UpdatedAt = now,
         });
 
-        var readToolNames = ToolCatalog.All.Where(t => t.Operation == ToolOperation.Read).Select(t => t.Name).ToArray();
-        var allToolNames = ToolCatalog.Names.ToArray();
+        // The demo agents keep the original eleven tools. The lookup tools (AGW-GRAPH-006, AGW-TMO-004) are not added
+        // here, so a freshly seeded demo agent is assigned no new tool and requests no new sign-in scope.
+        var demoToolNames = new[]
+        {
+            "m365_user_profile", "m365_search_files", "m365_get_file_metadata", "m365_list_sites", "m365_get_site",
+            "m365_list_drives", "m365_list_calendar_events", "m365_list_mail_metadata", "m365_get_message_metadata",
+            "m365_send_email", "m365_post_teams_message",
+        };
+        var readToolNames = ToolCatalog.All.Where(t => t.Operation == ToolOperation.Read && demoToolNames.Contains(t.Name)).Select(t => t.Name).ToArray();
+        var allToolNames = demoToolNames;
         var readOnlyDoc = BuildDocument(
             "Deny-by-default read-only access for the synthetic demo tenant.",
             readToolNames,

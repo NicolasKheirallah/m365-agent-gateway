@@ -600,6 +600,167 @@ public static class ToolCatalog
             ],
             ExampleArguments = """{"team_id":"44444444-4444-4444-4444-444444444444","channel_id":"19:general@thread.tacv2","message_text":"Synthetic demo update for the finance team."}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_find_people",
+            Title = "Find people in the directory",
+            Description = "Finds people in the signed-in user's directory by display name and returns id, display name, mail and user principal name so an agent can resolve a recipient. Read-only. Matches the start of each word of a display name; email address lookup is not supported. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "query": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9 .'\u00C0-\u024F-]{1,100}$" },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["query"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "people"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "displayName"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "displayName": { "type": "string" },
+                          "mail": { "type": ["string", "null"] },
+                          "userPrincipalName": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["User.ReadBasic.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "search",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"query":"Alex","top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_joined_teams",
+            Title = "List joined Teams",
+            Description = "Lists the Microsoft Teams the signed-in user is a direct member of, with id, display name and archived state. Returns at most 500 teams per list. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "teams"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "teams": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "displayName", "isArchived"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "displayName": { "type": "string" },
+                          "isArchived": { "type": "boolean" }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Team.ReadBasic.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_team_channels",
+            Title = "List channels of a Team",
+            Description = "Lists the channels of one Microsoft Teams team that the signed-in user can see, with id, display name, membership type and archived state. Use a returned channel id with m365_post_teams_message. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "team_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9-]+$" },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["team_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "channels"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "channels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "displayName", "isArchived"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "displayName": { "type": "string" },
+                          "membershipType": { "type": ["string", "null"] },
+                          "isArchived": { "type": "boolean" }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Channel.ReadBasic.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ResourceArgument = "team_id",
+            Constraints = [new ToolConstraintDescriptor("team_id", ToolConstraintType.Identifier)],
+            ExampleArguments = """{"team_id":"44444444-4444-4444-4444-444444444444","top":5}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

@@ -341,6 +341,21 @@ Not executed in this repository; complete in your tenant and record evidence:
 7. Verify with read-only calls in a non-production tenant first, inspect audit/approval records, and
    record the live validation in your own change log. This repository's scorecard does not claim it.
 
+### Lookup tool permissions (AGW-GRAPH-006, AGW-TMO-004)
+
+The three lookup tools use these delegated Microsoft Graph permissions. None is an application permission. An
+agent requests a scope only when it is assigned the tool that needs it, so agents without a lookup tool request
+no new scope and existing Application roles do not change.
+
+| Delegated permission | Tool | Graph request | Delegated admin consent | Evidence |
+|---|---|---|---|---|
+| `User.ReadBasic.All` | `m365_find_people` | `GET /users` with `$search` on `displayName` | No (repository research; not re-verified on the permissions reference this session) | `docs/research/MICROSOFT_PERMISSIONS.md`; Microsoft Learn `user-list` lists it as least delegated permission |
+| `Team.ReadBasic.All` | `m365_list_joined_teams` | `GET /me/joinedTeams` | No (repository research; not re-verified this session) | Microsoft Learn `user-list-joinedteams`; no OData query options |
+| `Channel.ReadBasic.All` | `m365_list_team_channels` | `GET /teams/{team-id}/channels` with `$select` | No (Microsoft Learn permissions reference, checked this session) | Microsoft Learn `channel-list`; `$filter` and `$select` only |
+
+Tenant or user consent for a new scope must exist before an agent is assigned the tool. The gateway does not
+test that consent live; treat the scope as unverified until a non-production tenant run confirms it.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

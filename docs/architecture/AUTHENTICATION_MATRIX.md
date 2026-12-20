@@ -55,7 +55,7 @@ gateway must enforce beyond the tool allowlist.
 
 | Service | Proposed tool (ID) | Operation | Modes | Delegated | Application | Admin consent | Maturity | Policy | Approval |
 |---|---|---|---|---|---|---|---|---|---|
-| Directory | People lookup (AGW-GRAPH-006) | `GET /me/people` or `GET /users?$filter` | A, B | `People.Read` or `User.ReadBasic.All` | Not offered | No / — | v1.0 GA | Result cap | No |
+| Directory | People lookup (AGW-GRAPH-006, `m365_find_people`) | `GET /users` with `$search` on `displayName` (ConsistencyLevel eventual) | A, B | `User.ReadBasic.All` | Not offered | No / — | v1.0 GA | Result cap of 25 per page | No |
 | Teams | Joined teams and channels (AGW-TMO-004) | `GET /me/joinedTeams`, `GET /teams/{id}/channels` | A, B | `Team.ReadBasic.All`, `Channel.ReadBasic.All` | Not offered | No / — | v1.0 GA | — | No |
 | Outlook | Create draft (AGW-TMO-003) | `POST /me/messages` | A, B | `Mail.ReadWrite` | Not offered | No / — | v1.0 GA | Recipient constraints | Policy-selectable (requester confirmation) |
 | Outlook | Free/busy (AGW-TMO-005) | `POST /me/calendar/getSchedule` | A, B | `Calendars.ReadBasic` (verify; full `Calendars.Read` may be listed) | Not offered | No / — | v1.0 GA | Range cap | No |

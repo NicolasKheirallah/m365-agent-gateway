@@ -20,6 +20,52 @@ internal static class MockData
         string TenantId, string Prefix, MockUser User, List<MockSite> Sites, List<MockDrive> Drives,
         List<MockFile> Files, List<MockMessage> Messages);
 
+    internal sealed record MockPerson(string Id, string DisplayName, string Mail, string UserPrincipalName);
+    internal sealed record MockChannel(string Id, string DisplayName, string MembershipType, bool IsArchived);
+    internal sealed record MockTeam(string Id, string DisplayName, bool IsArchived, MockChannel[] Channels);
+
+    /// <summary>Synthetic directory for the people lookup. Contoso has named colleagues; other tenants get the signed-in user and one colleague.</summary>
+    public static MockPerson[] People(Dataset data)
+    {
+        var self = new MockPerson(data.User.Id, data.User.DisplayName, data.User.Mail, data.User.UserPrincipalName);
+        if (!string.Equals(data.TenantId, ToolCatalog.MockTenantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return [self, new MockPerson($"person-{data.Prefix}-colleague", $"Synthetic Colleague {data.Prefix}", $"colleague@{data.Prefix}.example", $"colleague@{data.Prefix}.example")];
+        }
+
+        return
+        [
+            self,
+            new MockPerson("55555555-5555-5555-5555-555555555501", "Alex Wilber", "alex.wilber@contoso.example", "alex.wilber@contoso.example"),
+            new MockPerson("55555555-5555-5555-5555-555555555502", "Megan Bowen", "megan.bowen@contoso.example", "megan.bowen@contoso.example"),
+            new MockPerson("55555555-5555-5555-5555-555555555503", "Miriam Graham", "miriam.graham@contoso.example", "miriam.graham@contoso.example"),
+            new MockPerson("55555555-5555-5555-5555-555555555504", "Ivan Petrov", "ivan.petrov@contoso.example", "ivan.petrov@contoso.example"),
+        ];
+    }
+
+    /// <summary>Synthetic teams the signed-in user belongs to, with their channels. Other tenants get one team.</summary>
+    public static MockTeam[] Teams(Dataset data)
+    {
+        if (!string.Equals(data.TenantId, ToolCatalog.MockTenantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return [new MockTeam($"team-{data.Prefix}-ops", $"Operations ({data.Prefix})", false, [new MockChannel($"19:general-{data.Prefix}@thread.tacv2", "General", "standard", false)])];
+        }
+
+        return
+        [
+            new MockTeam("44444444-4444-4444-4444-444444444444", "Finance Planning", false,
+            [
+                new MockChannel("19:general@thread.tacv2", "General", "standard", false),
+                new MockChannel("19:boardpack@thread.tacv2", "Board Pack", "standard", false),
+                new MockChannel("19:treasury@thread.tacv2", "Treasury", "private", false),
+            ]),
+            new MockTeam("66666666-6666-6666-6666-666666666666", "Engineering Guild", true,
+            [
+                new MockChannel("19:guild@thread.tacv2", "Guild Questions", "standard", false),
+            ]),
+        ];
+    }
+
     public static Dataset Build(string tenantId, DateTimeOffset now)
     {
         var user = MockIdentity.ResolveUser(tenantId);

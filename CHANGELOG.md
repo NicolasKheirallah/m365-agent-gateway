@@ -42,6 +42,17 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Lookup tools for recipient and Teams destination resolution (AGW-GRAPH-006, AGW-TMO-004): `m365_find_people`
+  (`User.ReadBasic.All`, a display-name `$search` on `GET /users`), `m365_list_joined_teams` (`Team.ReadBasic.All`,
+  `GET /me/joinedTeams`) and `m365_list_team_channels` (`Channel.ReadBasic.All`, requires `team_id`). All three are
+  read-only, delegated only, not offered in Application mode, labelled untrusted tenant content, and have a synthetic
+  mock. The catalog now has 14 tools (12 read, 2 approval-gated writes). Existing agents and policies do not receive
+  the new tools, the demo seed agents keep their original eleven, and an agent's sign-in requests a lookup scope only
+  when it is assigned that tool. Dev databases seeded before this change keep their stored synthetic grants, so the
+  new mock tools are refused with `permission_denied` until the synthetic data is re-seeded (from reading
+  `ToolExecutionPipeline`; not tested). Unverified: live tenant behavior, the admin-consent status of
+  `User.ReadBasic.All` and `Team.ReadBasic.All` on the permissions reference (repository research only), and how Graph
+  combines several words in a people search.
 - Per-connection tool readiness preflight (AGW-TOOL-005). `POST /api/admin/connections/{id}/test` keeps its existing fields and adds `toolReadiness`, one entry per catalog tool. For an application connection, a tool is `ready` when the app-only token's `roles` claim carries every application permission it declares, and `missing_permission` names the missing permission. Delegated and On-Behalf-Of tools are `unknown`, because their consent is per user, and no token is requested for them. Mock tools are `synthetic`, and delegated-only tools on an application connection are `not_supported`. The test still makes no Graph call and never returns or stores the token. A token failure reports a safe code and no raw provider text. The admin console shows the table on the connection test result, and the test wording now says it reads app roles. See docs/API.md, "Connection test and tool readiness", and docs/OPERATIONS.md. Tests: 11 backend (`ToolReadinessPreflightTests`) and 3 console (`toolReadiness.test.ts`) were added.
 - Tool results carry `meta.contentTrust` (`level` and `source`) for every catalog tool (AGW-TOOL-004). The value is declared per tool in the reviewed catalog. `untrusted` / `tenant-content` marks results with text that people or other tenant principals wrote, such as mail subjects, file and site names and calendar subjects. `structured` / `service-metadata` marks results with only service-generated identifiers, timestamps and counts. The field is in `meta` of `structuredContent` and the text content, and `meta.contentTrust` is listed as required in each tool's output schema. Existing fields are unchanged. It is a label for clients, not a prevention control, and it does not change or filter content. See docs/API.md, "Content trust label".
 - Opt-in `Gateway:DelegatedOAuth:RequireAgentUserAssignment` (default `false`, AGW-AUTH-007). When `true`, a Mode A agent
