@@ -207,7 +207,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Approval-required and indeterminate calls",
-      "description": "Approval anomalies are read from tool statuses. gateway.approval.transitions is not recorded by the code, so this panel does not use it.",
+      "description": "Approval anomalies are read from tool statuses. gateway.approval.transitions is recorded by the code, but this panel does not use it.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

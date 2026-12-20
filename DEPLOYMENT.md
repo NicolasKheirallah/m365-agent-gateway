@@ -158,8 +158,8 @@ registry `AcrPull` assignment is an operator step.
 [deploy/observability/](deploy/observability/) has six Prometheus alert rules (authentication-failure spikes, denial
 spikes, policy deny bursts, approval-request surges, indeterminate writes) and a Grafana dashboard. They use only
 instruments declared in `GatewayTelemetry.cs`, and they need `Gateway__Telemetry__OtlpEndpoint` set so the metrics
-leave the gateway. The thresholds are starting points, not measured values. `gateway.approval.transitions` is declared
-but never recorded, so no alert uses it. **Not executed:** no Prometheus, Grafana or alert firing was tested. The
+leave the gateway. The thresholds are starting points, not measured values. `gateway.approval.transitions` is recorded
+by `ApprovalService`, but no alert uses it. **Not executed:** no Prometheus, Grafana or alert firing was tested. The
 metric-name mapping from OpenTelemetry to Prometheus is an assumption; see the README there.
 
 ## First administrator access (important)

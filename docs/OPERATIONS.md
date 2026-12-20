@@ -498,6 +498,14 @@ misbehaving or compromised agent key. Budgets are off for every agent until an a
   when `Gateway:Telemetry:OtlpEndpoint` is configured. Counters include tool invocations, policy
   evaluations, approval transitions, authentication failures, and tool duration. Unknown tool
   names are collapsed to an `unknown` metric/span label to avoid client-controlled cardinality.
+- **`gateway.approval.transitions`** counts human approval decisions that committed. It has one tag,
+  `transition`, with four values: `approved` (the final approval of a request), `partially_approved` (the first
+  of two approvals under the two-approver rule, AGW-APR-008), `rejected`, and `reconciled` (an operator recorded
+  the outcome of an Indeterminate write, AGW-APR-009). A refused decision (self-approval, a repeated approver, a
+  reconciliation the requester tried to make), an expiry, and an execution outcome record nothing, because none of
+  them is a human transition. Use `rate(gateway_approval_transitions_total[5m])` by `transition` to see approval
+  throughput. To see refused decisions, use the audit log: `approval.self_approval_denied`,
+  `approval.second_approval_denied` and `approval.self_reconciliation_denied`.
 - Logs are JSON console logs. Safe codes are logged; tokens, assertions, raw credentials, and
   arguments are not logged. Audit is in the database, not the log stream.
 - No built-in cost metering: gateway request counts are local observations, not Microsoft billing.

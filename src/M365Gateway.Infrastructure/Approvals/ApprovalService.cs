@@ -11,6 +11,7 @@ using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Notifications;
+using M365Gateway.Infrastructure.Observability;
 using M365Gateway.Infrastructure.Security;
 
 namespace M365Gateway.Infrastructure.Approvals;
@@ -442,6 +443,7 @@ public sealed class ApprovalService(
                     },
                 }, ct);
                 await transaction.CommitAsync(ct);
+                RecordTransition("partially_approved");
                 return new ApprovalOperationResult(true, current, "first_approval_recorded",
                     "First approval recorded. A second approval from a different approver is required before the gateway can execute.");
             }
@@ -472,6 +474,7 @@ public sealed class ApprovalService(
                 : null;
             await AppendApprovalAudit(entity!, "approval.approved", "approved", correlationId, "human_approved", ct, adminId, actorType, finalMetadata);
             await transaction.CommitAsync(ct);
+            RecordTransition("approved");
             return new ApprovalOperationResult(true, entity, "approved", "Approval recorded. The agent must retry the exact operation; the gateway will revalidate and execute once.");
         }, cancellationToken);
     }
@@ -505,6 +508,7 @@ public sealed class ApprovalService(
 
             await AppendApprovalAudit(entity!, "approval.rejected", "rejected", correlationId, "human_rejected", ct, adminId, actorType);
             await transaction.CommitAsync(ct);
+            RecordTransition("rejected");
             return new ApprovalOperationResult(true, entity, "rejected", "Approval request rejected.");
         }, cancellationToken);
     }
@@ -604,6 +608,7 @@ public sealed class ApprovalService(
                 },
             }, ct);
             await transaction.CommitAsync(ct);
+            RecordTransition("reconciled");
             return new ApprovalOperationResult(true, entity, "reconciled",
                 "Outcome recorded. Nothing was executed or retried, and the approval is now final.");
         }, cancellationToken);
@@ -670,6 +675,13 @@ public sealed class ApprovalService(
             return new ApprovalDetails(entity, "{\"_error\":\"Arguments cannot be decrypted with the current key ring; reject this request.\"}");
         }
     }
+
+    /// <summary>
+    /// Counts one committed human transition. Called only after the transition commits, so a refused or rolled
+    /// back decision records nothing. Expiry and execution outcomes are not human transitions and are not counted here.
+    /// </summary>
+    private static void RecordTransition(string transition) =>
+        GatewayTelemetry.ApprovalTransitions.Add(1, new KeyValuePair<string, object?>("transition", transition));
 
     private async Task AppendApprovalAudit(
         ApprovalEntity approval,

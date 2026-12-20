@@ -6,8 +6,8 @@
 # assumption that this repository did not check against a running collector; see deploy/observability/README.md.
 #
 # The thresholds are starting points chosen for a single small gateway. They were not measured against any
-# production traffic and must be tuned per deployment. gateway.approval.transitions is declared in
-# GatewayTelemetry.cs but no code records it, so no rule here uses it.
+# production traffic and must be tuned per deployment. gateway.approval.transitions is recorded by ApprovalService,
+# but no rule here uses it.
 #
 # Load with any Prometheus-compatible rule loader (Prometheus, Grafana Mimir/Alerting, Azure Managed Prometheus).
 

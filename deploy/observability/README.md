@@ -20,10 +20,10 @@ values in the rules come from the code, not from guesses:
 | `gateway.tool.invocations` | `gateway_tool_invocations_total` | `status` (`denied`, `approval_required`, `indeterminate`, ...), `tool` | `ToolExecutionPipeline` terminal outcome |
 | `gateway.policy.evaluations` | `gateway_policy_evaluations_total` | `outcome` (`allow`, `deny`, `requireapproval`), `engine` | `ToolExecutionPipeline` policy step |
 | `gateway.tool.duration` | `gateway_tool_duration_milliseconds` (histogram) | `tool`, `status` | `ToolExecutionPipeline` |
-| `gateway.approval.transitions` | not used | - | **Declared but never recorded.** No rule or panel depends on it. |
+| `gateway.approval.transitions` | `gateway_approval_transitions_total` | `transition` (`approved`, `partially_approved`, `rejected`, `reconciled`) | `ApprovalService`, after each committed human decision. Refused decisions, expiry and execution outcomes are not counted. |
 
-The approval anomaly rules therefore read tool statuses (`approval_required`, `indeterminate`). Recording approval
-transitions would need code changes, which were outside this item.
+The approval anomaly rules read tool statuses (`approval_required`, `indeterminate`). No rule or panel reads the
+transitions counter yet.
 
 ## Alert rules
 
