@@ -48,6 +48,148 @@ been exercised in this environment.
 - Restoring an old database restores old audit records; compare against any external copies you
   retain to detect rollback.
 
+## Backup, restore, upgrade, and rollback
+
+This section covers `scripts/backup.mjs` and `scripts/restore.mjs` (AGW-FND-006) and the upgrade
+and rollback procedure (AGW-FND-007). The scripts are not run in CI, and no step below has been
+executed against a Docker, Compose or Kubernetes deployment. Items marked **unverified** have not
+been exercised.
+
+The scripts use only Node built-ins (`node:sqlite`, Node 22). They are tested with synthetic data
+by `scripts/test/backup-restore.test.mjs`. The gateway image has no Node runtime, so run the scripts
+from a checkout of the same version, on a host or helper container that can read the data directory.
+
+### What is backed up
+
+- **Database:** `gateway.db` is copied with `VACUUM INTO` inside one read transaction. Committed
+  pages that are still in `gateway.db-wal` are included, and uncommitted writes are not. Do not copy
+  `gateway.db`, `-wal` or `-shm` by hand while the gateway can write: the main file alone can lack
+  committed data.
+- **Key ring:** `keys/*.xml` is copied into a separate root (`--keyring-out`) with its own manifest.
+  Store that root with separate access control. It is key material.
+- **Not copied:** `dev-admin-key`, `dev-agent-key` and `dev-readonly-agent-key` (local and demo
+  bootstrap files), the PKCS#12 key-ring certificate and its password (keep these in your secret
+  store), and any other file in the data directory.
+- **Manifests:** each bundle records SHA-256 checksums, the applied migration IDs, the audit head
+  (event count, last event ID and hash), and a pair ID shared by the database and key ring bundles.
+
+```bash
+# Back up (stop the gateway first for an upgrade; see below)
+node scripts/backup.mjs --data-dir /srv/m365-gateway/data \
+  --out /srv/m365-gateway-backups/db \
+  --keyring-out /srv/m365-gateway-backups/keyring
+
+# Verify a pair into an empty scratch directory without changing anything
+node scripts/restore.mjs --db-backup <db-bundle> --keyring-backup <keyring-bundle> \
+  --data-dir /srv/scratch/restore-check --dry-run
+
+# Restore into the live data directory (gateway stopped)
+node scripts/restore.mjs --db-backup <db-bundle> --keyring-backup <keyring-bundle> \
+  --data-dir /srv/m365-gateway/data --force
+```
+
+Both outputs must be outside this checkout and outside the data directory. The two output roots
+must not overlap. Neither script overwrites anything: backup creates new `gateway-<id>` and
+`keyring-<id>` folders, and restore refuses to replace existing state unless `--force` is given.
+With `--force`, existing `gateway.db`, `-wal`, `-shm` and `keys/` move to `pre-restore-<id>/`. Nothing
+is deleted. Neither script prints file contents or key material. Exit status is 0 on success, 1 on
+failure and 2 on a usage error.
+
+A restore refuses a bundle when:
+
+- a file's size or SHA-256 differs from its manifest, or a manifest names a file outside the
+  `*.xml` pattern;
+- the database fails `integrity_check`;
+- the database and key ring come from different backup runs;
+- the database has no EF Core migration history (a pre-migration alpha database; see DEPLOYMENT.md);
+- the database records a migration that this checkout's `src/M365Gateway.Infrastructure/Migrations`
+  does not contain (it was written by a newer build);
+- the target already has `gateway.db`, `-wal`, `-shm` or `keys/` and `--force` is not given.
+
+An older schema is accepted. The gateway applies the missing migrations when it starts.
+
+Stop the gateway before a restore. The scripts cannot detect a running gateway that holds no
+sidecar files. The backup script itself does not stop or pause the gateway, and a backup taken while
+the gateway is writing is consistent only as a snapshot at that moment.
+
+### Upgrade
+
+Migrations are applied at startup. `Program.cs` calls `DevDataSeeder.EnsureDatabaseAsync`, which runs
+`GatewayDatabaseBootstrapper.MigrateAsync`. There is no separate migration command, no dry run, and
+no downgrade path.
+
+1. List the migrations in the release:
+   `ls src/M365Gateway.Infrastructure/Migrations/*.Designer.cs`. A new file means the next start
+   changes the schema.
+2. Stop the gateway, so no writes happen between the backup and the upgrade.
+3. Back up with `backup.mjs`. Record the audit head that the script prints (event count and last
+   event ID) outside the data directory.
+4. Rehearse on a copy. Restore the bundle into a scratch data directory, start the new build against
+   that copy on a different port, and check `GET /health/ready`. This step is manual and is not
+   recorded by the scripts. **unverified** for this repository.
+5. Deploy the new image or build. Startup applies the pending migrations.
+6. Verify: `GET /health/ready` returns `200`; `GET /api/admin/audit/verify` reports the chain valid;
+   the audit event count and last event ID are at least the recorded head.
+7. Keep the pre-upgrade bundles and the previous image tag until the upgrade is accepted.
+
+### Rollback
+
+There is no automatic rollback. The migration `Down()` methods exist in the migration files, but
+nothing runs them and they are not rehearsed.
+
+1. Stop the new gateway.
+2. Run `restore.mjs` from the checkout of the build you are rolling back to, using the bundles taken
+   before the upgrade, with `--force`. A bundle taken after the upgrade is refused by the older
+   build's guard. That is intended.
+3. Start the previous image tag with the same configuration, including the key-ring certificate and
+   password if they are configured.
+4. Verify as in the upgrade step.
+
+Consequences to plan for:
+
+- Everything written after the bundle was taken is absent from the live database: approvals and
+  their decisions, agent and policy changes, audit events, and delegated sessions. The
+  `pre-restore-<id>/` folder keeps the replaced files. Use it to review and reconcile. Do not copy
+  it back over the rolled-back data.
+- The audit chain proves internal consistency only. Compare the restored audit head with the head
+  you recorded when the bundle was taken, and with any external copy, to detect dropped events.
+- Writes that reached Microsoft 365 (email sent, Teams message posted) are not undone by a rollback.
+  Reconcile them in the target system.
+- Running an older build against a database that a newer build has already migrated, without a
+  restore, is **unverified** and is not supported.
+- If the new build migrated cleanly and the defect is in code, a forward fix is usually safer than a
+  rollback. Restoring discards the data written since the bundle.
+
+### Compose, Helm and other hosts
+
+- **Docker Compose** (`deploy/docker-compose.yml`): data is in the named volume `gateway-data`, mounted
+  at `/data`. Stop the service first (`docker compose stop gateway`). Mount the volume into a helper
+  container built from the same pinned Node image as the Dockerfile's admin-console stage, with the
+  checkout mounted read-only, and write bundles to a directory outside the repository.
+  The volume name is expected to be `m365-agent-gateway_gateway-data`; confirm it with
+  `docker volume ls`. **unverified:** Docker was not run.
+- **Helm** (`deploy/helm/m365-agent-gateway`): data is on the PVC when `persistence.enabled` is true.
+  With persistence disabled, the data directory is an `emptyDir` and is lost with the pod. The chart
+  has no backup job. Use storage snapshots or an operator-run procedure. **unverified.**
+- **Other hosts:** the scripts need read access to the data directory and write access to the output
+  roots. Windows ACLs must be set by the operator; the scripts apply `0700` and `0600` only on POSIX.
+
+### Limits
+
+- Single node only. Backups are not coordinated across replicas.
+- A run that is killed (not failed) can leave a `*.partial` folder in a backup root, or a
+  `.restore-<id>` folder in the data directory. Both hold copies of the database or key ring. Delete
+  them by hand after checking that the gateway is stopped. The scripts remove them on ordinary
+  failures.
+- Backups are manual. The scripts do not schedule, retain, rotate or encrypt bundles. Encrypt the
+  bundles at rest, restrict their access, and keep the key-ring bundle apart from the database bundle.
+- `--data-dir` must be the directory the gateway uses. If `ConnectionStrings:Gateway` points
+  elsewhere, pass the database file with `--db` (restore requires it to be inside `--data-dir`).
+- Tested here: 13 synthetic tests on Node v22.23.2, including a writer holding an open transaction
+  while the backup runs. **Not tested:** EF Core and the gateway process against these snapshots,
+  behaviour under sustained gateway writes, Windows, large databases, and the restore path in a
+  container.
+
 ## Secrets and credential handling
 
 - Agent keys are returned once by create/rotate. Store them in your MCP client secret store; only

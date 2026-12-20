@@ -28,6 +28,10 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- `scripts/backup.mjs` and `scripts/restore.mjs` for the database and key ring, with upgrade and rollback notes in
+  docs/OPERATIONS.md. Tested with synthetic data only, not against a running gateway.
+- MCP conformance tests for `/mcp`.
+
 - Release workflow for version tags: image smoke test, SBOM, keyless signing and GitHub release, with a dry run
   by default on manual dispatch. It has not run on GitHub yet. See docs/RELEASING.md.
 - Fixed two CI action pins (pnpm/action-setup, CodeQL) that did not exist upstream.

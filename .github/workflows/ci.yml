@@ -117,6 +117,9 @@ jobs:
         run: node scripts/verify-deploy.mjs
       - name: Validate documentation
         run: node scripts/verify-docs.mjs
+
+      - name: Backup and restore tests (synthetic data)
+        run: node --test scripts/test/backup-restore.test.mjs
       - name: Validate quality scorecard
         run: node scripts/verify-scorecard.mjs
 
