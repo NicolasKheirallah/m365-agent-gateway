@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using M365Gateway.Infrastructure.Data;
 
@@ -65,42 +66,74 @@ public sealed class AuditService(
     AuditChainOptions? chainOptions = null) : IAuditService
 {
     public const string GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
-    private readonly AsyncLocal<bool> _gateHeld = new();
+
+    /// <summary>Optimistic attempts before an append takes the gate exclusively. The exclusive path always succeeds.</summary>
+    private const int OptimisticAttempts = 3;
+
+    /// <summary>The gate this flow holds exclusively, if any. Flows, not instances, own the gate, so nested calls reuse it.</summary>
+    private static readonly AsyncLocal<AuditChainGate?> HeldExclusively = new();
 
     public async Task<T> ExecuteSerializedAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
     {
-        if (_gateHeld.Value) return await operation(cancellationToken);
-        await gate.Semaphore.WaitAsync(cancellationToken);
-        _gateHeld.Value = true;
+        if (ReferenceEquals(HeldExclusively.Value, gate)) return await operation(cancellationToken);
+        using var exclusive = await gate.AcquireExclusiveAsync(cancellationToken);
+        var previous = HeldExclusively.Value;
+        HeldExclusively.Value = gate;
         try
         {
             return await operation(cancellationToken);
         }
         finally
         {
-            _gateHeld.Value = false;
-            gate.Semaphore.Release();
+            HeldExclusively.Value = previous;
         }
     }
 
+    /// <summary>
+    /// Appends one event to the chain (AGW-PERF-002). Ordinary appends run concurrently: each links to the tail it read,
+    /// and the unique PreviousHash index refuses a second event on the same tail, so the loser re-reads the tail and
+    /// retries. After <see cref="OptimisticAttempts"/> conflicts, or inside a caller's transaction, the append takes the
+    /// gate exclusively, as serialized operations do.
+    /// </summary>
     public async Task<AuditEventEntity> AppendAsync(AuditDraft draft, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(draft.EventType);
         ArgumentException.ThrowIfNullOrWhiteSpace(draft.ActorType);
 
-        if (_gateHeld.Value) return await AppendCoreAsync(draft, cancellationToken);
+        if (ReferenceEquals(HeldExclusively.Value, gate)) return await AppendCoreAsync(draft, cancellationToken);
+        if (db.Database.CurrentTransaction is not null)
+        {
+            return await ExecuteSerializedAsync(ct => AppendCoreAsync(draft, ct), cancellationToken);
+        }
 
-        await gate.Semaphore.WaitAsync(cancellationToken);
-        _gateHeld.Value = true;
-        try
+        for (var attempt = 1; attempt <= OptimisticAttempts; attempt++)
         {
-            return await AppendCoreAsync(draft, cancellationToken);
+            using var shared = await gate.AcquireSharedAsync(cancellationToken);
+            try
+            {
+                return await AppendCoreAsync(draft, cancellationToken);
+            }
+            catch (Exception ex) when (IsChainTailConflict(ex))
+            {
+                // Another append took this tail first. The failed entity was detached; the next attempt reads the new tail.
+            }
         }
-        finally
+
+        return await ExecuteSerializedAsync(ct => AppendCoreAsync(draft, ct), cancellationToken);
+    }
+
+    /// <summary>True when the exception is the unique PreviousHash index refusing a second event on the same tail.</summary>
+    internal static bool IsChainTailConflict(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
         {
-            _gateHeld.Value = false;
-            gate.Semaphore.Release();
+            if (current is SqliteException { SqliteErrorCode: 19 } sqlite
+                && sqlite.Message.Contains("AuditEvents.PreviousHash", StringComparison.Ordinal))
+            {
+                return true;
+            }
         }
+        return false;
     }
 
     private async Task<AuditEventEntity> AppendCoreAsync(AuditDraft draft, CancellationToken cancellationToken)
@@ -120,7 +153,7 @@ public sealed class AuditService(
                 .FirstOrDefaultAsync(cancellationToken)
             ?? GenesisHash;
 
-        var now = timeProvider.GetUtcNow().ToUniversalTime();
+        var now = gate.IssueTimestamp(timeProvider.GetUtcNow().ToUniversalTime());
         var entity = new AuditEventEntity
         {
                 Timestamp = now,
@@ -321,7 +354,149 @@ public sealed class AuditService(
     }
 }
 
+/// <summary>
+/// Coordinates audit appends with serialized operations (AGW-PERF-002). Appends share the gate, so they run concurrently
+/// and link optimistically. A serialized operation takes the gate exclusively: it waits for appends already in flight,
+/// blocks new ones until it finishes, and serialized operations queue first-in, first-out among themselves.
+/// </summary>
 public sealed class AuditChainGate
 {
-    public SemaphoreSlim Semaphore { get; } = new(1, 1);
+    private readonly object _sync = new();
+    private readonly LinkedList<TaskCompletionSource<Task?>> _exclusiveQueue = new();
+    private int _appendsInFlight;
+    private bool _exclusiveHeld;
+    private TaskCompletionSource? _appendsDrained;
+    private TaskCompletionSource? _exclusiveReleased;
+    private DateTimeOffset _lastTimestamp = DateTimeOffset.MinValue;
+
+    /// <summary>
+    /// Returns a timestamp that is not earlier than the last one issued. Chain order is the event Id, so timestamps must
+    /// not decrease along it, even when the clock steps back or concurrent appends read it out of order.
+    /// </summary>
+    public DateTimeOffset IssueTimestamp(DateTimeOffset now)
+    {
+        lock (_sync)
+        {
+            if (now < _lastTimestamp) now = _lastTimestamp;
+            _lastTimestamp = now;
+            return now;
+        }
+    }
+
+    internal async Task<IDisposable> AcquireSharedAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task wait;
+            lock (_sync)
+            {
+                if (!_exclusiveHeld)
+                {
+                    _appendsInFlight++;
+                    return new Lease(ReleaseShared);
+                }
+                _exclusiveReleased ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                wait = _exclusiveReleased.Task;
+            }
+            await wait.WaitAsync(cancellationToken);
+        }
+    }
+
+    internal async Task<IDisposable> AcquireExclusiveAsync(CancellationToken cancellationToken)
+    {
+        var grant = new TaskCompletionSource<Task?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        LinkedListNode<TaskCompletionSource<Task?>> node;
+        lock (_sync)
+        {
+            node = _exclusiveQueue.AddLast(grant);
+            PumpLocked();
+        }
+
+        Task? drained;
+        try
+        {
+            drained = await grant.Task.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            bool granted;
+            lock (_sync)
+            {
+                granted = node.List is null;
+                if (!granted) _exclusiveQueue.Remove(node);
+            }
+            // A grant that arrived as the wait was cancelled must be handed on, or the gate stays held forever.
+            if (granted) ReleaseExclusive();
+            throw;
+        }
+
+        if (drained is not null)
+        {
+            try
+            {
+                await drained.WaitAsync(cancellationToken);
+            }
+            catch
+            {
+                ReleaseExclusive();
+                throw;
+            }
+        }
+        return new Lease(ReleaseExclusive);
+    }
+
+    /// <summary>Grants the gate to the next queued serialized operation when nothing holds it. Caller holds <see cref="_sync"/>.</summary>
+    private void PumpLocked()
+    {
+        if (_exclusiveHeld || _exclusiveQueue.First is not { } first) return;
+        _exclusiveQueue.RemoveFirst();
+        _exclusiveHeld = true;
+        first.Value.TrySetResult(BeginDrainLocked());
+    }
+
+    /// <summary>Returns a task that completes once the appends already in flight have finished, or null when none are.</summary>
+    private Task? BeginDrainLocked()
+    {
+        if (_appendsInFlight == 0) return null;
+        _appendsDrained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return _appendsDrained.Task;
+    }
+
+    private void ReleaseShared()
+    {
+        lock (_sync)
+        {
+            _appendsInFlight--;
+            if (_appendsInFlight == 0 && _appendsDrained is { } drained)
+            {
+                _appendsDrained = null;
+                drained.TrySetResult();
+            }
+        }
+    }
+
+    private void ReleaseExclusive()
+    {
+        lock (_sync)
+        {
+            _exclusiveHeld = false;
+            _appendsDrained = null;
+            PumpLocked();
+            if (!_exclusiveHeld && _exclusiveReleased is { } released)
+            {
+                _exclusiveReleased = null;
+                released.TrySetResult();
+            }
+        }
+    }
+
+    private sealed class Lease(Action release) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0) release();
+        }
+    }
 }

@@ -476,6 +476,12 @@ Content-Type: application/json
 Response includes `valid`, `error` (safe schema path, no secret values), `tool`, and
 `executed: false`.
 
+### Audit append concurrency (AGW-PERF-002)
+
+Audit appends from concurrent requests now run in parallel and link to the chain without a process-wide
+queue. The audit endpoints and their response shapes are unchanged. `GET /audit/verify` reports the same
+result for the same chain. See docs/OPERATIONS.md, "Audit append concurrency".
+
 ### Streaming audit export (AGW-OBS-007)
 
 `GET /audit/export/stream` returns `application/x-ndjson` as an attachment named `m365-audit-export-<UTC time>.ndjson`. It has the same role check as `/audit/export` (`Gateway.Administrator` and `Gateway.Auditor`), the same filters (`agentId`, `tool`, `decision`, `outcome`, `since`) and the same redacted event view. `/audit/export` is unchanged.

@@ -663,6 +663,25 @@ startup recovery above.
 - Background workers (approval expiry, webhook delivery, delegated session maintenance) stop with the host and do not
   wait for the drain.
 
+## Audit append concurrency (AGW-PERF-002)
+
+Ordinary audit appends no longer queue behind one process-wide lock. Each append reads the chain tail,
+links to it, and writes. The unique index on `AuditEvents.PreviousHash` refuses a second event on the same
+tail, so the append that loses re-reads the tail and retries. After three conflicts, and always inside a
+caller's database transaction, the append takes the gate exclusively and cannot fail from contention.
+
+Serialized operations (retention, checkpoints, approval and policy changes, and similar) still take the gate
+exclusively. They wait for appends already in flight, block new appends until they finish, and queue
+first-in, first-out among themselves. A cancelled wait leaves the queue without holding the gate.
+
+- **Ordering.** Chain order is the event Id. Timestamps are clamped so they never decrease along it, even
+  when the clock steps back or concurrent appends read it out of order. Hashes and existing events are unchanged.
+- **Verification.** `VerifyChainAsync` checks the same links and hashes as before. Concurrent appends do not
+  change what it verifies.
+- **Not changed.** Multiple gateway processes writing to one database are not coordinated by the gate. SQLite
+  still serializes writers, and the unique index still prevents a fork, so a fork is refused rather than
+  written. Deployments that share one database across processes should run the chain verifier after a restart.
+
 ## Audit checkpoints and retention (AGW-OBS-002, AGW-OBS-004)
 
 **Checkpoints.** Every `Gateway:Audit:Checkpoints:IntervalMinutes` (default 60) the gateway records a checkpoint once at least `EveryEvents` (default 5,000) new events exist. A checkpoint stores the id and hash of the newest event it covers, in the `AuditCheckpoints` table. Checkpoints are on by default and add no audit events.
