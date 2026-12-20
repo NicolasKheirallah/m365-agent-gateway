@@ -1357,6 +1357,52 @@ public static class ToolCatalog
             MaxOutputStringCharacters = FileTextSettings.MaxCharactersCeiling,
             ExampleArguments = """{"drive_id":"drv-contoso-finance","item_id":"file-notes-fy26"}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_upload_text_file",
+            Title = "Upload text file (approval required)",
+            Description = "Creates one new plain-text file in an existing OneDrive or SharePoint folder, with the given name (.txt, .md, .csv or .json) and text. It never replaces or renames an existing file: a name that is already taken is refused. Every execution requires an unexpired, single-use human approval bound to the exact arguments. Off unless an administrator enables file upload; no default agent or policy assigns it. Delegated only; application-only mode is not supported.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "drive_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_!=+,-]+$" },
+                    "parent_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_!=+,-]+$" },
+                    "file_name": { "type": "string", "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,111}\\.(txt|md|csv|json)$" },
+                    "content_text": { "type": "string", "minLength": 1, "maxLength": 262144 }
+                  },
+                  "required": ["drive_id", "parent_id", "file_name", "content_text"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["accepted", "itemId", "byteCount", "submittedAt"],
+                  "properties": {
+                    "accepted": { "type": "boolean" },
+                    "itemId": { "type": "string" },
+                    "byteCount": { "type": "integer", "minimum": 1 },
+                    "submittedAt": { "type": "string" }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Files.ReadWrite"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Write,
+            Risk = ToolRisk.High,
+            RequiresApproval = true,
+            RateLimitCategory = "write",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.StructuredServiceMetadata,
+            TimeoutSeconds = 30,
+            ResourceArgument = "drive_id",
+            Constraints = [new ToolConstraintDescriptor("drive_id", ToolConstraintType.Identifier)],
+            RequiresFileWriteEnabled = true,
+            ExampleArguments = """{"drive_id":"drv-synthetic-1","parent_id":"fld-synthetic-1","file_name":"synthetic-notes.txt","content_text":"Synthetic text. Replace with approved content before any live use."}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

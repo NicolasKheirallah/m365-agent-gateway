@@ -144,6 +144,12 @@ public sealed class ToolDefinition
     public bool RequiresFileTextEnabled { get; init; }
 
     /// <summary>
+    /// True when the tool exists only while <c>Gateway:FileWrite:Enabled</c> is set (AGW-SPO-006). It is then hidden from
+    /// tools/list and refused, and no default agent or policy assigns it.
+    /// </summary>
+    public bool RequiresFileWriteEnabled { get; init; }
+
+    /// <summary>
     /// The longest string the output sanitizer keeps for this tool (AGW-SPO-005). Null keeps the default bound that
     /// applies to every other tool. The provider must itself stay within the bound it declares.
     /// </summary>

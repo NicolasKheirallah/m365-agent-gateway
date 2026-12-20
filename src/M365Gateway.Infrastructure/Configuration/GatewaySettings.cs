@@ -25,6 +25,7 @@ public sealed class GatewaySettings
     public AuditSettings Audit { get; set; } = new();
     public AuditSiemSettings AuditSiem { get; set; } = new();
     public FileTextSettings FileText { get; set; } = new();
+    public FileWriteSettings FileWrite { get; set; } = new();
 }
 
 /// <summary>
@@ -233,6 +234,19 @@ public sealed class FileTextSettings
     /// <summary>Hard ceiling on the characters returned. Longer text is cut at this point and marked truncated.</summary>
     public int MaxCharacters { get; set; } = 32768;
     public SensitivityLabelSettings SensitivityLabels { get; set; } = new();
+}
+
+/// <summary>
+/// Text file upload (AGW-SPO-006). Off by default: the tool is hidden and refused until an operator enables it, and no
+/// default agent or policy assigns it. Every upload also needs a human approval bound to the exact arguments.
+/// </summary>
+public sealed class FileWriteSettings
+{
+    public const int MaxBytesCeiling = 1048576;
+
+    public bool Enabled { get; set; }
+    /// <summary>Hard ceiling on the UTF-8 bytes uploaded in one call. A larger text is refused before any request is sent.</summary>
+    public int MaxBytes { get; set; } = 262144;
 }
 
 /// <summary>

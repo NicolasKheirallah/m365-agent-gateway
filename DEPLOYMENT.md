@@ -509,6 +509,22 @@ administrator must consent to `Files.Read.All` was not checked and is not tested
 use the label check, so with enforcement on, the tool refuses those reads. Learn does not list `Sites.Selected` for these
 two operations, so the tool is refused on connections that use it.
 
+### File upload permissions (AGW-SPO-006)
+
+`m365_upload_text_file` uses one delegated permission and no application permission. It is off unless
+`Gateway:FileWrite:Enabled` is true, and it is assigned to no existing agent or policy.
+
+| Delegated permission | Tool | Graph request | Evidence |
+|---|---|---|---|
+| `Files.ReadWrite` | `m365_upload_text_file` | `POST .../items/{parent-id}:/{name}:/createUploadSession`, then `PUT` to the returned upload URL | Microsoft Learn `driveitem-createuploadsession`: least privileged delegated work or school `Files.ReadWrite`, delegated personal `Files.ReadWrite`, application `Sites.ReadWrite.All`; Microsoft Learn `driveitem-put-content`: least privileged delegated `Files.ReadWrite`, application `Files.ReadWrite.All` |
+
+The session is created with `conflictBehavior` set to `fail`, so an existing file is not replaced or renamed. The upload URL
+is requested without the bearer token. Its host must end in `.sharepoint.com` or `.1drv.com`, the same inferred suffixes
+used for file reads. Learn does not list those hosts, so this is not verified live. The gateway does not check the sensitivity
+label of the destination folder. `Files.ReadWrite` lets the delegated session write to any file the user can edit, not only
+the folder a caller names, so assign the tool only where that is intended. Whether a tenant administrator must consent to it
+was not checked and is not tested live.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

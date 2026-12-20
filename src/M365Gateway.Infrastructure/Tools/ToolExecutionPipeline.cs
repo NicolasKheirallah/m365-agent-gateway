@@ -111,6 +111,7 @@ public sealed class ToolExecutionPipeline(
         {
             if (!agentTools.Contains(tool.Name)) continue;
             if (tool.RequiresFileTextEnabled && !settings.Value.FileText.Enabled) continue;
+            if (tool.RequiresFileWriteEnabled && !settings.Value.FileWrite.Enabled) continue;
             if (connection.UsesSitesSelected && !tool.SupportsSitesSelected) continue;
             if (!allowedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
             if (deniedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
@@ -533,6 +534,11 @@ public sealed class ToolExecutionPipeline(
         if (tool.RequiresFileTextEnabled && !settings.Value.FileText.Enabled)
         {
             return await DenyPolicyAsync("file_text_disabled");
+        }
+        // AGW-SPO-006: the upload tool is off until an administrator enables it. Refused before any approval is created.
+        if (tool.RequiresFileWriteEnabled && !settings.Value.FileWrite.Enabled)
+        {
+            return await DenyPolicyAsync("file_write_disabled");
         }
         var unsupportedReason = StructuralDenial(agent, connection, document, tool, agentTools, agentTenants);
         if (unsupportedReason is not null)

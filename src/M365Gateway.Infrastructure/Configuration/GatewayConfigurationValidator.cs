@@ -158,6 +158,7 @@ public static class GatewayConfigurationValidator
         AddAuditErrors(settings.Audit, errors);
         AddAuditSiemErrors(settings.AuditSiem, errors);
         AddFileTextErrors(settings.FileText, errors);
+        AddFileWriteErrors(settings.FileWrite, errors);
         AddAgentAssertionErrors(settings.AgentAssertions, errors);
 
         return errors;
@@ -180,6 +181,14 @@ public static class GatewayConfigurationValidator
     }
 
     // AGW-FND-003. Messages name the setting and its range.
+    private static void AddFileWriteErrors(FileWriteSettings fileWrite, List<string> errors)
+    {
+        if (fileWrite.MaxBytes is < 1 or > FileWriteSettings.MaxBytesCeiling)
+        {
+            errors.Add($"Gateway:FileWrite:MaxBytes must be between 1 and {FileWriteSettings.MaxBytesCeiling}. Set a value in that range.");
+        }
+    }
+
     private static void AddFileTextErrors(FileTextSettings fileText, List<string> errors)
     {
         if (fileText.MaxBytes is < 1 or > FileTextSettings.MaxBytesCeiling)

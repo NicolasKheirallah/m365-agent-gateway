@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Identity;
 using M365Gateway.Core.Providers;
+using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Infrastructure.Providers;
@@ -70,6 +72,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_create_planner_task" => CreatePlannerTask(arguments, now),
             "m365_list_my_groups" => ListMyGroups(identity, arguments),
             "m365_read_file_text" => ReadFileText(dataset, arguments),
+            "m365_upload_text_file" => UploadTextFile(arguments, now),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -473,6 +476,22 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         {
             accepted = true,
             eventId = "mock-event-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
+            submittedAt = now.ToString("O"),
+        });
+    }
+
+    /// <summary>AGW-SPO-006. Applies the same argument rules as the Graph provider and returns a synthetic identifier.</summary>
+    private static JsonElement UploadTextFile(JsonElement args, DateTimeOffset now)
+    {
+        _ = FileUploadArguments.DriveId(args);
+        _ = FileUploadArguments.ParentId(args);
+        _ = FileUploadArguments.Name(args);
+        var text = FileUploadArguments.ContentText(args, new FileWriteSettings().MaxBytes);
+        return ToElement(new
+        {
+            accepted = true,
+            itemId = "mock-file-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
+            byteCount = Encoding.UTF8.GetByteCount(text),
             submittedAt = now.ToString("O"),
         });
     }

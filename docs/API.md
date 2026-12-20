@@ -117,7 +117,7 @@ fields, both from a closed vocabulary:
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
   `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` and `m365_list_my_groups` and `m365_read_file_text` are `untrusted` / `tenant-content`. `m365_send_email` and
-  `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times`, `m365_create_meeting` and `m365_create_planner_task` are `structured` / `service-metadata`.
+  `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times`, `m365_create_meeting`, `m365_create_planner_task` and `m365_upload_text_file` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
 whether text is safe. The label adds no filtering: it does not change, remove or redact any content,
@@ -170,7 +170,7 @@ Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_fi
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
 (the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below), and `m365_list_my_groups` (see "Group membership" below), and `m365_read_file_text` (see "File text" below; off unless file text is enabled). Approval-gated write tools: `m365_send_email`,
-`m365_post_teams_message`, `m365_create_meeting`, `m365_create_planner_task` (delegated modes only). There is no generic Graph request tool.
+`m365_post_teams_message`, `m365_create_meeting`, `m365_create_planner_task`, `m365_upload_text_file` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
@@ -319,6 +319,27 @@ check is skipped and `labelCheck` is `not_enforced`; an operator who turns enfor
 
 Nothing from the file is logged, and the text is not written to audit records or approvals. The audit record holds the
 tool name and the outcome, as for every other tool.
+
+### File upload (AGW-SPO-006)
+
+`m365_upload_text_file` creates one new plain-text file in an existing folder (Microsoft Learn,
+[Upload small files](https://learn.microsoft.com/en-us/graph/api/driveitem-put-content) and
+[createUploadSession](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession)). It is a write, with an
+approval on every execution, delegated only, with no application mode.
+
+It is off twice. `Gateway:FileWrite:Enabled` must be true (default false), and no default agent or policy assigns the tool.
+While the setting is false the tool is not listed, and a call is denied as `policy_denied` with `reasonCode`
+`file_write_disabled` before any approval is created.
+
+Input: `drive_id` and `parent_id` (the folder's item identifier, never a path), each 1 to 512 letters, digits or `_!=+,-`;
+`file_name` (a letter or digit, then letters, digits, spaces, `_` or `-`, then `.txt`, `.md`, `.csv` or `.json`, at most 120
+characters); and `content_text` (at least one character, and at most `Gateway:FileWrite:MaxBytes` UTF-8 bytes, default
+262144, ceiling 1048576). Output: `accepted`, `itemId`, `byteCount` and `submittedAt`. The output holds neither the text nor the name.
+
+The gateway never replaces or renames an existing file. The session asks for `conflictBehavior` `fail`, and a name that is
+already taken is refused as `provider_conflict`. The text is sent once, in one PUT, without the bearer token. Nothing is
+retried, and a transient failure is recorded as `indeterminate`, so verify the folder before any new attempt. Approval is
+bound to the exact arguments, so changed text needs a new approval.
 
 ### Group membership (AGW-GRAPH-009)
 

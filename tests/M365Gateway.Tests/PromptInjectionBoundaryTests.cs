@@ -38,6 +38,7 @@ public sealed class PromptInjectionBoundaryTests
             ["m365_suggest_meeting_times"] = ToolContentTrust.StructuredServiceMetadata,
             ["m365_create_meeting"] = ToolContentTrust.StructuredServiceMetadata,
             ["m365_create_planner_task"] = ToolContentTrust.StructuredServiceMetadata,
+            ["m365_upload_text_file"] = ToolContentTrust.StructuredServiceMetadata,
             ["m365_list_my_groups"] = ToolContentTrust.UntrustedTenantContent,
             ["m365_read_file_text"] = ToolContentTrust.UntrustedTenantContent,
         };

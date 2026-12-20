@@ -36,6 +36,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     private readonly Func<TimeSpan, CancellationToken, Task> delay;
     private readonly PaginationCursorService cursors;
     private readonly FileTextSettings fileText;
+    private readonly FileWriteSettings fileWrite;
 
     /// <remarks>
     /// The handler never follows redirects, so a bearer token is not forwarded to a redirect target, and it keeps no
@@ -46,7 +47,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         ILogger<GraphMicrosoft365Provider> logger,
         PaginationCursorService cursors,
         IOptions<GatewaySettings>? settings = null)
-        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token), settings?.Value.FileText)
+        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token), settings?.Value.FileText, settings?.Value.FileWrite)
     {
     }
 
@@ -61,7 +62,8 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         HttpMessageHandler transport,
         GraphRetryPolicy retryPolicy,
         Func<TimeSpan, CancellationToken, Task> delay,
-        FileTextSettings? fileText = null)
+        FileTextSettings? fileText = null,
+        FileWriteSettings? fileWrite = null)
     {
         this.timeProvider = timeProvider;
         this.logger = logger;
@@ -70,6 +72,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         this.retryPolicy = retryPolicy;
         this.delay = delay;
         this.fileText = fileText ?? new FileTextSettings();
+        this.fileWrite = fileWrite ?? new FileWriteSettings();
     }
 
     public string ProviderId => Id;
@@ -154,6 +157,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_create_planner_task" => await CreatePlannerTaskAsync(graph, arguments, cancellationToken),
                 "m365_list_my_groups" => await ListMyGroupsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_read_file_text" => await ReadFileTextAsync(graph, retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
+                "m365_upload_text_file" => await UploadTextFileAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -1196,16 +1200,127 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     /// <summary>Accepts only an absolute https URL on port 443 with no credentials and an allow-listed host.</summary>
     private static Uri DownloadTarget(Uri? location)
     {
-        if (location is null || !location.IsAbsoluteUri || location.Scheme != Uri.UriSchemeHttps || location.Port != 443 || location.UserInfo.Length > 0)
+        if (!IsAllowedTransferTarget(location))
         {
             throw new ProviderException("download_host_not_allowed", "The file download redirected to a location the gateway does not follow.");
         }
-        var host = location.DnsSafeHost.ToLowerInvariant();
-        if (!FileTextDownloadHostSuffixes.Any(suffix => host.Length > suffix.Length && host.EndsWith(suffix, StringComparison.Ordinal)))
+        return location!;
+    }
+
+    /// <summary>
+    /// The rule shared by file downloads and upload sessions (AGW-SPO-005, AGW-SPO-006): absolute https, port 443, no
+    /// credentials, and a host that ends in an allow-listed suffix. Learn does not list these hosts, so the suffixes are inferred.
+    /// </summary>
+    private static bool IsAllowedTransferTarget(Uri? location)
+    {
+        if (location is null || !location.IsAbsoluteUri || location.Scheme != Uri.UriSchemeHttps || location.Port != 443 || location.UserInfo.Length > 0)
         {
-            throw new ProviderException("download_host_not_allowed", "The file download redirected to a host the gateway does not follow.");
+            return false;
         }
-        return location;
+        var host = location.DnsSafeHost.ToLowerInvariant();
+        return FileTextDownloadHostSuffixes.Any(suffix => host.Length > suffix.Length && host.EndsWith(suffix, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// AGW-SPO-006. Creates one new text file. The session is created with <c>conflictBehavior: fail</c>, so an existing
+    /// name is never replaced or renamed. The whole text is then sent in one PUT to the session URL, which is requested
+    /// without the bearer token, without cookies and without redirects. Nothing is retried. A failure after the session
+    /// exists is reported as transient, so the pipeline records the write as indeterminate.
+    /// </summary>
+    private async Task<JsonElement> UploadTextFileAsync(
+        HttpMessageInvoker graphInvoker,
+        string baseUrl,
+        string accessToken,
+        JsonElement args,
+        CancellationToken ct)
+    {
+        var driveId = FileUploadArguments.DriveId(args);
+        var parentId = FileUploadArguments.ParentId(args);
+        var fileName = FileUploadArguments.Name(args);
+        var text = FileUploadArguments.ContentText(args, fileWrite.MaxBytes);
+        var bytes = Encoding.UTF8.GetBytes(text);
+
+        var sessionUrl = new Uri(
+            $"{baseUrl.TrimEnd('/')}/drives/{Uri.EscapeDataString(driveId)}/items/{Uri.EscapeDataString(parentId)}:/{Uri.EscapeDataString(fileName)}:/createUploadSession",
+            UriKind.Absolute);
+        var sessionBody = JsonSerializer.Serialize(new
+        {
+            item = new Dictionary<string, string>
+            {
+                ["@microsoft.graph.conflictBehavior"] = "fail",
+                ["name"] = fileName,
+            },
+        });
+        using var session = new HttpRequestMessage(HttpMethod.Post, sessionUrl)
+        {
+            Content = new StringContent(sessionBody, Encoding.UTF8, "application/json"),
+        };
+        session.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var sessionResponse = await graphInvoker.SendAsync(session, ct);
+        if (sessionResponse.StatusCode != HttpStatusCode.OK)
+        {
+            throw MapGraphError((int)sessionResponse.StatusCode);
+        }
+        var target = UploadTarget(ReadUploadUrl(await sessionResponse.Content.ReadAsStringAsync(ct)));
+
+        using var put = new HttpRequestMessage(HttpMethod.Put, target) { Content = new ByteArrayContent(bytes) };
+        put.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, bytes.Length - 1, bytes.Length);
+        using var unauthenticated = new HttpMessageInvoker(transport, disposeHandler: false);
+        using var response = await unauthenticated.SendAsync(put, ct);
+        if (IsRedirect(response.StatusCode))
+        {
+            throw new ProviderException("upload_redirect_refused", "The upload redirected, so it was not followed. The outcome is unknown.", transient: true);
+        }
+        if (response.StatusCode == HttpStatusCode.Accepted)
+        {
+            throw new ProviderException("upload_incomplete", "The upload was not completed. The outcome is unknown.", transient: true);
+        }
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created))
+        {
+            throw MapGraphError((int)response.StatusCode);
+        }
+        var itemId = ReadCreatedItemId(await response.Content.ReadAsStringAsync(ct));
+        return ToElement(new
+        {
+            accepted = true,
+            itemId,
+            byteCount = bytes.Length,
+            submittedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+        });
+    }
+
+    private static string ReadUploadUrl(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.TryGetProperty("uploadUrl", out var value) &&
+            value.ValueKind == JsonValueKind.String &&
+            value.GetString() is { Length: > 0 } uploadUrl)
+        {
+            return uploadUrl;
+        }
+        throw new ProviderException("invalid_provider_response", "Microsoft Graph did not return an upload session.");
+    }
+
+    /// <summary>The session URL must pass the same transfer rule as a download. Nothing is sent to any other location.</summary>
+    private static Uri UploadTarget(string uploadUrl)
+    {
+        if (!Uri.TryCreate(uploadUrl, UriKind.Absolute, out var target) || !IsAllowedTransferTarget(target))
+        {
+            throw new ProviderException("upload_host_not_allowed", "The upload session is not at a location the gateway uses, so the text was not sent.");
+        }
+        return target;
+    }
+
+    private static string ReadCreatedItemId(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.TryGetProperty("id", out var value) &&
+            value.ValueKind == JsonValueKind.String &&
+            value.GetString() is { Length: > 0 and <= 512 } id)
+        {
+            return id;
+        }
+        throw new ProviderException("invalid_provider_response", "Microsoft Graph did not return the created file.");
     }
 
     private async Task<byte[]> ReadContentAsync(HttpResponseMessage response, CancellationToken ct)
