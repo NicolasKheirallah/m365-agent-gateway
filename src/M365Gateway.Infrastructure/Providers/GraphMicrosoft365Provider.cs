@@ -202,8 +202,8 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
 
     private static async Task<JsonElement> GetFileMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
     {
-        var driveId = RequiredString(args, "drive_id");
-        var itemId = RequiredString(args, "item_id");
+        var driveId = RequiredPathId(args, "drive_id");
+        var itemId = RequiredPathId(args, "item_id");
         var item = await graph.Drives[driveId].Items[itemId].GetAsync(cfg => cfg.QueryParameters.Select = FileSelect, ct);
         if (item is null) throw new ProviderException("not_found", "The requested resource was not found.");
         return ToElement(FileMetadata(item));
@@ -244,7 +244,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
 
     private static async Task<JsonElement> GetSiteAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
     {
-        var siteId = RequiredString(args, "site_id");
+        var siteId = RequiredPathId(args, "site_id");
         var site = await graph.Sites[siteId].GetAsync(cfg => cfg.QueryParameters.Select = SiteSelect, ct);
         if (site is null) throw new ProviderException("not_found", "The requested resource was not found.");
         return ToElement(SiteSummary(site));
@@ -252,7 +252,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
 
     private async Task<JsonElement> ListDrivesAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
     {
-        var siteId = RequiredString(args, "site_id");
+        var siteId = RequiredPathId(args, "site_id");
         var top = OptionalTop(args, 10);
         var graphBase = new Uri(baseUrl);
         var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/sites/" + siteId + "/drives";
@@ -341,7 +341,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
 
     private static async Task<JsonElement> GetMessageMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
     {
-        var messageId = RequiredString(args, "message_id");
+        var messageId = RequiredPathId(args, "message_id");
         var message = await graph.Me.Messages[messageId].GetAsync(cfg => cfg.QueryParameters.Select = MailSelect, ct);
         if (message is null) throw new ProviderException("not_found", "The requested resource was not found.");
         return ToElement(MailMetadata(message));
@@ -376,8 +376,8 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
 
     private static async Task<JsonElement> PostTeamsMessageAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
     {
-        var teamId = RequiredString(args, "team_id");
-        var channelId = RequiredString(args, "channel_id");
+        var teamId = RequiredPathId(args, "team_id");
+        var channelId = RequiredPathId(args, "channel_id");
         var text = RequiredString(args, "message_text");
         if (text.Length is < 1 or > 4000) throw Invalid("message_text must be 1-4000 characters.");
         var created = await graph.Teams[teamId].Channels[channelId].Messages.PostAsync(new ChatMessage
@@ -689,6 +689,13 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             throw Invalid($"{name} is required.");
         }
         return value.GetString() ?? throw Invalid($"{name} is required.");
+    }
+
+    // Kiota percent-encodes "/" in a path value but not dots, so "." or ".." would reach a different resource.
+    private static string RequiredPathId(JsonElement args, string name)
+    {
+        var value = RequiredString(args, name);
+        return value is "." or ".." ? throw Invalid($"{name} is not a valid identifier.") : value;
     }
 
     private static string? OptionalString(JsonElement args, string name) =>

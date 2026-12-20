@@ -19,7 +19,7 @@ namespace M365Gateway.Tests;
 /// nextLink handling, the 500-item bound, and that the output carries only the fields the tools promise.
 /// </summary>
 [Trait("Category", "Unit")]
-public sealed class GraphLookupToolTests
+public sealed partial class GraphLookupToolTests
 {
     private const string FindPeople = "m365_find_people";
     private const string JoinedTeams = "m365_list_joined_teams";
