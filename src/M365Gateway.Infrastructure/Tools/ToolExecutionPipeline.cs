@@ -60,6 +60,7 @@ public sealed class ToolExecutionPipeline(
     PolicyDocumentCache policyDocuments,
     GatewayShutdownCoordinator shutdown,
     GraphCircuitBreaker graphCircuits,
+    RegistryCache registryCache,
     ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
 {
     public async Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken)
@@ -78,11 +79,12 @@ public sealed class ToolExecutionPipeline(
         }
         if (controls.Frozen) return [];
 
-        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == principal.AgentId, cancellationToken);
+        var registry = await registryCache.GetAsync(db, cancellationToken);
+        var agent = registry.AgentById(principal.AgentId);
         if (agent is null || agent.Status != AgentStatus.Active) return [];
 
-        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, cancellationToken);
-        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == agent.PolicyId && p.IsActive, cancellationToken);
+        var connection = registry.ConnectionById(agent.ConnectionId);
+        var policy = registry.ActivePolicyById(agent.PolicyId);
         if (connection is null || connection.Status != ConnectionStatus.Active || policy is null) return [];
 
         if (!PrincipalMatchesConnection(principal, agent, connection, out _)) return [];
@@ -409,21 +411,23 @@ public sealed class ToolExecutionPipeline(
             return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("agent_principal_required", "An authenticated agent identity is required."), null, null, "gateway", false, null, "authentication_error");
         }
 
-        agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == principal.AgentId, cancellationToken);
+        // One registry read for the whole late check, so the agent, connection and policy come from the same version.
+        var registry = await registryCache.GetAsync(db, cancellationToken);
+        agent = registry.AgentById(principal.AgentId);
         if (agent is null || agent.Status != AgentStatus.Active)
         {
             reasonCode = agent is null ? "agent_not_found" : "agent_inactive";
             return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("agent_inactive", "The agent is disabled, revoked, or unknown."), null, null, "gateway", false, null, "authentication_error");
         }
 
-        connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, cancellationToken);
+        connection = registry.ConnectionById(agent.ConnectionId);
         if (connection is null || connection.Status != ConnectionStatus.Active)
         {
             reasonCode = "connection_unavailable";
             return await FinishAsync(ToolResultStatuses.Denied, new ToolError("connection_unavailable", "The Microsoft 365 connection is not active."), null, null, "gateway", false, null, "denied");
         }
 
-        policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == agent.PolicyId && p.IsActive, cancellationToken);
+        policy = registry.ActivePolicyById(agent.PolicyId);
         if (policy is null)
         {
             reasonCode = "policy_unavailable";

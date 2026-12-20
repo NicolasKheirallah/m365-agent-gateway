@@ -13,6 +13,7 @@ using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Observability;
 using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Server.Authentication;
 
@@ -40,6 +41,7 @@ public sealed class GatewayAuthenticationHandler(
     BootstrapAdminProvider bootstrapAdmin,
     EntraTokenValidator entraValidator,
     GatewayDbContext db,
+    RegistryCache registryCache,
     IOptions<GatewaySettings> settings,
     TimeProvider timeProvider,
     AuthenticationFailureAuditLimiter authFailureAuditLimiter,
@@ -129,10 +131,10 @@ public sealed class GatewayAuthenticationHandler(
             return await RejectAsync("delegated_session_user_not_allowed", "delegated-session", "delegated-session");
         }
 
-        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == session.AgentId, Context.RequestAborted);
-        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == session.ConnectionId, Context.RequestAborted);
-        var policy = agent is null ? null : await db.Policies.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == agent.PolicyId && p.IsActive, Context.RequestAborted);
+        var registry = await registryCache.GetAsync(db, Context.RequestAborted);
+        var agent = registry.AgentById(session.AgentId);
+        var connection = registry.ConnectionById(session.ConnectionId);
+        var policy = agent is null ? null : registry.ActivePolicyById(agent.PolicyId);
         if (agent is null || agent.Status != AgentStatus.Active || connection is null || connection.Status != ConnectionStatus.Active ||
             connection.Provider != "graph" || connection.AuthenticationMode != AuthenticationMode.Delegated ||
             agent.ConnectionId != session.ConnectionId ||
@@ -215,7 +217,8 @@ public sealed class GatewayAuthenticationHandler(
     private async Task<AuthenticateResult> AuthenticateAgentKeyAsync(string token)
     {
         var hash = AgentKeyService.HashKey(token);
-        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.KeyHash == hash, Context.RequestAborted);
+        var registry = await registryCache.GetAsync(db, Context.RequestAborted);
+        var agent = registry.AgentByKeyHash(hash);
         if (agent is null || !AgentKeyService.VerifyHash(token, agent.KeyHash))
         {
             return await RejectAsync("invalid_agent_key", "agent-key", "agent-key");
@@ -245,7 +248,7 @@ public sealed class GatewayAuthenticationHandler(
             }
         }
 
-        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, Context.RequestAborted);
+        var connection = registry.ConnectionById(agent.ConnectionId);
         if (connection is null || connection.Status != ConnectionStatus.Active)
         {
             return await RejectAsync("connection_unavailable", "agent-key", "agent-key");

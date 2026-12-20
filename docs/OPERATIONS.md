@@ -663,6 +663,30 @@ startup recovery above.
 - Background workers (approval expiry, webhook delivery, delegated session maintenance) stop with the host and do not
   wait for the drain.
 
+## Registry cache and invalidation (AGW-PERF-003)
+
+Agent, connection and policy rows used to authorize a call are cached in process. The cache is never trusted
+on its own: every decision first reads a registry version from the database, and the cached rows are used
+only when that version equals the one they were loaded under.
+
+- **Version.** Migration `AddRegistryVersionTriggers` creates a one-row `RegistryVersion` table and nine
+  SQLite triggers. Any insert or delete on `Agents`, `Connections` or `Policies` bumps the version, and so
+  does an update of any of their columns. Only `Agents.LastUsedAt` is exempt: it feeds a throttle, never a
+  decision. The version bump is part of the same transaction as the write, so a change is visible to the
+  next decision once it commits, whichever code path wrote it, including raw SQL.
+- **What is cached.** The agent-key authentication path, the delegated-session authentication path, and the
+  tool pipeline's agent, connection and policy lookups, including the late check that runs after a wait.
+  Time-based checks, such as `KeyExpiresAt`, the key age limit and the source allow-list, are evaluated on
+  every request against the cached row.
+- **What is not cached.** The Entra token path, admin endpoints, approvals, policy changes and the audit
+  trail read the database as before.
+- **Cost.** Each decision costs one primary-key read of the version. A reload happens only after a change,
+  and reads all agent, connection and policy rows. A change made by another gateway process is seen the same way.
+- **Requires a migrated database.** The cache reads `RegistryVersion`, so a database created with
+  `EnsureCreated` instead of migrations cannot serve authorization. The gateway migrates at startup.
+- **Rollback.** Migration `AddRegistryVersionTriggers` drops the triggers and the table. Rolling back leaves
+  the cache with no version to read, so roll back only with the previous release.
+
 ## Audit append concurrency (AGW-PERF-002)
 
 Ordinary audit appends no longer queue behind one process-wide lock. Each append reads the chain tail,

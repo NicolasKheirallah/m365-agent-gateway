@@ -476,6 +476,13 @@ Content-Type: application/json
 Response includes `valid`, `error` (safe schema path, no secret values), `tool`, and
 `executed: false`.
 
+### Agent credential and registry changes take effect at once (AGW-PERF-003)
+
+An agent key that is revoked, disabled, rotated or past its expiry is refused on the next request, and a
+new key is accepted on the next request. A disabled connection refuses its agents' keys the same way. A
+deactivated policy makes tool calls return `policy_unavailable`. The response shapes are unchanged. See
+docs/OPERATIONS.md, "Registry cache and invalidation".
+
 ### Audit append concurrency (AGW-PERF-002)
 
 Audit appends from concurrent requests now run in parallel and link to the chain without a process-wide
