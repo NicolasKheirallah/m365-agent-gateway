@@ -565,6 +565,21 @@ check(dashboard?.templating?.list?.some((variable) => variable.name === 'datasou
 const panelJson = JSON.stringify(dashboard?.panels ?? []);
 check(panelJson.includes('"uid":"${datasource}"') && !/"uid":"(?!\$\{datasource\})/.test(panelJson), 'Dashboard panels must reference the data source variable, not a fixed UID', 'Dashboard');
 
+// ------------------------------------------------------------------ Load and soak harness (AGW-PERF-001)
+const harness = read('scripts/load/mcp-load.mjs');
+const perfDoc = read('docs/PERFORMANCE.md');
+const harnessImports = [...harness.matchAll(/from '([^']+)'/g)].map((match) => match[1]);
+check(harnessImports.length > 0 && harnessImports.every((spec) => spec.startsWith('node:')), 'Load harness may import only Node built-in modules', 'Load harness');
+check(/seconds: 10,/.test(harness) && /maxSeconds: 3600/.test(harness) && /concurrency: 4\b/.test(harness), 'Load harness default run must be short (10 s, 4 clients) with a bounded maximum', 'Load harness');
+check(!/spawn\(\s*['"](docker|kind|az|helm|kubectl)['"]/.test(harness), 'Load harness must not start container, cluster or cloud commands', 'Load harness');
+check(/sloPublished: false/.test(harness), 'Load harness output must state that no SLO is published', 'Load harness');
+check(/ASPNETCORE_ENVIRONMENT: 'Development'/.test(harness) && /Gateway__Http__PreAuthRequestsPerMinute: '0'/.test(harness), 'Load harness must run the Development mock-provider server with the pre-authentication limiter disabled', 'Load harness');
+check(/127\.0\.0\.1/.test(harness) && !/0\.0\.0\.0/.test(harness), 'Load harness must bind and target loopback only', 'Load harness');
+check(perfDoc.includes('No service-level objective is published') && /not a benchmark claim/.test(perfDoc), 'docs/PERFORMANCE.md must state that no SLO is published and the numbers are not a benchmark claim', 'Load harness');
+check(!/\bp(50|90|95|99)\s*(<|<=|≤|under|below)\s*\d/i.test(perfDoc), 'docs/PERFORMANCE.md must not state latency objectives', 'Load harness');
+check(/scripts\/test\/load-harness\.test\.mjs/.test(ciWorkflow), 'CI must run the load harness helper tests', 'Load harness');
+check(existsSync(path.join(root, 'scripts/test/load-harness.test.mjs')), 'Load harness helper tests must exist', 'Load harness');
+
 const totalChecks = checks.length;
 if (problems.length > 0) {
   console.error('Deployment asset verification failed:');
