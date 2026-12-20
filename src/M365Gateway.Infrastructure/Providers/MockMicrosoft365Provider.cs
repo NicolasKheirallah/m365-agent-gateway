@@ -69,6 +69,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_create_meeting" => CreateMeeting(arguments, now),
             "m365_create_planner_task" => CreatePlannerTask(arguments, now),
             "m365_list_my_groups" => ListMyGroups(identity, arguments),
+            "m365_read_file_text" => ReadFileText(dataset, arguments),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -289,6 +290,44 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         var (page, nextCursor) = Page(identity, args, matches, top);
         var results = page.Select(FileSummary).ToArray();
         return ToElement(new { query, count = results.Length, results, nextCursor, hasMore = nextCursor is not null });
+    }
+
+    /// <summary>
+    /// The one synthetic plain-text file for AGW-SPO-005. It is kept out of the search dataset so no existing list or
+    /// count changes. Every other item is refused the way the Graph provider refuses it: a folder as not_a_file, and
+    /// anything else as unsupported_file_type, since the dataset holds no plain-text file.
+    /// </summary>
+    internal const string SyntheticTextItemId = "file-synthetic-notes";
+    private const string SyntheticText = "Synthetic file text for the gateway tests. Nothing here came from a real tenant.";
+
+    private static JsonElement ReadFileText(MockData.Dataset data, JsonElement args)
+    {
+        var driveId = RequiredString(args, "drive_id");
+        var itemId = RequiredString(args, "item_id");
+        var drive = data.Drives.FirstOrDefault(d => string.Equals(d.Id, driveId, StringComparison.Ordinal)) ?? throw NotFound();
+        if (string.Equals(itemId, SyntheticTextItemId, StringComparison.Ordinal))
+        {
+            return ToElement(new
+            {
+                driveId = drive.Id,
+                itemId,
+                name = "Synthetic notes.txt",
+                mimeType = "text/plain",
+                byteCount = System.Text.Encoding.UTF8.GetByteCount(SyntheticText),
+                characterCount = SyntheticText.Length,
+                truncated = false,
+                labelCheck = "not_enforced",
+                text = SyntheticText,
+            });
+        }
+        var file = data.Files.FirstOrDefault(f => string.Equals(f.DriveId, drive.Id, StringComparison.Ordinal) &&
+                                                  string.Equals(f.Id, itemId, StringComparison.Ordinal))
+            ?? throw NotFound();
+        if (file.IsFolder)
+        {
+            throw new ProviderException("not_a_file", "Only files can be read as text. This item is a folder or another kind of item.");
+        }
+        throw new ProviderException("unsupported_file_type", "Only plain-text files can be read: text/plain, text/csv, text/markdown or application/json.");
     }
 
     private static JsonElement GetFileMetadata(MockData.Dataset data, JsonElement args)

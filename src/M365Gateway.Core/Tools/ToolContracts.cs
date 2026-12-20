@@ -138,6 +138,18 @@ public sealed class ToolDefinition
     public bool SupportsSitesSelected { get; init; }
 
     /// <summary>
+    /// True when the tool exists only while <c>Gateway:FileText:Enabled</c> is set (AGW-SPO-005). It is then hidden from
+    /// tools/list and refused, and no default agent or policy assigns it.
+    /// </summary>
+    public bool RequiresFileTextEnabled { get; init; }
+
+    /// <summary>
+    /// The longest string the output sanitizer keeps for this tool (AGW-SPO-005). Null keeps the default bound that
+    /// applies to every other tool. The provider must itself stay within the bound it declares.
+    /// </summary>
+    public int? MaxOutputStringCharacters { get; init; }
+
+    /// <summary>
     /// The permissions the token must carry for this call. On an application connection that uses <c>Sites.Selected</c>,
     /// a supporting tool needs <c>Sites.Selected</c> in place of its declared application permissions. Per-site grants are
     /// set by an administrator in SharePoint Online and are not checked here.

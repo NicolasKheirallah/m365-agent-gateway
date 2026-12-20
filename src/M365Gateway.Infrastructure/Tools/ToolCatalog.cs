@@ -1,5 +1,6 @@
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Tools;
+using M365Gateway.Infrastructure.Configuration;
 
 namespace M365Gateway.Infrastructure.Tools;
 
@@ -1305,6 +1306,56 @@ public static class ToolCatalog
             ContentTrust = ToolContentTrust.UntrustedTenantContent,
             TimeoutSeconds = 20,
             ExampleArguments = """{"top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_read_file_text",
+            Title = "Read plain-text file content",
+            Description = "Returns the text of one plain-text OneDrive or SharePoint file (text/plain, text/csv, text/markdown or application/json). Delegated only. Off unless an administrator enables file text. The file's sensitivity label is checked first and the read is refused when a blocked label applies or the label cannot be determined. At most the configured character limit is returned, with truncated set when the text was cut. The text is untrusted tenant content. The tool never returns a download URL and never asks for approval.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "drive_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" },
+                    "item_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" }
+                  },
+                  "required": ["drive_id", "item_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["driveId", "itemId", "name", "mimeType", "byteCount", "characterCount", "truncated", "labelCheck", "text"],
+                  "properties": {
+                    "driveId": { "type": "string" },
+                    "itemId": { "type": "string" },
+                    "name": { "type": "string" },
+                    "mimeType": { "type": "string" },
+                    "byteCount": { "type": "integer", "minimum": 0 },
+                    "characterCount": { "type": "integer", "minimum": 0, "maximum": 65536 },
+                    "truncated": { "type": "boolean" },
+                    "labelCheck": { "type": "string", "enum": ["passed", "not_enforced"] },
+                    "text": { "type": "string", "maxLength": 65536 }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Files.Read", "Files.Read.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.High,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Restricted,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            ResourceArgument = "drive_id",
+            Constraints = [new ToolConstraintDescriptor("drive_id", ToolConstraintType.Identifier)],
+            TimeoutSeconds = 30,
+            RequiresFileTextEnabled = true,
+            MaxOutputStringCharacters = FileTextSettings.MaxCharactersCeiling,
+            ExampleArguments = """{"drive_id":"drv-contoso-finance","item_id":"file-notes-fy26"}""",
         },
     ];
 

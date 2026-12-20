@@ -115,7 +115,7 @@ fields, both from a closed vocabulary:
   errors. A call that names no catalog tool has no label.
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
-  `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` and `m365_list_my_groups` are `untrusted` / `tenant-content`. `m365_send_email` and
+  `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` and `m365_list_my_groups` and `m365_read_file_text` are `untrusted` / `tenant-content`. `m365_send_email` and
   `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times`, `m365_create_meeting` and `m365_create_planner_task` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
@@ -168,7 +168,7 @@ refused write keeps its approval. Retry after the period. The refusal is audited
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
-(the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below), and `m365_list_my_groups` (see "Group membership" below). Approval-gated write tools: `m365_send_email`,
+(the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below), and `m365_list_my_groups` (see "Group membership" below), and `m365_read_file_text` (see "File text" below; off unless file text is enabled). Approval-gated write tools: `m365_send_email`,
 `m365_post_teams_message`, `m365_create_meeting`, `m365_create_planner_task` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
@@ -278,6 +278,46 @@ as its only delegated permission, and it offers no application mode.
 - Graph is called once per approved execution and is never retried. A transient failure leaves the outcome unknown: the call is reported as `indeterminate`, and the approval is recorded as Indeterminate (AGW-APR-009). A forbidden response is reported as `permission_denied`.
 - The result returns `accepted`, `taskId` (the Graph task identifier) and `submittedAt`. The title and other fields are not returned.
 - Unverified: whether the signed-in user needs plan membership or group access beyond `Tasks.ReadWrite` (not confirmed from the pages read), whether Graph requires `bucketId`, the admin-consent status of `Tasks.ReadWrite`, and live behavior.
+
+### File text (AGW-SPO-005)
+
+`m365_read_file_text` returns the text of one OneDrive or SharePoint file. It reads the item's metadata, checks its
+sensitivity label (AGW-SPO-007), and then requests `GET /drives/{drive-id}/items/{item-id}/content` (Microsoft Learn,
+[Get file content](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content)). It is a read with no approval,
+delegated only, with no application mode.
+
+It is off twice. `Gateway:FileText:Enabled` must be true (default false), and no default agent or policy assigns the
+tool. While the setting is false the tool is not listed, and a call is denied as `policy_denied` with `reasonCode` `file_text_disabled`.
+
+Input: `drive_id` and `item_id`, each a non-empty identifier of at most 512 characters with no dot segments. Output:
+`driveId`, `itemId`, `name`, `mimeType`, `byteCount`, `characterCount`, `truncated`, `labelCheck` (`passed` or
+`not_enforced`) and `text`. The text is `untrusted` / `tenant-content`.
+
+Refusals:
+
+- `not_a_file`: a folder, or an item with no file facet.
+- `unsupported_file_type`: the MIME type is not `text/plain`, `text/csv`, `text/markdown` or `application/json`.
+- `file_too_large`: the declared size, or the bytes read, exceed `Gateway:FileText:MaxBytes` (default 262144, ceiling 1048576).
+- `sensitivity_label_blocked` or `sensitivity_label_undeterminable`: the label check (see `Gateway:FileText:SensitivityLabels`).
+- `unsupported_encoding`: the bytes are not UTF-8 text, including any NUL byte.
+- `download_host_not_allowed` or `download_redirect_refused`: a redirect the gateway does not follow.
+
+The text is cut at `Gateway:FileText:MaxCharacters` (default 32768, ceiling 65536) without splitting a surrogate pair,
+and `truncated` is then true. The content request carries the Graph token. Learn documents a 302 to a pre-authenticated
+download URL that needs no Authorization header, so the gateway follows a redirect by hand: once, and only to an https
+URL on port 443 with no credentials whose host ends in `.sharepoint.com` or `.1drv.com`. The token and cookies are not
+sent to that URL. Learn does not list the hosts that serve the redirect, so the two suffixes are an inference and are not
+verified live.
+
+Sensitivity labels use `POST /drives/{drive-id}/items/{item-id}/extractSensitivityLabels` (Microsoft Learn,
+[Extract sensitivity labels](https://learn.microsoft.com/en-us/graph/api/driveitem-extractsensitivitylabels)). With
+`Gateway:FileText:SensitivityLabels:Enforce` on (the default), a non-200 answer, an undecodable body, a non-GUID label or
+more than 50 labels is undeterminable and is refused. Learn's 423 Locked answers are refused the same way. Learn describes
+the extraction request as updating drive item metadata, so the gateway does not retry it. With enforcement off the label
+check is skipped and `labelCheck` is `not_enforced`; an operator who turns enforcement off accepts that.
+
+Nothing from the file is logged, and the text is not written to audit records or approvals. The audit record holds the
+tool name and the outcome, as for every other tool.
 
 ### Group membership (AGW-GRAPH-009)
 

@@ -58,6 +58,7 @@ public sealed class PolicyConstraintTests
             ["m365_create_meeting"] = [("attendees", ToolConstraintType.Recipients, null)],
             ["m365_create_planner_task"] = [("plan_id", ToolConstraintType.Identifier, null)],
             ["m365_get_file_metadata"] = [("drive_id", ToolConstraintType.Identifier, null)],
+            ["m365_read_file_text"] = [("drive_id", ToolConstraintType.Identifier, null)],
             ["m365_list_calendar_events"] = [("start", ToolConstraintType.DateSpan, "end")],
         };
 

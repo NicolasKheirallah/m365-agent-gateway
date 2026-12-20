@@ -110,6 +110,7 @@ public sealed class ToolExecutionPipeline(
         foreach (var tool in ToolCatalog.All)
         {
             if (!agentTools.Contains(tool.Name)) continue;
+            if (tool.RequiresFileTextEnabled && !settings.Value.FileText.Enabled) continue;
             if (connection.UsesSitesSelected && !tool.SupportsSitesSelected) continue;
             if (!allowedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
             if (deniedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
@@ -528,6 +529,11 @@ public sealed class ToolExecutionPipeline(
         }
 
         // 4. Structural invariants that no policy document or rule can waive.
+        // AGW-SPO-005: the file-text tool is off until an administrator enables it. Refused before anything is read.
+        if (tool.RequiresFileTextEnabled && !settings.Value.FileText.Enabled)
+        {
+            return await DenyPolicyAsync("file_text_disabled");
+        }
         var unsupportedReason = StructuralDenial(agent, connection, document, tool, agentTools, agentTenants);
         if (unsupportedReason is not null)
         {
@@ -924,7 +930,7 @@ public sealed class ToolExecutionPipeline(
                 throw new ProviderException("invalid_provider_response", "The provider response provenance did not match the provider identity.");
             }
             JsonSchemaValidation.EnsureValidToolOutput(tool, providerResult.Data);
-            sanitized = ResponseSanitizer.Sanitize(providerResult.Data);
+            sanitized = ResponseSanitizer.Sanitize(providerResult.Data, tool.MaxOutputStringCharacters);
             JsonSchemaValidation.EnsureValidToolOutput(tool, sanitized);
         }
         catch (ProviderException ex)

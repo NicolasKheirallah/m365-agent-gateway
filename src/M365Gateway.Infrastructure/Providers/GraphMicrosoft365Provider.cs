@@ -1,8 +1,12 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using M365Gateway.Infrastructure.Configuration;
 using Microsoft.Graph;
 using Microsoft.Graph.Me.SendMail;
 using Microsoft.Graph.Search.Query;
@@ -31,9 +35,18 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     private readonly GraphRetryPolicy retryPolicy;
     private readonly Func<TimeSpan, CancellationToken, Task> delay;
     private readonly PaginationCursorService cursors;
+    private readonly FileTextSettings fileText;
 
-    public GraphMicrosoft365Provider(TimeProvider timeProvider, ILogger<GraphMicrosoft365Provider> logger, PaginationCursorService cursors)
-        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token))
+    /// <remarks>
+    /// The handler never follows redirects, so a bearer token is not forwarded to a redirect target, and it keeps no
+    /// cookies, so a cookie set by one download host is not sent to another (AGW-SPO-005).
+    /// </remarks>
+    public GraphMicrosoft365Provider(
+        TimeProvider timeProvider,
+        ILogger<GraphMicrosoft365Provider> logger,
+        PaginationCursorService cursors,
+        IOptions<GatewaySettings>? settings = null)
+        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token), settings?.Value.FileText)
     {
     }
 
@@ -47,7 +60,8 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         PaginationCursorService cursors,
         HttpMessageHandler transport,
         GraphRetryPolicy retryPolicy,
-        Func<TimeSpan, CancellationToken, Task> delay)
+        Func<TimeSpan, CancellationToken, Task> delay,
+        FileTextSettings? fileText = null)
     {
         this.timeProvider = timeProvider;
         this.logger = logger;
@@ -55,6 +69,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         this.transport = transport;
         this.retryPolicy = retryPolicy;
         this.delay = delay;
+        this.fileText = fileText ?? new FileTextSettings();
     }
 
     public string ProviderId => Id;
@@ -109,6 +124,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         var retryHandler = new GraphReadRetryHandler(retryPolicy, timeProvider, delay, trace) { InnerHandler = transport };
         using var http = new HttpClient(retryHandler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
         var graph = CreateClient(http, baseUrl, host, credential.AccessToken);
+        var retryInvoker = new HttpMessageInvoker(retryHandler, disposeHandler: false);
 
         try
         {
@@ -137,6 +153,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_create_meeting" => await CreateMeetingAsync(graph, arguments, cancellationToken),
                 "m365_create_planner_task" => await CreatePlannerTaskAsync(graph, arguments, cancellationToken),
                 "m365_list_my_groups" => await ListMyGroupsAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_read_file_text" => await ReadFileTextAsync(graph, retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -1077,6 +1094,165 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             RetryAfterSeconds = trace.RetryAfterSeconds,
             CallTrace = trace.Snapshot(),
         };
+
+    /// <summary>The only MIME types a file-text read accepts (AGW-SPO-005). A file with no MIME type is refused.</summary>
+    private static readonly string[] FileTextMimeTypes = ["text/plain", "text/csv", "text/markdown", "application/json"];
+
+    /// <summary>
+    /// Host suffixes a file download may redirect to (AGW-SPO-005). Learn documents the 302 target only as a
+    /// pre-authenticated URL and does not list the hosts that serve it; the example it shows is a 1drv.com host, and the
+    /// SharePoint suffix is an inference. Neither is verified live.
+    /// </summary>
+    private static readonly string[] FileTextDownloadHostSuffixes = [".sharepoint.com", ".1drv.com"];
+
+    /// <summary>
+    /// AGW-SPO-005. Reads one plain-text file. The item is checked for kind, type and declared size, then the sensitivity
+    /// label is checked (AGW-SPO-007), and only then is the content requested. The content is streamed under the byte cap
+    /// and the text is returned cut at the character cap. Nothing is logged and no content is stored.
+    /// </summary>
+    private async Task<JsonElement> ReadFileTextAsync(
+        GraphServiceClient graph,
+        HttpMessageInvoker graphInvoker,
+        string baseUrl,
+        string accessToken,
+        JsonElement args,
+        CancellationToken ct)
+    {
+        var driveId = RequiredPathId(args, "drive_id");
+        var itemId = RequiredPathId(args, "item_id");
+        var item = await graph.Drives[driveId].Items[itemId].GetAsync(cfg => cfg.QueryParameters.Select = FileSelect, ct);
+        if (item is null) throw new ProviderException("not_found", "The requested resource was not found.");
+        if (item.File is null) throw new ProviderException("not_a_file", "Only files can be read as text. This item is a folder or another kind of item.");
+        var mimeType = NormalizeMimeType(item.File.MimeType);
+        if (mimeType is null || !FileTextMimeTypes.Contains(mimeType, StringComparer.Ordinal))
+        {
+            throw new ProviderException("unsupported_file_type", "Only plain-text files can be read: text/plain, text/csv, text/markdown or application/json.");
+        }
+        if (item.Size is { } declaredSize && declaredSize > fileText.MaxBytes)
+        {
+            throw new ProviderException("file_too_large", "The file is larger than the gateway's byte limit, so it was not read.");
+        }
+
+        var labelCheck = await SensitivityLabelGate.EnforceAsync(
+            fileText.SensitivityLabels,
+            token => SensitivityLabelReader.ReadAsync(graphInvoker, new Uri(baseUrl, UriKind.Absolute), driveId, itemId, accessToken, token),
+            ct);
+
+        var bytes = await DownloadFileAsync(graphInvoker, new Uri(baseUrl, UriKind.Absolute), driveId, itemId, accessToken, ct);
+        var (text, truncated) = DecodePlainText(bytes, fileText.MaxCharacters);
+        return ToElement(new
+        {
+            driveId,
+            itemId,
+            name = item.Name ?? string.Empty,
+            mimeType,
+            byteCount = bytes.Length,
+            characterCount = text.Length,
+            truncated,
+            labelCheck,
+            text,
+        });
+    }
+
+    /// <summary>
+    /// Requests <c>GET /content</c> with the Graph token. Learn documents a 302 to a pre-authenticated URL, which is
+    /// followed by hand: the target must pass <see cref="DownloadTarget"/>, is requested without the token and without
+    /// cookies, and may redirect no further.
+    /// </summary>
+    private async Task<byte[]> DownloadFileAsync(
+        HttpMessageInvoker graphInvoker,
+        Uri graphBase,
+        string driveId,
+        string itemId,
+        string accessToken,
+        CancellationToken ct)
+    {
+        var url = new Uri(
+            $"{graphBase.AbsoluteUri.TrimEnd('/')}/drives/{Uri.EscapeDataString(driveId)}/items/{Uri.EscapeDataString(itemId)}/content",
+            UriKind.Absolute);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var first = await graphInvoker.SendAsync(request, ct);
+        if (!IsRedirect(first.StatusCode))
+        {
+            return await ReadContentAsync(first, ct);
+        }
+
+        var target = DownloadTarget(first.Headers.Location);
+        using var download = new HttpRequestMessage(HttpMethod.Get, target);
+        using var unauthenticated = new HttpMessageInvoker(transport, disposeHandler: false);
+        using var second = await unauthenticated.SendAsync(download, ct);
+        if (IsRedirect(second.StatusCode))
+        {
+            throw new ProviderException("download_redirect_refused", "The file download redirected again, so it was not followed.");
+        }
+        return await ReadContentAsync(second, ct);
+    }
+
+    private static bool IsRedirect(HttpStatusCode status) =>
+        status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    /// <summary>Accepts only an absolute https URL on port 443 with no credentials and an allow-listed host.</summary>
+    private static Uri DownloadTarget(Uri? location)
+    {
+        if (location is null || !location.IsAbsoluteUri || location.Scheme != Uri.UriSchemeHttps || location.Port != 443 || location.UserInfo.Length > 0)
+        {
+            throw new ProviderException("download_host_not_allowed", "The file download redirected to a location the gateway does not follow.");
+        }
+        var host = location.DnsSafeHost.ToLowerInvariant();
+        if (!FileTextDownloadHostSuffixes.Any(suffix => host.Length > suffix.Length && host.EndsWith(suffix, StringComparison.Ordinal)))
+        {
+            throw new ProviderException("download_host_not_allowed", "The file download redirected to a host the gateway does not follow.");
+        }
+        return location;
+    }
+
+    private async Task<byte[]> ReadContentAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.StatusCode != HttpStatusCode.OK) throw MapGraphError((int)response.StatusCode);
+        var bytes = await SensitivityLabelReader.ReadBoundedAsync(response.Content, fileText.MaxBytes, ct);
+        return bytes ?? throw new ProviderException("file_too_large", "The file is larger than the gateway's byte limit, so it was not read.");
+    }
+
+    /// <summary>
+    /// Strict UTF-8 with an optional byte order mark removed. A NUL byte means the bytes are not plain UTF-8 text (for
+    /// example UTF-16), so they are refused. The text is cut at <paramref name="maxCharacters"/> and never splits a
+    /// surrogate pair.
+    /// </summary>
+    private static (string Text, bool Truncated) DecodePlainText(byte[] bytes, int maxCharacters)
+    {
+        var content = bytes.AsSpan();
+        if (content.Length >= 3 && content[0] == 0xEF && content[1] == 0xBB && content[2] == 0xBF)
+        {
+            content = content[3..];
+        }
+        if (content.Contains((byte)0))
+        {
+            throw new ProviderException("unsupported_encoding", "The file is not UTF-8 text.");
+        }
+
+        string text;
+        try
+        {
+            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(content);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new ProviderException("unsupported_encoding", "The file is not UTF-8 text.");
+        }
+
+        if (text.Length <= maxCharacters)
+        {
+            return (text, false);
+        }
+        var cut = maxCharacters;
+        if (char.IsHighSurrogate(text[cut - 1])) cut--;
+        return (text[..cut], true);
+    }
+
+    private static string? NormalizeMimeType(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Split(';')[0].Trim().ToLowerInvariant();
 
     private static ProviderException MapGraphError(int? statusCode) => statusCode switch
     {

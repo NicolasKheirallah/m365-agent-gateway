@@ -492,6 +492,22 @@ The gateway requests only `Tasks.ReadWrite`. It does not request `Group.ReadWrit
 
 The gateway requests `GroupMember.Read.All` rather than the least privileged `User.Read`, so that group names are returned where Graph allows them. This is an inference from the limited-information rule and is not verified live. The permissions reference page was not retrieved in full, so the scope of `GroupMember.Read.All` is not described here. Tenant or user consent for `GroupMember.Read.All` must exist before an agent is assigned the tool. The gateway does not test that consent live.
 
+### File text permissions (AGW-SPO-005)
+
+`m365_read_file_text` uses two delegated permissions and no application permission. It is off unless
+`Gateway:FileText:Enabled` is true, and it is assigned to no existing agent or policy.
+
+| Delegated permission | Tool | Graph request | Evidence |
+|---|---|---|---|
+| `Files.Read` | `m365_read_file_text` | `GET /drives/{drive-id}/items/{item-id}` and `GET .../content` | Microsoft Learn `driveitem-get-content`: least privileged delegated work or school `Files.Read`, delegated personal `Files.Read`, application `Files.Read.All` |
+| `Files.Read.All` | `m365_read_file_text` | `POST .../extractSensitivityLabels` | Microsoft Learn `driveitem-extractsensitivitylabels`: least privileged delegated work or school `Files.Read.All`; delegated personal Microsoft account not supported; application `Files.Read.All`; not supported for SharePoint Embedded |
+
+The tool requests `Files.Read.All` because the label check needs it. That permission lets the delegated session read every
+file the user can open, not only the file a caller names, so assign the tool only where that is intended. Whether a tenant
+administrator must consent to `Files.Read.All` was not checked and is not tested live. A personal Microsoft account cannot
+use the label check, so with enforcement on, the tool refuses those reads. Learn does not list `Sites.Selected` for these
+two operations, so the tool is refused on connections that use it.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

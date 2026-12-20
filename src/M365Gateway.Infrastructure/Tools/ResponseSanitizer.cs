@@ -42,12 +42,23 @@ public static partial class ResponseSanitizer
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex WhitespacePattern();
 
-    public static JsonElement Sanitize(JsonElement input)
+    /// <summary>The highest string bound a tool may declare (AGW-SPO-005). The default bound applies to every other tool.</summary>
+    public const int MaxDeclaredStringLength = 65536;
+
+    /// <param name="input">The provider output to filter.</param>
+    /// <param name="maxStringLength">A tool's declared string bound, or null for the default <see cref="MaxStringLength"/>.</param>
+    public static JsonElement Sanitize(JsonElement input, int? maxStringLength = null)
     {
+        var stringLimit = maxStringLength ?? MaxStringLength;
+        if (stringLimit is < 1 or > MaxDeclaredStringLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxStringLength));
+        }
+
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
-            WriteSanitized(writer, input, 0);
+            WriteSanitized(writer, input, 0, stringLimit);
         }
 
         if (stream.Length > MaxSerializedBytes)
@@ -59,7 +70,7 @@ public static partial class ResponseSanitizer
         return document.RootElement.Clone();
     }
 
-    private static void WriteSanitized(Utf8JsonWriter writer, JsonElement element, int depth)
+    private static void WriteSanitized(Utf8JsonWriter writer, JsonElement element, int depth, int stringLimit)
     {
         if (depth > MaxDepth)
         {
@@ -88,7 +99,7 @@ public static partial class ResponseSanitizer
                         continue;
                     }
                     writer.WritePropertyName(property.Name);
-                    WriteSanitized(writer, property.Value, depth + 1);
+                    WriteSanitized(writer, property.Value, depth + 1, stringLimit);
                     if (writer.BytesCommitted + writer.BytesPending > MaxSerializedBytes)
                     {
                         throw new ProviderException("response_too_large", "The provider response exceeded the gateway size limit.");
@@ -105,7 +116,7 @@ public static partial class ResponseSanitizer
                     {
                         throw new ProviderException("response_too_large", "The provider response exceeded the array limit.");
                     }
-                    WriteSanitized(writer, item, depth + 1);
+                    WriteSanitized(writer, item, depth + 1, stringLimit);
                     if (writer.BytesCommitted + writer.BytesPending > MaxSerializedBytes)
                     {
                         throw new ProviderException("response_too_large", "The provider response exceeded the gateway size limit.");
@@ -114,7 +125,7 @@ public static partial class ResponseSanitizer
                 writer.WriteEndArray();
                 break;
             case JsonValueKind.String:
-                writer.WriteStringValue(SanitizeString(element.GetString() ?? string.Empty));
+                writer.WriteStringValue(SanitizeString(element.GetString() ?? string.Empty, stringLimit));
                 break;
             case JsonValueKind.Number:
                 if (element.TryGetInt64(out var integer)) writer.WriteNumberValue(integer);
@@ -136,14 +147,14 @@ public static partial class ResponseSanitizer
         }
     }
 
-    private static string SanitizeString(string value)
+    private static string SanitizeString(string value, int stringLimit)
     {
         var cleaned = value.Replace("\0", string.Empty, StringComparison.Ordinal);
         cleaned = BearerPattern().Replace(cleaned, "[REDACTED]");
         cleaned = JwtPattern().Replace(cleaned, "[REDACTED]");
-        if (cleaned.Length > MaxStringLength)
+        if (cleaned.Length > stringLimit)
         {
-            cleaned = cleaned[..MaxStringLength] + "…";
+            cleaned = cleaned[..stringLimit] + "…";
         }
         return cleaned;
     }
