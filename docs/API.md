@@ -483,6 +483,12 @@ new key is accepted on the next request. A disabled connection refuses its agent
 deactivated policy makes tool calls return `policy_unavailable`. The response shapes are unchanged. See
 docs/OPERATIONS.md, "Registry cache and invalidation".
 
+### Audit identifier minimisation (AGW-SEC-011)
+
+Audit events may carry a pseudonym in place of the user object identifier, or no identifier once it has been
+cleared. Both are off by default. The audit endpoints and their response shapes are unchanged. A cleared
+`userObjectId` is `null`. See docs/OPERATIONS.md, "Audit identity minimisation and clearing".
+
 ### Audit append concurrency (AGW-PERF-002)
 
 Audit appends from concurrent requests now run in parallel and link to the chain without a process-wide

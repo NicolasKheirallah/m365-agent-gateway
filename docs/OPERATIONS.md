@@ -706,6 +706,37 @@ first-in, first-out among themselves. A cancelled wait leaves the queue without 
   still serializes writers, and the unique index still prevents a fork, so a fork is refused rather than
   written. Deployments that share one database across processes should run the chain verifier after a restart.
 
+## Audit identity minimisation and clearing (AGW-SEC-011)
+
+Audit events record the directory user object identifier (`UserObjectId`). Two settings reduce what is kept.
+Both are off by default, and with both off the audit trail is written exactly as before.
+
+```json
+"Gateway": { "Audit": { "Identity": {
+  "Pseudonymize": true,
+  "PseudonymKeyFile": "/run/secrets/audit-pseudonym.key",
+  "ClearAfterDays": 90
+} } }
+```
+
+- **Pseudonymize.** New events store `hmac-sha256:` plus the HMAC-SHA256 of the identifier under the key in
+  `PseudonymKeyFile`. The key is a base64 value of at least 32 bytes, read at startup. A missing or short key
+  stops startup. The identifier itself is not written to any audit column. To search for a user, compute the
+  same pseudonym with the key. Events written before this was enabled keep their identifier.
+- **ClearAfterDays.** Each event written while this is above 0 records `UserObjectDigest`, a SHA-256 of the
+  stored identifier. The maintenance worker then clears `UserObjectId` on events older than the value, provided
+  they carry a digest and the chain verifies in full. It writes one `audit.identity_cleared` event per run that clears anything.
+  The digest stays, so the chain and archive segments still verify. A change to a retained identifier, or to a
+  cleared one, fails verification with "identity no longer matches its recorded digest".
+- **Chain and approvals.** The hash uses the digest in place of the identifier for events that have one, so
+  clearing does not change any hash. Self-approval checks read the approval record, not the audit trail, and are unaffected.
+- **Pseudonymize with ClearAfterDays.** Recommended together. With clearing alone, the digest is an unkeyed
+  SHA-256 of the directory identifier, so anyone holding the identifier list can confirm a match. With
+  pseudonymization on, the digest is taken over the pseudonym and cannot be matched without the key.
+- **Not covered.** `ActorId` (an administrator or agent identifier) is not changed. Archive segments already
+  written keep the identifier they captured, and they are not rewritten. Audit exports and SIEM deliveries already
+  made keep what they contained. Logs, metrics and the approval record are not changed.
+
 ## Audit checkpoints and retention (AGW-OBS-002, AGW-OBS-004)
 
 **Checkpoints.** Every `Gateway:Audit:Checkpoints:IntervalMinutes` (default 60) the gateway records a checkpoint once at least `EveryEvents` (default 5,000) new events exist. A checkpoint stores the id and hash of the newest event it covers, in the `AuditCheckpoints` table. Checkpoints are on by default and add no audit events.

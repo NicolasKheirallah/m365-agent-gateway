@@ -189,6 +189,11 @@ public sealed class AuditEventEntity
     public string? AgentId { get; set; }
     public string? TenantId { get; set; }
     public string? UserObjectId { get; set; }
+    /// <summary>
+    /// SHA-256 of the stored <see cref="UserObjectId"/>, recorded when clearing is enabled (AGW-SEC-011). The hash chain uses this
+    /// digest in place of the identifier, so clearing the identifier later does not break verification.
+    /// </summary>
+    public string? UserObjectDigest { get; set; }
     public string? ToolName { get; set; }
     public string? Operation { get; set; }
     public string? AuthenticationMode { get; set; }

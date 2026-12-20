@@ -137,6 +137,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.Property(x => x.ToolName).HasMaxLength(100);
             e.Property(x => x.EventHash).HasMaxLength(64);
             e.Property(x => x.PreviousHash).HasMaxLength(64);
+            e.Property(x => x.UserObjectDigest).HasMaxLength(80);
             // Each event links to exactly one predecessor. A concurrent append that forks the
             // chain fails the unique constraint instead of silently producing two valid branches.
             e.HasIndex(x => x.PreviousHash).IsUnique();

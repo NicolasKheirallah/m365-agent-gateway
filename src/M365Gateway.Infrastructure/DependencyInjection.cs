@@ -141,6 +141,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
         services.AddScoped<AuditCheckpointService>();
         services.AddScoped<AuditRetentionService>();
+        services.AddScoped<AuditIdentityRetention>();
         services.AddHostedService<AuditMaintenanceWorker>();
         // SIEM streaming (AGW-OBS-003). Off by default. Its client uses the approval webhook's address policy: no redirects,
         // no proxy, and every resolved address checked at connect time.

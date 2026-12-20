@@ -62,6 +62,24 @@ public sealed class AuditSettings
 {
     public AuditCheckpointSettings Checkpoints { get; set; } = new();
     public AuditRetentionSettings Retention { get; set; } = new();
+    public AuditIdentitySettings Identity { get; set; } = new();
+}
+
+/// <summary>Minimisation and retention of the user identifier on audit events (AGW-SEC-011). Both are off by default.</summary>
+public sealed class AuditIdentitySettings
+{
+    /// <summary>
+    /// Store a keyed pseudonym (HMAC-SHA256 under <see cref="PseudonymKeyFile"/>) instead of the directory identifier.
+    /// Only events written after this is enabled are affected. Off by default.
+    /// </summary>
+    public bool Pseudonymize { get; set; }
+    /// <summary>Base64 key file for the pseudonym, at least 32 bytes. Required when <see cref="Pseudonymize"/> is true. Relative paths are content-root relative.</summary>
+    public string? PseudonymKeyFile { get; set; }
+    /// <summary>
+    /// Clear the stored identifier of events older than this many days. Only events that carry a digest are cleared, so
+    /// events written before this was enabled keep their identifier. 0 (the default) never clears.
+    /// </summary>
+    public int ClearAfterDays { get; set; }
 }
 
 public sealed class AuditCheckpointSettings

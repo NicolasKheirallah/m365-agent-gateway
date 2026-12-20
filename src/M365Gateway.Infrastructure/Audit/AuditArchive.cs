@@ -142,6 +142,10 @@ internal static class AuditArchive
             {
                 return $"Event {entity.Id} in the archive for retention checkpoint {id} no longer matches its recorded hash.";
             }
+            if (AuditService.IdentityProblem(entity) is not null)
+            {
+                return $"Event {entity.Id} in the archive for retention checkpoint {id} identity no longer matches its recorded digest.";
+            }
             if (watchIds.Contains(entity.Id)) observed[entity.Id] = entity.EventHash;
             previous = entity.EventHash;
             previousId = entity.Id;

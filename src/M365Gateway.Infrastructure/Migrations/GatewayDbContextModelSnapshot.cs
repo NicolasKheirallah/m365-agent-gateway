@@ -408,6 +408,10 @@ namespace M365Gateway.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("UserObjectDigest")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UserObjectId")
                         .HasColumnType("TEXT");
 

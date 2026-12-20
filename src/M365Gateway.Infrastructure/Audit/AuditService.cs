@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -154,6 +155,8 @@ public sealed class AuditService(
             ?? GenesisHash;
 
         var now = gate.IssueTimestamp(timeProvider.GetUtcNow().ToUniversalTime());
+        var identity = (chainOptions ?? new AuditChainOptions()).Identity;
+        var userObjectId = IdentityToStore(draft.UserObjectId, identity);
         var entity = new AuditEventEntity
         {
                 Timestamp = now,
@@ -164,7 +167,8 @@ public sealed class AuditService(
                 ActorId = draft.ActorId ?? string.Empty,
                 AgentId = draft.AgentId,
                 TenantId = draft.TenantId,
-                UserObjectId = draft.UserObjectId,
+                UserObjectId = userObjectId,
+                UserObjectDigest = identity.ClearAfterDays > 0 && userObjectId is not null ? Digest(userObjectId) : null,
                 ToolName = draft.ToolName,
                 Operation = draft.Operation,
                 AuthenticationMode = draft.AuthenticationMode,
@@ -195,6 +199,32 @@ public sealed class AuditService(
         }
         return entity;
     }
+
+    /// <summary>The value an event stores for its user identifier: the pseudonym when pseudonymization is on, otherwise the identifier.</summary>
+    private static string? IdentityToStore(string? userObjectId, AuditIdentityOptions identity)
+    {
+        if (userObjectId is null || !identity.Pseudonymize) return userObjectId;
+        var key = identity.PseudonymKey
+            ?? throw new InvalidOperationException("Audit pseudonymization is on but no pseudonym key is loaded.");
+        return Pseudonym(key, userObjectId);
+    }
+
+    /// <summary>The stored pseudonym of a user identifier: HMAC-SHA256 under the key, so it cannot be recomputed without the key.</summary>
+    public static string Pseudonym(byte[] key, string userObjectId) =>
+        "hmac-sha256:" + Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(userObjectId)));
+
+    /// <summary>The digest recorded for a stored identifier: unkeyed SHA-256, so the chain can be verified after the identifier is cleared.</summary>
+    public static string Digest(string storedUserObjectId) =>
+        "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(storedUserObjectId)));
+
+    /// <summary>
+    /// Returns a problem description when a stored identifier no longer matches the digest recorded with its event, or null.
+    /// Events without a digest, and events whose identifier was cleared, have nothing to compare and pass.
+    /// </summary>
+    public static string? IdentityProblem(AuditEventEntity entity) =>
+        entity.UserObjectDigest is not null && entity.UserObjectId is not null && !string.Equals(Digest(entity.UserObjectId), entity.UserObjectDigest, StringComparison.Ordinal)
+            ? $"Event {entity.Id} identity no longer matches its recorded digest."
+            : null;
 
     /// <summary>
     /// Verifies the whole chain (AGW-OBS-002, AGW-OBS-004): every checkpoint signature, every retention archive segment,
@@ -271,6 +301,10 @@ public sealed class AuditService(
             {
                 return new AuditVerification(false, verified + archivedEvents, item.Id, $"Event {item.Id} content no longer matches its recorded hash.", checkpoints.Count, archives);
             }
+            if (IdentityProblem(item) is { } identityProblem)
+            {
+                return new AuditVerification(false, verified + archivedEvents, item.Id, identityProblem, checkpoints.Count, archives);
+            }
 
             if (watch.Contains(item.Id)) observed[item.Id] = item.EventHash;
             expectedPrevious = item.EventHash;
@@ -324,7 +358,9 @@ public sealed class AuditService(
         Append(builder, e.ActorId);
         Append(builder, e.AgentId);
         Append(builder, e.TenantId);
-        Append(builder, e.UserObjectId);
+        // A digest stands in for the identifier, so the identifier can be cleared without changing the hash. Events
+        // without a digest hash the identifier as they always have.
+        Append(builder, e.UserObjectDigest is null ? e.UserObjectId : "digest:" + e.UserObjectDigest);
         Append(builder, e.ToolName);
         Append(builder, e.Operation);
         Append(builder, e.AuthenticationMode);

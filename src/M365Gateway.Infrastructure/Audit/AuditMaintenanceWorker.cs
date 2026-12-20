@@ -66,6 +66,9 @@ public sealed class AuditMaintenanceWorker(
         {
             await using var scope = scopes.CreateAsyncScope();
             var result = await scope.ServiceProvider.GetRequiredService<AuditRetentionService>().RunAsync(stoppingToken);
+            // Clears identifiers of old events that carry a digest (AGW-SEC-011). Does nothing unless configured.
+            var cleared = await scope.ServiceProvider.GetRequiredService<AuditIdentityRetention>().RunAsync(stoppingToken);
+            if (cleared > 0) logger.LogInformation("Audit identifiers cleared on {EventCount} events.", cleared);
             if (result.Outcome == "failed")
             {
                 logger.LogWarning("Audit retention did not prune anything: {ReasonCode}.", result.ReasonCode);

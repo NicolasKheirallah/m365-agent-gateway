@@ -16,6 +16,22 @@ public sealed class AuditChainOptions
 
     /// <summary>Directory holding retention archive segments. Null when archives are not configured.</summary>
     public string? ArchiveDirectory { get; init; }
+
+    /// <summary>Identifier minimisation and clearing (AGW-SEC-011). The default keeps identifiers unchanged.</summary>
+    public AuditIdentityOptions Identity { get; init; } = new();
+}
+
+/// <summary>Resolved identifier options (AGW-SEC-011).</summary>
+public sealed class AuditIdentityOptions
+{
+    /// <summary>When true, new events store an HMAC-SHA256 pseudonym of the identifier, and never the identifier itself.</summary>
+    public bool Pseudonymize { get; init; }
+
+    /// <summary>The pseudonym key. Required when <see cref="Pseudonymize"/> is true.</summary>
+    public byte[]? PseudonymKey { get; init; }
+
+    /// <summary>Events older than this many days may have their identifier cleared. 0 or less never clears.</summary>
+    public int ClearAfterDays { get; init; }
 }
 
 /// <summary>Builds <see cref="AuditChainOptions"/> from configuration. Reads the signing key now so a bad key stops startup.</summary>
@@ -23,31 +39,18 @@ public static class AuditChainOptionsFactory
 {
     public static AuditChainOptions Create(AuditSettings audit, string contentRootPath)
     {
-        byte[]? key = null;
-        var keyFile = audit.Checkpoints.SigningKeyFile;
-        if (!string.IsNullOrWhiteSpace(keyFile))
+        var key = audit.Checkpoints.SigningKeyFile is { } keyFile && !string.IsNullOrWhiteSpace(keyFile)
+            ? ReadKey(keyFile, contentRootPath, "Gateway:Audit:Checkpoints:SigningKeyFile")
+            : null;
+
+        byte[]? pseudonymKey = null;
+        if (audit.Identity.Pseudonymize)
         {
-            string text;
-            try
+            if (string.IsNullOrWhiteSpace(audit.Identity.PseudonymKeyFile))
             {
-                text = File.ReadAllText(ResolvePath(keyFile, contentRootPath)).Trim();
+                throw new InvalidOperationException("Gateway:Audit:Identity:PseudonymKeyFile is required when Gateway:Audit:Identity:Pseudonymize is true.");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                throw new InvalidOperationException("Gateway:Audit:Checkpoints:SigningKeyFile could not be read. Point it at a file that holds a base64 key.");
-            }
-            try
-            {
-                key = Convert.FromBase64String(text);
-            }
-            catch (FormatException)
-            {
-                throw new InvalidOperationException("Gateway:Audit:Checkpoints:SigningKeyFile must contain a base64 key.");
-            }
-            if (key.Length < AuditCheckpointSettings.MinSigningKeyBytes)
-            {
-                throw new InvalidOperationException("Gateway:Audit:Checkpoints:SigningKeyFile must contain a key of at least 32 bytes.");
-            }
+            pseudonymKey = ReadKey(audit.Identity.PseudonymKeyFile, contentRootPath, "Gateway:Audit:Identity:PseudonymKeyFile");
         }
 
         var archive = string.IsNullOrWhiteSpace(audit.Retention.ArchiveDirectory)
@@ -58,7 +61,40 @@ public static class AuditChainOptionsFactory
             SigningKey = key,
             SigningKeyId = audit.Checkpoints.SigningKeyId,
             ArchiveDirectory = archive,
+            Identity = new AuditIdentityOptions
+            {
+                Pseudonymize = audit.Identity.Pseudonymize,
+                PseudonymKey = pseudonymKey,
+                ClearAfterDays = audit.Identity.ClearAfterDays,
+            },
         };
+    }
+
+    private static byte[] ReadKey(string keyFile, string contentRootPath, string settingName)
+    {
+        string text;
+        try
+        {
+            text = File.ReadAllText(ResolvePath(keyFile, contentRootPath)).Trim();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"{settingName} could not be read. Point it at a file that holds a base64 key.");
+        }
+        byte[] key;
+        try
+        {
+            key = Convert.FromBase64String(text);
+        }
+        catch (FormatException)
+        {
+            throw new InvalidOperationException($"{settingName} must contain a base64 key.");
+        }
+        if (key.Length < AuditCheckpointSettings.MinSigningKeyBytes)
+        {
+            throw new InvalidOperationException($"{settingName} must contain a key of at least 32 bytes.");
+        }
+        return key;
     }
 
     private static string ResolvePath(string path, string contentRootPath) =>
