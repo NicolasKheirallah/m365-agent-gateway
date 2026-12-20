@@ -16,7 +16,9 @@ public sealed record PolicySimulationRequest(
     JsonElement? Arguments,
     string? UserObjectId,
     string? TenantId,
-    DateTimeOffset? NowUtc);
+    DateTimeOffset? NowUtc,
+    /// <summary>Entra group object IDs to evaluate as the caller's groups. Null leaves them unknown (AGW-POL-008).</summary>
+    IReadOnlyCollection<string>? UserGroups = null);
 
 public sealed record PolicySimulationResult
 {
@@ -59,7 +61,8 @@ public sealed record PolicyTrial(
     string TenantId,
     string UserObjectId,
     JsonElement Arguments,
-    DateTimeOffset NowUtc);
+    DateTimeOffset NowUtc,
+    IReadOnlyCollection<string>? UserGroups = null);
 
 /// <summary>Read-only policy simulation with no token acquisition, approval creation, or execution.</summary>
 public sealed class PolicySimulationService(
@@ -119,6 +122,11 @@ public sealed class PolicySimulationService(
             : request.UserObjectId!.Trim();
         var args = request.Arguments is { ValueKind: JsonValueKind.Object } supplied ? supplied : JsonSerializer.SerializeToElement(new { });
 
+        if (request.UserGroups is not null && !request.UserGroups.All(PolicySchema.IsGroupObjectId))
+        {
+            return Error("invalid_request", "groups must be Entra group object IDs (GUIDs).", "invalid_request");
+        }
+
         var trial = new PolicyTrial(
             agent,
             connection,
@@ -130,7 +138,8 @@ public sealed class PolicySimulationService(
             tenantId,
             userId,
             args,
-            (request.NowUtc ?? timeProvider.GetUtcNow()).ToUniversalTime());
+            (request.NowUtc ?? timeProvider.GetUtcNow()).ToUniversalTime(),
+            request.UserGroups);
         return await EvaluateTrialAsync(trial, cancellationToken);
     }
 
@@ -224,6 +233,7 @@ public sealed class PolicySimulationService(
             ResourceValue = resourceValue,
             NowUtc = trial.NowUtc,
             ConstrainedArguments = ToolConstraintArguments.Extract(tool, args),
+            UserGroups = trial.UserGroups,
         };
 
         PolicyEvaluation evaluation;

@@ -158,7 +158,9 @@ public sealed class OpaPolicyTests
     [InlineData("recipient domain satisfied")]
     [InlineData("recipient external domain not satisfied")]
     [InlineData("require approval adds approval to an allowed read")]
-    public async Task Allow_from_an_outdated_rego_policy_is_denied_when_the_document_uses_schema_v2_features(string caseName)
+    [InlineData("group allow rule matches a member")]
+    [InlineData("group deny rule applies to a member")]
+    public async Task Allow_from_an_outdated_rego_policy_is_denied_when_the_document_uses_newer_schema_features(string caseName)
     {
         // The pre-v2 Rego ignores constraints and requireApproval rules and answers with a plain allow.
         var handler = new DelegateHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

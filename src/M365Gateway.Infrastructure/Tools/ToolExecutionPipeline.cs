@@ -229,6 +229,7 @@ public sealed class ToolExecutionPipeline(
         AuthenticationMode? authMode = null;
         string? userObjectId = null;
         string? userPrincipalName = null;
+        IReadOnlyCollection<string>? userGroups = null;
         string? clientAppId = null;
         string? policyDecision = "not_evaluated";
         string? reasonCode = "not_evaluated";
@@ -480,6 +481,8 @@ public sealed class ToolExecutionPipeline(
                 userObjectId = principal.UserObjectId ?? string.Empty;
                 userPrincipalName = principal.UserPrincipalName;
                 clientAppId = principal.ClientAppId;
+                // AGW-POL-008: the caller's groups come from this user's validated token, and only from it.
+                userGroups = principal.UserGroups;
                 break;
 
             case AuthenticationMode.Application:
@@ -597,6 +600,7 @@ public sealed class ToolExecutionPipeline(
             ResourceValue = resourceValue,
             NowUtc = now,
             ConstrainedArguments = ToolConstraintArguments.Extract(tool, arguments),
+            UserGroups = userGroups,
         };
 
         PolicyDecision decision;

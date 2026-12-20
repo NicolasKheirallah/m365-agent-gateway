@@ -48,7 +48,7 @@ const dotnet = run(
 const dotnetSummary = dotnet.stdout.split('\n').find((line) => /Passed!|Failed!/.test(line)) ?? '';
 console.log(dotnetSummary.trim());
 assert(/Passed!.*Failed:\s+0/.test(dotnetSummary), 'C# policy tests did not pass');
-assert(/Passed:\s+138\b/.test(dotnetSummary), `Expected 138 Policy/OPA tests, got: ${dotnetSummary}`);
+assert(/Passed:\s+152\b/.test(dotnetSummary), `Expected 152 Policy/OPA tests, got: ${dotnetSummary}`);
 
 console.log('\n[4/4] Shared case parity summary');
 const sharedCases = (await import('node:fs')).readFileSync(path.join(root, 'tests/M365Gateway.Tests/TestSupport/PolicyTestData.cs'), 'utf8');

@@ -46,6 +46,15 @@ public sealed record PolicyRule
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, ArgumentConstraint>? Constraints { get; init; }
+
+    /// <summary>
+    /// Schema v3: Entra group object IDs (AGW-POL-008). The rule matches when the caller belongs to any listed group.
+    /// Groups come only from the validated token. When the caller's groups are unknown, an allow rule with groups never
+    /// matches, and a deny or requireApproval rule with groups does match (fail closed). Omitted when absent, so older
+    /// documents serialize as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Groups { get; init; }
 }
 
 /// <summary>
@@ -138,6 +147,13 @@ public sealed record PolicyEvaluationContext
     /// so message bodies are not sent to any policy engine). Null means none were supplied.
     /// </summary>
     public IReadOnlyDictionary<string, JsonElement>? ConstrainedArguments { get; init; }
+
+    /// <summary>
+    /// Entra group object IDs of the caller, from the validated token only (AGW-POL-008). Null means the groups are not
+    /// known: agent-key, application and mock callers, Mode A sessions, tokens without a groups claim, and group overage.
+    /// Rules that name groups fail closed against null.
+    /// </summary>
+    public IReadOnlyCollection<string>? UserGroups { get; init; }
 }
 
 public sealed record PolicyDecision
@@ -181,9 +197,24 @@ public sealed record PolicyDecision
 
 public static class PolicySchema
 {
+    /// <summary>Highest document schema version this release understands. Older engines reject newer documents.</summary>
+    public const int HighestVersion = 3;
+
+    /// <summary>
+    /// True for an Entra group object ID in its exact 36-character "D" form. Surrounding white space is refused,
+    /// which Guid.TryParse would otherwise accept.
+    /// </summary>
+    public static bool IsGroupObjectId(string? value) =>
+        value is { Length: 36 } && Guid.TryParseExact(value, "D", out _);
+
     /// <summary>Lowest schema version whose semantics this document depends on, whatever it declares.</summary>
-    public static int RequiredVersion(PolicyDocument document) =>
-        (document.Rules ?? []).Any(r => r is not null && (r.Effect == RuleEffect.RequireApproval || (r.Constraints?.Count ?? 0) > 0)) ? 2 : 1;
+    public static int RequiredVersion(PolicyDocument document)
+    {
+        var rules = (document.Rules ?? []).Where(r => r is not null).ToList();
+        if (rules.Any(r => (r.Groups?.Count ?? 0) > 0)) return 3;
+        if (rules.Any(r => r.Effect == RuleEffect.RequireApproval || (r.Constraints?.Count ?? 0) > 0)) return 2;
+        return 1;
+    }
 }
 
 public static class PolicyApprovalRules

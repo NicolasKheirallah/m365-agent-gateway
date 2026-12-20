@@ -21,6 +21,13 @@ public sealed class ValidatedEntraToken
     public required string ClientAppId { get; init; }
     public required IReadOnlySet<string> Scopes { get; init; }
     public required IReadOnlySet<string> Roles { get; init; }
+
+    /// <summary>
+    /// Group object IDs (lower-case GUIDs) from the signed groups claim (AGW-POL-008). Null when the claim is missing or
+    /// Entra signalled group overage, so membership is unknown and group rules fail closed.
+    /// </summary>
+    public IReadOnlyCollection<string>? Groups { get; init; }
+
     public required string TokenId { get; init; }
     public required DateTimeOffset ExpiresOn { get; init; }
 
@@ -262,10 +269,41 @@ public sealed class EntraTokenValidator(
             ClientAppId = clientId,
             Scopes = scopes,
             Roles = roles,
+            Groups = ReadGroups(claims),
             TokenId = tokenId,
             ExpiresOn = expiresOn,
             RawToken = rawToken,
         }, string.Empty, string.Empty);
+    }
+
+    /// <summary>
+    /// Group membership comes only from the signed token (AGW-POL-008); no Graph call is made. Entra omits the groups
+    /// claim when a user has more groups than fit in a token and signals overage instead, so overage and a missing
+    /// claim both leave membership unknown. Values that are not GUIDs are dropped, because policy only names GUIDs.
+    /// </summary>
+    private static IReadOnlyCollection<string>? ReadGroups(IDictionary<string, object> claims)
+    {
+        if (claims.ContainsKey("hasgroups") || NamesGroupsClaim(claims)) return null;
+        if (!claims.TryGetValue("groups", out var value) || value is null) return null;
+
+        return FlattenClaims(value)
+            .Select(v => Guid.TryParseExact(v, "D", out var id) ? id.ToString("D") : null)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <summary>True when Entra has moved the groups claim to a Graph endpoint (group overage).</summary>
+    private static bool NamesGroupsClaim(IDictionary<string, object> claims)
+    {
+        if (!claims.TryGetValue("_claim_names", out var names) || names is null) return false;
+        return names switch
+        {
+            JsonElement { ValueKind: JsonValueKind.Object } element => element.TryGetProperty("groups", out _),
+            IDictionary<string, object> dictionary => dictionary.ContainsKey("groups"),
+            IDictionary<string, string> strings => strings.ContainsKey("groups"),
+            _ => false,
+        };
     }
 
     private static EntraValidationResult Fail(string code, string message) => new(false, null, code, message);

@@ -24,8 +24,10 @@ an unknown engine name denies (`policy_engine_not_configured`), not falls back.
 
 ## Policy document
 
-Strict JSON, `schemaVersion: 1` or `2`. Schema 2 is required for `requireApproval` rules and for
-rule `constraints`; saving either in a version 1 document is rejected. Version 1 documents keep their
+Strict JSON, `schemaVersion: 1`, `2` or `3`. Schema 2 is required for `requireApproval` rules and for
+rule `constraints`. Schema 3 is required for rule `groups`. Saving a document whose version is lower than
+the features it uses is rejected, and so is any other version number. A version 1 or 2 engine therefore
+refuses a version 3 document instead of ignoring its group rules. Version 1 documents keep their
 previous meaning and serialization. The example is version 1:
 
 ```json
@@ -78,6 +80,12 @@ Fields and semantics:
   never grants access on its own, and a policy can add approval but never remove the structural
   approval that writes always need. An explicitly denied tool or out-of-bound attribute yields
   stable reason codes before rules.
+- **groups** (schema 3): a list of Entra group object IDs (exact GUID form). The rule matches when the caller
+  belongs to any listed group (AGW-POL-008). Groups come only from the validated Entra user token (the
+  `groups` claim); no Graph call is made. Agent-key, application, mock and Mode A callers have no token
+  groups. When the groups are unknown, because the claim is missing or Entra signalled group overage, the
+  rule fails closed: an `allow` rule with groups never matches, and a `deny` or `requireApproval` rule with
+  groups does match. Built-in and OPA engines share the same parity cases.
 - **constraints** (schema 2, allow rules only): a map from a declared tool argument to a constraint.
   Only the arguments a tool declares in the catalogue can be constrained. A rule that names an
   argument the tool does not declare does not match, so it cannot widen access.

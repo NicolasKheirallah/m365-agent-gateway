@@ -22,9 +22,9 @@ public static class PolicyValidator
         var errors = new List<string>();
         var warnings = new List<string>();
 
-        if (doc.SchemaVersion is not (1 or 2))
+        if (doc.SchemaVersion is not (1 or 2 or 3))
         {
-            errors.Add("schemaVersion must be 1 or 2.");
+            errors.Add("schemaVersion must be 1, 2 or 3.");
         }
 
         var allowedTools = doc.AllowedTools ?? [];
@@ -128,6 +128,29 @@ public static class PolicyValidator
                     errors.Add($"Rule '{rule.Id}' users must be non-empty identifiers.");
                 }
             }
+            if (rule.Groups is not null)
+            {
+                if (rule.Groups.Count == 0)
+                {
+                    errors.Add($"Rule '{rule.Id}' groups must not be empty; omit the field to match any user.");
+                }
+                if (rule.Groups.Count > 50)
+                {
+                    errors.Add($"Rule '{rule.Id}' groups may name at most 50 groups.");
+                }
+                foreach (var group in rule.Groups)
+                {
+                    // Exact "D" form only: no braces, no spaces, so the value is the same string Entra puts in the token.
+                    if (!PolicySchema.IsGroupObjectId(group))
+                    {
+                        errors.Add($"Rule '{rule.Id}' groups must be Entra group object IDs (GUIDs).");
+                    }
+                }
+                if (rule.Groups.Any(g => g is not null) && DuplicateValues(rule.Groups.Where(g => g is not null).Select(g => g.ToLowerInvariant()).ToList()))
+                {
+                    errors.Add($"Rule '{rule.Id}' groups contains duplicate entries.");
+                }
+            }
             foreach (var prefix in rule.ResourcePrefixes ?? [])
             {
                 if (string.IsNullOrWhiteSpace(prefix) || prefix.Length > 256 || prefix.Contains('*'))
@@ -155,15 +178,19 @@ public static class PolicyValidator
                 (rule.AuthModes ?? []).Count == 0 && (rule.RiskLevels ?? []).Count == 0 &&
                 (rule.DataSensitivities ?? []).Count == 0 && (rule.Tenants ?? []).Count == 0 &&
                 (rule.Users ?? []).Count == 0 && (rule.ResourcePrefixes ?? []).Count == 0 &&
-                (rule.TimeWindowsUtc ?? []).Count == 0)
+                (rule.TimeWindowsUtc ?? []).Count == 0 && (rule.Groups ?? []).Count == 0)
             {
                 warnings.Add($"Deny rule '{rule.Id}' is unconditional and denies every tool allowed by this policy.");
             }
         }
 
-        if (doc.SchemaVersion == 1 && PolicySchema.RequiredVersion(doc) > 1)
+        var requiredVersion = PolicySchema.RequiredVersion(doc);
+        if (doc.SchemaVersion < requiredVersion)
         {
-            errors.Add("Rules that use constraints or requireApproval require schemaVersion 2.");
+            // Older engines must reject these documents rather than ignore the rules they do not understand.
+            errors.Add(requiredVersion == 3
+                ? "Rules that use groups require schemaVersion 3."
+                : "Rules that use constraints or requireApproval require schemaVersion 2.");
         }
 
         var effectiveTools = ToolCatalog.All

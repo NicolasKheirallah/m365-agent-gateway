@@ -224,6 +224,11 @@ public sealed class BuiltInPolicyEvaluator : IPolicyEngine
             matches = false;
             unmet?.Add(new PolicyUnmetCondition("users", JoinList(rule.Users), c.UserObjectId));
         }
+        if (!IsEmpty(rule.Groups) && !GroupsMatch(c, rule))
+        {
+            matches = false;
+            unmet?.Add(new PolicyUnmetCondition("groups", JoinList(rule.Groups), c.UserGroups is null ? "(unknown)" : JoinList(c.UserGroups)));
+        }
 
         if (!IsEmpty(rule.ResourcePrefixes))
         {
@@ -249,6 +254,17 @@ public sealed class BuiltInPolicyEvaluator : IPolicyEngine
         }
 
         return matches;
+    }
+
+    /// <summary>
+    /// Group targeting (AGW-POL-008). When the caller's groups are unknown, an allow rule with groups never matches, and a
+    /// deny or requireApproval rule with groups does match. An unknown caller is therefore refused or sent to approval,
+    /// and a group rule never admits it.
+    /// </summary>
+    private static bool GroupsMatch(PolicyEvaluationContext c, PolicyRule rule)
+    {
+        if (c.UserGroups is null) return rule.Effect != RuleEffect.Allow;
+        return rule.Groups!.Any(g => c.UserGroups.Any(u => string.Equals(g, u, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static bool TimeWindowMatches(TimeWindowUtc window, DateTimeOffset nowUtc)

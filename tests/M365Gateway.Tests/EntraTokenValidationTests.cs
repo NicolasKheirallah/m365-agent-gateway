@@ -67,6 +67,50 @@ public sealed class EntraTokenValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task Group_object_ids_are_read_from_the_validated_token_normalised_and_without_non_guid_values()
+    {
+        var token = _authority.CreateToken(TenantA, Audience, Client, extraClaims: new Dictionary<string, object>
+        {
+            ["groups"] = new[] { "AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA", "11111111-2222-4333-8444-555555555555", "eng-team" },
+        });
+
+        var result = await Validate(token);
+
+        Assert.True(result.Success, result.ErrorCode);
+        Assert.Equal(
+            new[] { "11111111-2222-4333-8444-555555555555", "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa" },
+            result.Token!.Groups!.OrderBy(g => g, StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task Token_without_a_groups_claim_leaves_groups_unknown()
+    {
+        var result = await Validate(_authority.CreateToken(TenantA, Audience, Client));
+
+        Assert.True(result.Success, result.ErrorCode);
+        Assert.Null(result.Token!.Groups);
+    }
+
+    [Fact]
+    public async Task Groups_overage_leaves_groups_unknown_even_when_a_partial_groups_claim_is_present()
+    {
+        var token = _authority.CreateToken(TenantA, Audience, Client, extraClaims: new Dictionary<string, object>
+        {
+            ["groups"] = new[] { "11111111-2222-4333-8444-555555555555" },
+            ["_claim_names"] = new Dictionary<string, string> { ["groups"] = "src1" },
+            ["_claim_sources"] = new Dictionary<string, object>
+            {
+                ["src1"] = new Dictionary<string, string> { ["endpoint"] = "https://graph.microsoft.com/v1.0/users/user-object-id-1/getMemberObjects" },
+            },
+        });
+
+        var result = await Validate(token);
+
+        Assert.True(result.Success, result.ErrorCode);
+        Assert.Null(result.Token!.Groups);
+    }
+
+    [Fact]
     public async Task Forged_token_signed_by_an_unknown_key_is_rejected()
     {
         using var attackerKey = RSA.Create(2048);

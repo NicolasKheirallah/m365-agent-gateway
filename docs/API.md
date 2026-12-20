@@ -606,6 +606,15 @@ Not covered by review: policy delete and disable (the gateway has no such endpoi
 
 `GET /policy-changes/{id}` returns the change and a `diff`. For a policy update the diff compares the current document with the proposed one. For a create it compares `{}` with the proposed document. For an agent move it compares the agent's current assignment with the proposed assignment.
 
+### Entra group targeting (AGW-POL-008)
+
+A policy rule may name Entra groups with `groups`, a non-empty list of group object IDs in GUID form (schema version 3; see POLICY_ENGINE.md). Membership is read only from the signed `groups` claim of the caller's Entra user token. The gateway makes no Graph call to resolve it.
+
+- A user whose token has no `groups` claim, or whose token signals group overage, has unknown groups. An allow rule with `groups` then does not match, and a deny or `requireApproval` rule with `groups` does match (fail closed). Agent-key and application calls never have token groups.
+- Group IDs in the token that are not GUIDs are ignored. Rules name GUIDs only, so such values cannot match.
+- `POST /policies/simulate` accepts an optional `groups` array of GUIDs to evaluate as the caller's groups. Omitting it leaves the groups unknown, as a real agent-key call would. Non-GUID values are refused with `invalid_request`.
+- Policy documents with `groups` are refused unless `schemaVersion` is 3.
+
 ### Decision explanations (AGW-POL-009)
 
 `POST /policies/simulate` returns `explanation` next to the decision. It is for administrator simulation only. No runtime response, including MCP tool results and denials, contains it; agents see the same `policy_denied` envelope as before.

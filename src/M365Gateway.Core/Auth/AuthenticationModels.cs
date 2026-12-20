@@ -75,6 +75,12 @@ public sealed class GatewayPrincipal
     public string? CredentialId { get; init; }
 
     /// <summary>
+    /// Entra group object IDs from the validated user token (AGW-POL-008). Null when the token did not carry them
+    /// (missing claim or overage) or the caller is not a user token. Never read from Graph.
+    /// </summary>
+    public IReadOnlyCollection<string>? UserGroups { get; init; }
+
+    /// <summary>
     /// The validated incoming user assertion, held only for a server-side OBO exchange.
     /// Never serialize, log, or return this value.
     /// </summary>

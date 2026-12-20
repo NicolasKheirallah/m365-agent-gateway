@@ -516,6 +516,7 @@ public sealed class GatewayAuthenticationHandler(
             TokenId = validated.TokenId,
             CredentialId = validated.TokenId,
             IncomingUserAssertion = validated.RawToken,
+            UserGroups = validated.Groups,
         };
         await TouchAgentLastUsedAsync(agent);
         return Success(principal,

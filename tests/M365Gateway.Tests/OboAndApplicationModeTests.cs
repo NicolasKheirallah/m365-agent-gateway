@@ -296,6 +296,95 @@ public sealed class OboAndApplicationModeTests
     }
 
     [Fact]
+    public async Task Entra_group_rule_admits_members_and_fails_closed_for_other_and_unknown_groups()
+    {
+        const string engineering = "11111111-1111-1111-1111-111111111111";
+        const string finance = "22222222-2222-2222-2222-222222222222";
+        var f = CreateFixture();
+        using var _ = f.Factory;
+        try
+        {
+            var reg = await CreateGraphRegistrationAsync(f.Factory, TenantA, AuthenticationMode.OnBehalfOf, ["m365_user_profile"], TestGatewayFactory.TestClientId);
+            using (var scope = f.Factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<M365Gateway.Infrastructure.Data.GatewayDbContext>();
+                var policy = await db.Policies.FindAsync(reg.PolicyId);
+                policy!.DocumentJson = JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 3,
+                    description = "Group-targeted fixture policy",
+                    allowedTools = new[] { "m365_user_profile" },
+                    deniedTools = Array.Empty<string>(),
+                    allowedTenants = new[] { TenantA },
+                    allowedAuthModes = new[] { "OnBehalfOf" },
+                    rules = new[]
+                    {
+                        new { id = "allow-engineering-reads", effect = "allow", tools = new[] { "m365_user_profile" }, operations = new[] { "read" }, groups = new[] { engineering } },
+                    },
+                    rateLimits = new Dictionary<string, int> { ["read"] = 60, ["search"] = 30, ["write"] = 5 },
+                    approvalTtlMinutes = 15,
+                }, JsonOptions);
+                await db.SaveChangesAsync();
+            }
+
+            string Token(string[]? groups) => f.Authority.CreateToken(
+                TenantA,
+                TestGatewayFactory.TestAudience,
+                TestGatewayFactory.TestClientId,
+                objectId: "user-obo-1",
+                scope: "access_as_user",
+                extraClaims: groups is null ? null : new Dictionary<string, object> { ["groups"] = groups });
+
+            await using (var member = await ConnectWithBearerAsync(f.Factory, Token([engineering])))
+            {
+                var allowed = await CallAsync(member, "m365_user_profile");
+                Assert.True(allowed.Envelope.Ok, allowed.Text);
+            }
+
+            await using (var other = await ConnectWithBearerAsync(f.Factory, Token([finance])))
+            {
+                var denied = await CallAsync(other, "m365_user_profile");
+                Assert.False(denied.Envelope.Ok);
+                Assert.Equal("policy_denied", denied.Envelope.Error?.Code);
+                Assert.Equal("no_matching_allow_rule", denied.Envelope.Error?.Details?["reasonCode"]);
+            }
+
+            await using (var unknown = await ConnectWithBearerAsync(f.Factory, Token(null)))
+            {
+                var denied = await CallAsync(unknown, "m365_user_profile");
+                Assert.False(denied.Envelope.Ok);
+                Assert.Equal("policy_denied", denied.Envelope.Error?.Code);
+                Assert.Equal("no_matching_allow_rule", denied.Envelope.Error?.Details?["reasonCode"]);
+            }
+
+            // The administrator simulator takes groups as an input. Without them the groups are unknown and the call is refused.
+            using var admin = f.Factory.CreateAdminClient();
+            async Task<bool> SimulateAsync(string[]? groups)
+            {
+                using var response = await admin.PostAsJsonAsync("/api/admin/policies/simulate", new
+                {
+                    agentId = reg.AgentId,
+                    tool = "m365_user_profile",
+                    userObjectId = "user-obo-1",
+                    tenantId = TenantA,
+                    groups,
+                });
+                var text = await response.Content.ReadAsStringAsync();
+                Assert.True(response.IsSuccessStatusCode, text);
+                using var document = JsonDocument.Parse(text);
+                return document.RootElement.GetProperty("allowed").GetBoolean();
+            }
+            Assert.True(await SimulateAsync([engineering]));
+            Assert.False(await SimulateAsync([finance]));
+            Assert.False(await SimulateAsync(null));
+        }
+        finally
+        {
+            f.Authority.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Invalid_audience_signature_expiry_and_unregistered_tenant_tokens_are_rejected_at_mcp_ingress()
     {
         var f = CreateFixture();

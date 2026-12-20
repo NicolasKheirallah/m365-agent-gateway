@@ -189,6 +189,8 @@ public sealed class SimulatePolicyRequest
     public string? UserObjectId { get; set; }
     public string? TenantId { get; set; }
     public DateTimeOffset? NowUtc { get; set; }
+    /// <summary>Entra group object IDs to simulate for the caller (AGW-POL-008). Omit to leave the groups unknown.</summary>
+    public string[]? Groups { get; set; }
 }
 
 public sealed record PolicyView(

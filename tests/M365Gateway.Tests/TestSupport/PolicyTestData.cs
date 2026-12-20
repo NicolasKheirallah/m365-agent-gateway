@@ -229,6 +229,26 @@ public static class PolicyTestData
         Add("deny rule still beats require approval", ToolContext("m365_user_profile", new { }, [new PolicyRule { Id = "deny-profile", Effect = RuleEffect.Deny, Tools = ["m365_user_profile"] }, AllowReads(), ProfileReview()]), PolicyOutcome.Deny, "denied_by_rule", "deny-profile");
         Add("require approval alone grants no access", ToolContext("m365_user_profile", new { }, [ProfileReview()]), PolicyOutcome.Deny, "no_matching_allow_rule");
         Add("require approval for another tool is ignored", ToolContext("m365_user_profile", new { }, [AllowReads(), new PolicyRule { Id = "review-search", Effect = RuleEffect.RequireApproval, Tools = ["m365_search_files"] }]), PolicyOutcome.Allow, "allowed", "allow-reads");
+
+        // Schema v3: Entra group targeting (AGW-POL-008). Groups come only from the validated token. Unknown groups (null)
+        // fail closed: an allow rule with groups never matches, and a deny or requireApproval rule with groups matches.
+        const string Engineering = "11111111-1111-1111-1111-111111111111";
+        const string Finance = "22222222-2222-2222-2222-222222222222";
+        var engineeringReads = AllowReads("allow-engineering") with { Groups = [Engineering] };
+        var denyEngineering = new PolicyRule { Id = "deny-engineering", Effect = RuleEffect.Deny, Groups = [Engineering] };
+        var approvalEngineering = new PolicyRule { Id = "approval-engineering", Effect = RuleEffect.RequireApproval, Groups = [Engineering] };
+        Add("group allow rule matches a member", b with { UserGroups = [Engineering], Policy = b.Policy with { Rules = [engineeringReads] } }, PolicyOutcome.Allow, "allowed", "allow-engineering");
+        Add("group allow rule matches a member case-insensitively", b with { UserGroups = [Engineering.ToUpperInvariant()], Policy = b.Policy with { Rules = [engineeringReads] } }, PolicyOutcome.Allow, "allowed", "allow-engineering");
+        Add("group allow rule does not match a non-member", b with { UserGroups = [Finance], Policy = b.Policy with { Rules = [engineeringReads] } }, PolicyOutcome.Deny, "no_matching_allow_rule");
+        Add("group allow rule does not match a caller with no groups", b with { UserGroups = [], Policy = b.Policy with { Rules = [engineeringReads] } }, PolicyOutcome.Deny, "no_matching_allow_rule");
+        Add("group allow rule fails closed when groups are unknown", b with { UserGroups = null, Policy = b.Policy with { Rules = [engineeringReads] } }, PolicyOutcome.Deny, "no_matching_allow_rule");
+        Add("group deny rule applies to a member", b with { UserGroups = [Engineering], Policy = b.Policy with { Rules = [AllowReads(), denyEngineering] } }, PolicyOutcome.Deny, "denied_by_rule", "deny-engineering");
+        Add("group deny rule ignores a non-member", b with { UserGroups = [Finance], Policy = b.Policy with { Rules = [AllowReads(), denyEngineering] } }, PolicyOutcome.Allow, "allowed", "allow-reads");
+        Add("group deny rule fails closed when groups are unknown", b with { UserGroups = null, Policy = b.Policy with { Rules = [AllowReads(), denyEngineering] } }, PolicyOutcome.Deny, "denied_by_rule", "deny-engineering");
+        Add("group require approval applies to a member", b with { UserGroups = [Engineering], Policy = b.Policy with { Rules = [AllowReads(), approvalEngineering] } }, PolicyOutcome.RequireApproval, "approval_required_by_rule", "approval-engineering");
+        Add("group require approval ignores a non-member", b with { UserGroups = [Finance], Policy = b.Policy with { Rules = [AllowReads(), approvalEngineering] } }, PolicyOutcome.Allow, "allowed", "allow-reads");
+        Add("group require approval fails closed when groups are unknown", b with { UserGroups = null, Policy = b.Policy with { Rules = [AllowReads(), approvalEngineering] } }, PolicyOutcome.RequireApproval, "approval_required_by_rule", "approval-engineering");
+        Add("unknown groups leave an unconstrained allow rule in force", b with { UserGroups = null, Policy = b.Policy with { Rules = [engineeringReads, AllowReads("allow-any")] } }, PolicyOutcome.Allow, "allowed", "allow-any");
         return cases;
     }
 }

@@ -58,6 +58,8 @@ public static class PolicyEvaluationInput
             tenantId = c.TenantId,
             userObjectId = c.UserObjectId,
             resourceValue = c.ResourceValue,
+            // Entra group object IDs from the validated token. Null (unknown) is sent as JSON null, never as an empty list.
+            userGroups = c.UserGroups?.ToArray(),
             nowUtc = c.NowUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
             nowTimeUtc = FormatTimeUtc(c.NowUtc),
             // Values of declared constrainable arguments only; message bodies never leave the gateway.

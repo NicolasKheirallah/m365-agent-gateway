@@ -966,7 +966,8 @@ public static class AdminEndpoints
             request.Arguments,
             request.UserObjectId,
             request.TenantId,
-            request.NowUtc), ct);
+            request.NowUtc,
+            request.Groups), ct);
         return Results.Ok(result);
     }
 
