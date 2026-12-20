@@ -48,7 +48,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         ILogger<GraphMicrosoft365Provider> logger,
         PaginationCursorService cursors,
         IOptions<GatewaySettings>? settings = null)
-        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token), settings?.Value.FileText, settings?.Value.FileWrite, settings?.Value.MailBody)
+        : this(timeProvider, logger, cursors, new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token), settings?.Value.FileText, settings?.Value.FileWrite, settings?.Value.MailBody)
     {
     }
 
@@ -162,6 +162,9 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_read_file_text" => await ReadFileTextAsync(graph, retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
                 "m365_upload_text_file" => await UploadTextFileAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
                 "m365_read_mail_body" => await ReadMailBodyAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
+                "m365_list_file_versions" => await ListFileVersionsAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
+                "m365_create_mail_draft" => await CreateMailDraftAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
+                "m365_list_chat_messages" => await ListChatMessagesAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -174,7 +177,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         {
             logger.LogWarning("Microsoft Graph request failed with status {StatusCode} for operation {Operation} (Graph request-id {GraphRequestId}).",
                 ex.ResponseStatusCode, identity.Operation, trace.RequestId ?? "none");
-            throw Failure(MapGraphError(ex.ResponseStatusCode), trace);
+            throw Failure(MapGraphError(ex.ResponseStatusCode, ExtractGraphErrorCode(ex)), trace);
         }
         catch (HttpRequestException ex)
         {
@@ -1367,18 +1370,58 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     private static string? NormalizeMimeType(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Split(';')[0].Trim().ToLowerInvariant();
 
-    private static ProviderException MapGraphError(int? statusCode) => statusCode switch
+    internal static string? ExtractGraphErrorCode(ApiException ex)
     {
-        400 or 422 => new ProviderException("invalid_arguments", "Microsoft Graph rejected the request as invalid."),
-        401 => new ProviderException("downstream_authentication_failed", "Microsoft Graph rejected the downstream credential."),
-        403 => new ProviderException("permission_denied", "Microsoft Graph denied access to this resource."),
-        404 => new ProviderException("not_found", "The requested resource was not found."),
-        408 => new ProviderException("provider_timeout", "Microsoft Graph timed out.", transient: true),
-        409 => new ProviderException("provider_conflict", "Microsoft Graph reported a conflict."),
-        429 => new ProviderException("throttled", "Microsoft Graph throttled the request. Retry later; writes are never retried automatically.", transient: true),
-        >= 500 => new ProviderException("provider_unavailable", "Microsoft Graph is temporarily unavailable.", transient: true),
-        _ => new ProviderException("provider_error", "Microsoft Graph could not complete the operation."),
-    };
+        if (ex is Microsoft.Graph.Models.ODataErrors.ODataError odata && odata.Error is not null)
+        {
+            if (odata.Error.InnerError?.AdditionalData is not null &&
+                odata.Error.InnerError.AdditionalData.TryGetValue("code", out var innerObj) &&
+                innerObj is string innerCode && !string.IsNullOrWhiteSpace(innerCode))
+            {
+                return innerCode.Trim();
+            }
+            if (!string.IsNullOrWhiteSpace(odata.Error.Code)) return odata.Error.Code.Trim();
+        }
+        return null;
+    }
+
+    internal static ProviderException MapGraphError(int? statusCode, string? graphErrorCode = null)
+    {
+        if (!string.IsNullOrWhiteSpace(graphErrorCode))
+        {
+            var mapped = graphErrorCode.Trim() switch
+            {
+                "Authorization_RequestDenied" or "AccessDenied" or "ErrorAccessDenied" or "accessDenied" =>
+                    new ProviderException("permission_denied", "Microsoft Graph denied access to this resource."),
+                "ItemNotFound" or "ErrorItemNotFound" or "ResourceNotFound" or "itemNotFound" or "ErrorInvalidUser" =>
+                    new ProviderException("not_found", "The requested resource was not found."),
+                "InvalidAuthenticationToken" or "TokenExpired" or "unauthenticated" =>
+                    new ProviderException("downstream_authentication_failed", "Microsoft Graph rejected the downstream credential."),
+                "TooManyRequests" or "ActivityLimitReached" or "activityLimitReached" or "ApplicationThrottled" =>
+                    new ProviderException("throttled", "Microsoft Graph throttled the request. Retry later; writes are never retried automatically.", transient: true),
+                "MailboxNotEnabledForRESTAPI" or "MailboxNotSupportedForRESTAPI" =>
+                    new ProviderException("mailbox_not_enabled", "The target mailbox is not enabled for Microsoft Graph REST access."),
+                "ErrorInvalidIdMalformed" or "invalidRequest" or "BadRequest" =>
+                    new ProviderException("invalid_arguments", "Microsoft Graph rejected the request as invalid."),
+                "NameAlreadyExists" or "nameAlreadyExists" =>
+                    new ProviderException("provider_conflict", "Microsoft Graph reported a conflict with an existing resource."),
+                _ => null,
+            };
+            if (mapped is not null) return mapped;
+        }
+        return statusCode switch
+        {
+            400 or 422 => new ProviderException("invalid_arguments", "Microsoft Graph rejected the request as invalid."),
+            401 => new ProviderException("downstream_authentication_failed", "Microsoft Graph rejected the downstream credential."),
+            403 => new ProviderException("permission_denied", "Microsoft Graph denied access to this resource."),
+            404 => new ProviderException("not_found", "The requested resource was not found."),
+            408 => new ProviderException("provider_timeout", "Microsoft Graph timed out.", transient: true),
+            409 => new ProviderException("provider_conflict", "Microsoft Graph reported a conflict."),
+            429 => new ProviderException("throttled", "Microsoft Graph throttled the request. Retry later; writes are never retried automatically.", transient: true),
+            >= 500 => new ProviderException("provider_unavailable", "Microsoft Graph is temporarily unavailable.", transient: true),
+            _ => new ProviderException("provider_error", "Microsoft Graph could not complete the operation."),
+        };
+    }
 
     private static JsonElement ToElement(object value) => JsonSerializer.SerializeToElement(value, JsonOptions);
 
@@ -1491,6 +1534,131 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     {
         if (end <= start) throw Invalid("end must be after start.");
         if (end - start > TimeSpan.FromDays(90)) throw Invalid("The requested time range must not exceed 90 days.");
+    }
+
+    private static async Task<JsonElement> ListFileVersionsAsync(
+        HttpMessageInvoker invoker,
+        string baseUrl,
+        string accessToken,
+        JsonElement arguments,
+        CancellationToken cancellationToken)
+    {
+        var itemId = RequiredPathId(arguments, "item_id");
+        var driveId = OptionalString(arguments, "drive_id");
+        var top = OptionalTop(arguments, 10);
+        var path = string.IsNullOrWhiteSpace(driveId)
+            ? $"{baseUrl}/me/drive/items/{Uri.EscapeDataString(itemId)}/versions?$top={top}"
+            : $"{baseUrl}/drives/{Uri.EscapeDataString(driveId)}/items/{Uri.EscapeDataString(itemId)}/versions?$top={top}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await invoker.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw MapGraphError((int)response.StatusCode);
+        }
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        var versions = new List<object>();
+        if (doc.RootElement.TryGetProperty("value", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var v in arr.EnumerateArray().Take(top))
+            {
+                string? modifiedBy = null;
+                if (v.TryGetProperty("lastModifiedBy", out var lmb) && lmb.TryGetProperty("user", out var u) && u.TryGetProperty("displayName", out var dn))
+                {
+                    modifiedBy = dn.GetString();
+                }
+                versions.Add(new
+                {
+                    id = v.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "",
+                    lastModifiedDateTime = v.TryGetProperty("lastModifiedDateTime", out var dtEl) ? dtEl.GetString() ?? "" : "",
+                    size = v.TryGetProperty("size", out var szEl) && szEl.TryGetInt64(out var sz) ? (long?)sz : null,
+                    modifiedBy,
+                });
+            }
+        }
+        return JsonSerializer.SerializeToElement(new { itemId, versions }, JsonOptions);
+    }
+
+    private static async Task<JsonElement> CreateMailDraftAsync(
+        HttpMessageInvoker invoker,
+        string baseUrl,
+        string accessToken,
+        JsonElement arguments,
+        CancellationToken cancellationToken)
+    {
+        var recipients = RequiredStringArray(arguments, "to");
+        var subject = RequiredString(arguments, "subject");
+        var body = RequiredString(arguments, "body");
+        var payload = new
+        {
+            subject,
+            body = new { contentType = "Text", content = body },
+            toRecipients = recipients.Select(address => new { emailAddress = new { address } }).ToArray(),
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/me/messages")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await invoker.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw MapGraphError((int)response.StatusCode);
+        }
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        var root = doc.RootElement;
+        return JsonSerializer.SerializeToElement(new
+        {
+            id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "",
+            isDraft = !root.TryGetProperty("isDraft", out var draftEl) || draftEl.ValueKind != JsonValueKind.False,
+            webLink = root.TryGetProperty("webLink", out var wlEl) ? wlEl.GetString() : null,
+            createdDateTime = root.TryGetProperty("createdDateTime", out var dtEl) ? dtEl.GetString() ?? "" : "",
+        }, JsonOptions);
+    }
+
+    private static async Task<JsonElement> ListChatMessagesAsync(
+        HttpMessageInvoker invoker,
+        string baseUrl,
+        string accessToken,
+        JsonElement arguments,
+        CancellationToken cancellationToken)
+    {
+        var chatId = RequiredPathId(arguments, "chat_id");
+        var top = OptionalTop(arguments, 10);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/me/chats/{Uri.EscapeDataString(chatId)}/messages?$top={top}");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await invoker.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw MapGraphError((int)response.StatusCode);
+        }
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        var messages = new List<object>();
+        if (doc.RootElement.TryGetProperty("value", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var m in arr.EnumerateArray().Take(top))
+            {
+                string? from = null;
+                if (m.TryGetProperty("from", out var f) && f.ValueKind == JsonValueKind.Object && f.TryGetProperty("user", out var u) && u.TryGetProperty("displayName", out var dn))
+                {
+                    from = dn.GetString();
+                }
+                var preview = "";
+                if (m.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.Object && b.TryGetProperty("content", out var c))
+                {
+                    preview = c.GetString() ?? "";
+                    if (preview.Length > 500) preview = preview[..500];
+                }
+                messages.Add(new
+                {
+                    id = m.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "",
+                    createdDateTime = m.TryGetProperty("createdDateTime", out var dtEl) ? dtEl.GetString() ?? "" : "",
+                    from,
+                    bodyPreview = preview,
+                });
+            }
+        }
+        return JsonSerializer.SerializeToElement(new { chatId, messages }, JsonOptions);
     }
 
     private static ProviderException Invalid(string message) => new("invalid_arguments", message);

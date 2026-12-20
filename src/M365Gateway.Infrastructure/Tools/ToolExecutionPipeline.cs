@@ -616,7 +616,11 @@ public sealed class ToolExecutionPipeline(
         PolicyDecision decision;
         try
         {
+            using var policySpan = GatewayTelemetry.ActivitySource.StartActivity("tool.policy");
+            policySpan?.SetTag("gateway.policy_engine", policyEngine.Name);
+            policySpan?.SetTag("gateway.tool", tool.Name);
             decision = await policyEngine.EvaluateAsync(evaluationContext, cancellationToken);
+            policySpan?.SetTag("gateway.policy_outcome", decision.Outcome.ToString().ToLowerInvariant());
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -644,6 +648,22 @@ public sealed class ToolExecutionPipeline(
             return await FinishAsync(
                 ToolResultStatuses.Denied,
                 new ToolError("recipient_domain_not_allowed", "One or more email recipients are outside the domains allowed by gateway policy.", "policy", new Dictionary<string, string> { ["reasonCode"] = reasonCode }),
+                null, null, "gateway", false, null, "denied");
+        }
+
+        // 5c. Optional Sites.Selected pre-call site allowlist (AGW-SPO-003).
+        if (connection.UsesSitesSelected &&
+            settings.Value.SharePoint.SelectedSiteIds is { Length: > 0 } allowedSites &&
+            arguments.TryGetProperty("site_id", out var siteIdEl) &&
+            siteIdEl.ValueKind == JsonValueKind.String &&
+            !string.IsNullOrWhiteSpace(siteIdEl.GetString()) &&
+            !allowedSites.Any(s => string.Equals(s.Trim(), siteIdEl.GetString()!.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            policyDecision = "deny";
+            reasonCode = "site_not_in_selected_allowlist";
+            return await FinishAsync(
+                ToolResultStatuses.Denied,
+                new ToolError("site_not_in_selected_allowlist", "The requested SharePoint site is not in the configured Gateway:SharePoint:SelectedSiteIds allowlist.", "policy", new Dictionary<string, string> { ["reasonCode"] = reasonCode }),
                 null, null, "gateway", false, null, "denied");
         }
 
@@ -687,8 +707,15 @@ public sealed class ToolExecutionPipeline(
         ApprovalEntity? approvedToConsume = null;
         string canonicalJson = string.Empty;
         ApprovalBinding? binding = null;
+        // End-to-end deadline budget covering policy, approval, token acquisition and provider call (AGW-FND-010).
+        using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadlineCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(tool.TimeoutSeconds + 15, 10, 150)));
+        var budgetToken = deadlineCts.Token;
+
         if (requiresApproval)
         {
+            using var approvalSpan = GatewayTelemetry.ActivitySource.StartActivity("tool.approval");
+            approvalSpan?.SetTag("gateway.tool", tool.Name);
             policyDecision = "require_approval";
             var canonical = ApprovalCanonicalizer.Canonicalize(arguments);
             canonicalJson = canonical.Json;
@@ -696,13 +723,13 @@ public sealed class ToolExecutionPipeline(
                 agent.Id, policy.Id, policy.Version, connection.Id, connection.TenantId, userObjectId!,
                 clientAppId!, authMode.Value, tool.Name, tool.Version, canonical.Hash);
 
-            approvedToConsume = await approvals.FindApprovedForExecutionAsync(binding, cancellationToken);
+            approvedToConsume = await approvals.FindApprovedForExecutionAsync(binding, budgetToken);
             if (approvedToConsume is null)
             {
                 ApprovalEntity pending;
                 try
                 {
-                    pending = await approvals.CreatePendingAsync(binding, canonicalJson, document.ApprovalTtlMinutes, correlation, cancellationToken, tool.Risk);
+                    pending = await approvals.CreatePendingAsync(binding, canonicalJson, document.ApprovalTtlMinutes, correlation, budgetToken, tool.Risk);
                 }
                 catch (ApprovalCapacityExceededException)
                 {
@@ -729,68 +756,72 @@ public sealed class ToolExecutionPipeline(
         var requiredPermissions = tool.RequiredPermissionsFor(authMode.Value, connection.UsesSitesSelected);
         DownstreamCredential? downstream = null;
         HashSet<string> granted = new(StringComparer.OrdinalIgnoreCase);
-        switch (authMode.Value)
+        using (var tokenSpan = GatewayTelemetry.ActivitySource.StartActivity("tool.token"))
         {
-            case AuthenticationMode.MockDelegated:
-                granted = ParseStringSet(connection.SimulatedDelegatedPermissionsJson);
-                downstream = new DownstreamCredential
-                {
-                    AccessToken = "synthetic-no-token",
-                    ExpiresOn = timeProvider.GetUtcNow().AddMinutes(5),
-                    IsSynthetic = true,
-                    GrantedScopes = granted,
-                };
-                break;
+            tokenSpan?.SetTag("gateway.auth_mode", authMode.Value.ToString());
+            switch (authMode.Value)
+            {
+                case AuthenticationMode.MockDelegated:
+                    granted = ParseStringSet(connection.SimulatedDelegatedPermissionsJson);
+                    downstream = new DownstreamCredential
+                    {
+                        AccessToken = "synthetic-no-token",
+                        ExpiresOn = timeProvider.GetUtcNow().AddMinutes(5),
+                        IsSynthetic = true,
+                        GrantedScopes = granted,
+                    };
+                    break;
 
-            case AuthenticationMode.OnBehalfOf:
-                var obo = await onBehalfOfTokens.ExchangeAsync(connection.Id, principal.IncomingUserAssertion!, requiredPermissions, cancellationToken);
-                if (!obo.Success || obo.Credential is null)
-                {
-                    return await DownstreamFailureAsync(obo.ErrorCode, obo.SafeMessage, "delegated");
-                }
-                downstream = obo.Credential;
-                granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                break;
+                case AuthenticationMode.OnBehalfOf:
+                    var obo = await onBehalfOfTokens.ExchangeAsync(connection.Id, principal.IncomingUserAssertion!, requiredPermissions, budgetToken);
+                    if (!obo.Success || obo.Credential is null)
+                    {
+                        return await DownstreamFailureAsync(obo.ErrorCode, obo.SafeMessage, "delegated");
+                    }
+                    downstream = obo.Credential;
+                    granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    break;
 
-            case AuthenticationMode.Application:
-                var app = await applicationTokens.AcquireAsync(connection.Id, requiredPermissions, cancellationToken);
-                if (!app.Success || app.Credential is null)
-                {
-                    return await DownstreamFailureAsync(app.ErrorCode, app.SafeMessage, "application");
-                }
-                downstream = app.Credential;
-                granted = downstream.GrantedRoles.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                break;
+                case AuthenticationMode.Application:
+                    var app = await applicationTokens.AcquireAsync(connection.Id, requiredPermissions, budgetToken);
+                    if (!app.Success || app.Credential is null)
+                    {
+                        return await DownstreamFailureAsync(app.ErrorCode, app.SafeMessage, "application");
+                    }
+                    downstream = app.Credential;
+                    granted = downstream.GrantedRoles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    break;
 
-            case AuthenticationMode.Delegated:
-                if (principal.CredentialKind != CredentialKind.DelegatedSession || string.IsNullOrWhiteSpace(principal.SessionId))
-                {
-                    reasonCode = "delegated_session_unavailable";
-                    return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("delegated_session_unavailable", "A valid interactive delegated session is required; no application fallback was attempted."), null, null, "gateway", false, null, "authentication_error");
-                }
-                var delegated = await delegatedTokens.AcquireAsync(connection.Id, principal.SessionId, requiredPermissions, cancellationToken);
-                if (!delegated.Success || delegated.Credential is null)
-                {
-                    return await DownstreamFailureAsync(delegated.ErrorCode, delegated.SafeMessage, "delegated");
-                }
-                downstream = delegated.Credential;
-                granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                break;
+                case AuthenticationMode.Delegated:
+                    if (principal.CredentialKind != CredentialKind.DelegatedSession || string.IsNullOrWhiteSpace(principal.SessionId))
+                    {
+                        reasonCode = "delegated_session_unavailable";
+                        return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("delegated_session_unavailable", "A valid interactive delegated session is required; no application fallback was attempted."), null, null, "gateway", false, null, "authentication_error");
+                    }
+                    var delegated = await delegatedTokens.AcquireAsync(connection.Id, principal.SessionId, requiredPermissions, budgetToken);
+                    if (!delegated.Success || delegated.Credential is null)
+                    {
+                        return await DownstreamFailureAsync(delegated.ErrorCode, delegated.SafeMessage, "delegated");
+                    }
+                    downstream = delegated.Credential;
+                    granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    break;
 
-            case AuthenticationMode.WorkIqDelegated:
-                // AGW-WIQ-001: the exchange requests only the fixed Work IQ scope. No Graph scope is requested on this path.
-                var workIq = await workIqTokens.ExchangeAsync(connection.Id, principal.IncomingUserAssertion!, cancellationToken);
-                if (!workIq.Success || workIq.Credential is null)
-                {
-                    return await DownstreamFailureAsync(workIq.ErrorCode, workIq.SafeMessage, "delegated");
-                }
-                downstream = workIq.Credential;
-                granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                break;
+                case AuthenticationMode.WorkIqDelegated:
+                    // AGW-WIQ-001: the exchange requests only the fixed Work IQ scope. No Graph scope is requested on this path.
+                    var workIq = await workIqTokens.ExchangeAsync(connection.Id, principal.IncomingUserAssertion!, budgetToken);
+                    if (!workIq.Success || workIq.Credential is null)
+                    {
+                        return await DownstreamFailureAsync(workIq.ErrorCode, workIq.SafeMessage, "delegated");
+                    }
+                    downstream = workIq.Credential;
+                    granted = downstream.GrantedScopes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    break;
 
-            default:
-                reasonCode = "auth_mode_not_available";
-                return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("auth_mode_not_available", "This authentication mode is not available for tool execution."), null, null, "gateway", false, null, "authentication_error");
+                default:
+                    reasonCode = "auth_mode_not_available";
+                    return await FinishAsync(ToolResultStatuses.AuthenticationError, new ToolError("auth_mode_not_available", "This authentication mode is not available for tool execution."), null, null, "gateway", false, null, "authentication_error");
+            }
         }
 
         if (downstream is null || downstream.ExpiresOn <= timeProvider.GetUtcNow())
@@ -898,13 +929,16 @@ public sealed class ToolExecutionPipeline(
             reasonCode = "approved_action_executing";
         }
 
-        // 10. Provider execution with a hard per-tool timeout. No automatic retries.
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, forcedStop);
+        // 10. Provider execution with a hard per-tool timeout bounded by the end-to-end deadline. No automatic retries.
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(budgetToken, forcedStop);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(tool.TimeoutSeconds, 1, 120)));
         ProviderResult? providerResult;
         providerStarted = true;
         try
         {
+            using var providerSpan = GatewayTelemetry.ActivitySource.StartActivity("tool.provider");
+            providerSpan?.SetTag("gateway.provider", provider.ProviderId);
+            providerSpan?.SetTag("gateway.tool", tool.Name);
             providerResult = await provider.ExecuteAsync(executionIdentity, arguments, downstream, timeoutCts.Token);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

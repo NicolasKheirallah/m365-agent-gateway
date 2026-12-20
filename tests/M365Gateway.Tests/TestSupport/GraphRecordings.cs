@@ -157,5 +157,17 @@ public static class GraphRecordings
         ["m365_read_mail_body"] = Recording(
             [Ok("""{"id":"msg-welcome-001","body":{"contentType":"text","content":"Synthetic welcome body. No real content."}}""")],
             "GET /v1.0/me/messages/msg-welcome-001"),
+
+        ["m365_list_file_versions"] = Recording(
+            [Ok("""{"value":[{"id":"2.0","lastModifiedDateTime":"2026-12-10T09:00:00Z","size":20480,"lastModifiedBy":{"user":{"displayName":"Synthetic Adele Vance"}}}]}""")],
+            "GET /v1.0/me/drive/items/file-001/versions"),
+
+        ["m365_create_mail_draft"] = Recording(
+            [Created("""{"id":"draft-synthetic-1","isDraft":true,"webLink":"https://outlook.office.com/mail/drafts/id/draft-synthetic-1","createdDateTime":"2026-12-20T12:00:00Z"}""")],
+            "POST /v1.0/me/messages"),
+
+        ["m365_list_chat_messages"] = Recording(
+            [Ok("""{"value":[{"id":"chat-msg-1","createdDateTime":"2026-12-20T11:45:00Z","from":{"user":{"displayName":"Synthetic Adele Vance"}},"body":{"content":"Synthetic chat preview"}}]}""")],
+            "GET /v1.0/me/chats/19%3Ademo-chat%40thread.v2/messages"),
     };
 }

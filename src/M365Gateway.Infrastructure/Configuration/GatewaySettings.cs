@@ -31,6 +31,49 @@ public sealed class GatewaySettings
 
     public WorkIqSettings WorkIq { get; set; } = new();
     public WorkIqRetrieveSettings WorkIqRetrieve { get; set; } = new();
+    public MockFaultSettings MockFaults { get; set; } = new();
+    public SharePointSettings SharePoint { get; set; } = new();
+    public string CloudProfile { get; set; } = "Global";
+    public StorageSettings Storage { get; set; } = new();
+    public RedisSettings Redis { get; set; } = new();
+    public HighAvailabilitySettings HighAvailability { get; set; } = new();
+}
+
+/// <summary>Database backend selection for single-node SQLite or multi-replica PostgreSQL (AGW-OPS-003).</summary>
+public sealed class StorageSettings
+{
+    public string Provider { get; set; } = "Sqlite";
+    public string? ConnectionString { get; set; }
+}
+
+/// <summary>Distributed coordination store for multi-replica rate limiting and Mode A refresh locks (AGW-OPS-004).</summary>
+public sealed class RedisSettings
+{
+    public string? ConnectionString { get; set; }
+    public string KeyPrefix { get; set; } = "m365gw:";
+    public int LockTimeoutSeconds { get; set; } = 30;
+}
+
+/// <summary>Multi-replica high-availability guardrails (AGW-OPS-005).</summary>
+public sealed class HighAvailabilitySettings
+{
+    public int ReplicaCount { get; set; } = 1;
+}
+
+/// <summary>Optional SharePoint Sites.Selected pre-call allowlist (AGW-SPO-003).</summary>
+public sealed class SharePointSettings
+{
+    public string[] SelectedSiteIds { get; set; } = [];
+}
+
+/// <summary>
+/// Deterministic fault injection for the synthetic mock provider (AGW-DX-004). Off by default.
+/// Supported fault values per tool name (or "*"): "403", "404", "429", "timeout", "indeterminate".
+/// </summary>
+public sealed class MockFaultSettings
+{
+    public bool Enabled { get; set; }
+    public Dictionary<string, string> ToolFaults { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -81,6 +124,9 @@ public sealed class AuditIdentitySettings
     /// Only events written after this is enabled are affected. Off by default.
     /// </summary>
     public bool Pseudonymize { get; set; }
+
+    /// <summary>When true (and <see cref="Pseudonymize"/> is true), also pseudonymize <c>ActorId</c> on audit events (AGW-SEC-011).</summary>
+    public bool PseudonymizeActorId { get; set; }
     /// <summary>Base64 key file for the pseudonym, at least 32 bytes. Required when <see cref="Pseudonymize"/> is true. Relative paths are content-root relative.</summary>
     public string? PseudonymKeyFile { get; set; }
     /// <summary>
@@ -214,6 +260,8 @@ public sealed class AgentKeyPolicySettings
     public int MaxAgeDays { get; set; }
     /// <summary>Optional source-IP/CIDR allowlist applied to local agent API keys. Empty disables source filtering.</summary>
     public string[] AllowedSourceCidrs { get; set; } = [];
+    /// <summary>Optional per-agent source-IP/CIDR allowlists keyed by agent ID (AGW-AUTH-005).</summary>
+    public Dictionary<string, string[]> PerAgentAllowedSourceCidrs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -332,6 +380,8 @@ public sealed class AdminSettings
     /// A configured <see cref="BootstrapKey"/> with this flag false is refused at startup.
     /// </summary>
     public bool AllowBootstrapKey { get; set; }
+    /// <summary>When true, automatically retires the bootstrap administrator key as soon as an Entra administrator signs in (AGW-SEC-002).</summary>
+    public bool RetireBootstrapOnEntraAdmin { get; set; }
     public string AdministratorRole { get; set; } = "Gateway.Administrator";
 }
 
@@ -361,6 +411,8 @@ public sealed class EntraSettings
     /// used is evicted and rebuilt on its next use. This bounds the on-behalf-of token cache.
     /// </summary>
     public int OboMaxPartitions { get; set; } = 512;
+    /// <summary>When false, B2B guest tokens (acct=1 or #EXT# UPN) are rejected at authentication (AGW-AUTH-019).</summary>
+    public bool AllowGuestUsers { get; set; } = true;
 }
 
 public sealed class PolicySettings

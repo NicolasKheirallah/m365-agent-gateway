@@ -1544,6 +1544,159 @@ public static class ToolCatalog
             RequiresWorkIqRetrieveEnabled = true,
             ExampleArguments = """{"query":"Find the latest launch risks"}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_list_file_versions",
+            Title = "List file version history",
+            Description = "Lists version metadata for a OneDrive or SharePoint file without downloading version contents (AGW-SPO-008).",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "item_id": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_!.-]+$" },
+                    "drive_id": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_!.-]+$" },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25 }
+                  },
+                  "required": ["item_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["itemId", "versions"],
+                  "properties": {
+                    "itemId": { "type": "string" },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "lastModifiedDateTime"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "lastModifiedDateTime": { "type": "string" },
+                          "size": { "type": ["integer", "null"] },
+                          "modifiedBy": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Files.Read"],
+            RequiredApplicationPermissions = ["Files.Read.All"],
+            SupportedAuthenticationModes = [.. DelegatedAndApplicationModes],
+            SupportsSitesSelected = true,
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 15,
+            ResourceArgument = "item_id",
+            ExampleArguments = """{"item_id":"file-001","top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_create_mail_draft",
+            Title = "Create mail draft",
+            Description = "Creates a draft email message in the signed-in user's Drafts folder as a reversible alternative to sending email (AGW-TMO-003). Requires explicit human approval.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "items": { "type": "string", "format": "email", "maxLength": 254 }
+                    },
+                    "subject": { "type": "string", "minLength": 1, "maxLength": 255 },
+                    "body": { "type": "string", "minLength": 1, "maxLength": 8000 }
+                  },
+                  "required": ["to", "subject", "body"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["id", "isDraft", "createdDateTime"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "isDraft": { "type": "boolean" },
+                    "webLink": { "type": ["string", "null"] },
+                    "createdDateTime": { "type": "string" }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Mail.ReadWrite"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Write,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = true,
+            RateLimitCategory = "write",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.StructuredServiceMetadata,
+            TimeoutSeconds = 15,
+            ExampleArguments = """{"to":["alex@contoso.example"],"subject":"Draft update","body":"Please review before sending."}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_chat_messages",
+            Title = "List Teams chat messages",
+            Description = "Lists recent messages in a Teams chat the signed-in user belongs to, returning bounded previews (AGW-TMO-008).",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "chat_id": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_@.:-]+$" },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25 }
+                  },
+                  "required": ["chat_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["chatId", "messages"],
+                  "properties": {
+                    "chatId": { "type": "string" },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "createdDateTime"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "createdDateTime": { "type": "string" },
+                          "from": { "type": ["string", "null"] },
+                          "bodyPreview": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Chat.Read"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 15,
+            ResourceArgument = "chat_id",
+            ExampleArguments = """{"chat_id":"19:demo-chat@thread.v2","top":5}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

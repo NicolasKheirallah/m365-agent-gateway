@@ -497,6 +497,7 @@ function ApprovalDetailPanel({
             </MessageBar>
           ) : exactArguments ? (
             <>
+              <ExternalRecipientWarning approval={approval} args={exactArguments} />
               <ArgumentReview approval={approval} args={exactArguments} />
               <details className="raw-arguments">
                 <summary>View exact arguments (JSON)</summary>
@@ -681,6 +682,35 @@ function ApprovalDetailPanel({
         </DialogSurface>
       </Dialog>
     </>
+  );
+}
+
+function ExternalRecipientWarning({ approval, args }: { approval: ApprovalView; args: unknown }) {
+  if (!args || typeof args !== 'object') return null;
+  const record = args as Record<string, unknown>;
+  const recipients: string[] = [];
+  for (const field of ['to', 'cc', 'bcc']) {
+    const val = record[field];
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (typeof item === 'string' && item.includes('@')) recipients.push(item.trim());
+      }
+    } else if (typeof val === 'string' && val.includes('@')) {
+      recipients.push(val.trim());
+    }
+  }
+  if (recipients.length === 0) return null;
+  const senderDomain = approval.userPrincipalName?.split('@')[1]?.toLowerCase();
+  const external = senderDomain
+    ? recipients.filter((email) => email.split('@')[1]?.toLowerCase() !== senderDomain)
+    : [];
+  if (external.length === 0) return null;
+  return (
+    <MessageBar intent="warning" layout="multiline" className="feedback-bar">
+      <MessageBarBody>
+        <strong>External recipient warning:</strong> This action targets {external.length} external recipient{external.length === 1 ? '' : 's'} outside <code>{senderDomain}</code>: {external.join(', ')}.
+      </MessageBarBody>
+    </MessageBar>
   );
 }
 

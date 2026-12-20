@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Badge,
   Button,
@@ -16,7 +17,7 @@ import {
   StatusBadge,
 } from '../components/Feedback';
 import { ContextBar, TableSkeleton } from '../components/Primitives';
-import { apiGet } from '../lib/api';
+import { apiGet, apiPost, errorMessage } from '../lib/api';
 import { authModeLabel, dataModeLabel, formatDateTime, sentenceCase } from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
 import type { Diagnostics } from '../lib/types';
@@ -33,7 +34,40 @@ function matrixTone(status: string): 'success' | 'warning' | 'danger' | 'informa
 
 export function DiagnosticsPage() {
   const diagnostics = useAsync<Diagnostics>((signal) => apiGet('/api/admin/diagnostics', signal), []);
-  useRefreshEvent(diagnostics.reload);
+  const selfTest = useAsync<{ protocol: string; toolCount: number; errorCodeCount: number; allPassed: boolean; checks: Array<{ id: string; title: string; status: string; detail: string }> }>(
+    (signal) => apiGet('/api/admin/diagnostics/mcp-selftest', signal),
+    [],
+  );
+  const [tokenInput, setTokenInput] = useState('');
+  const [inspecting, setInspecting] = useState(false);
+  const [inspectError, setInspectError] = useState<string | undefined>(undefined);
+  const [inspectResult, setInspectResult] = useState<{
+    decoded: boolean;
+    audience?: string | null;
+    tenantId?: string | null;
+    clientAppId?: string | null;
+    scopes: string[];
+    roles: string[];
+    isGuest: boolean;
+    checks: Array<{ name: string; status: string; detail: string }>;
+  } | null>(null);
+  useRefreshEvent(() => {
+    diagnostics.reload();
+    selfTest.reload();
+  });
+
+  const inspectToken = async () => {
+    setInspecting(true);
+    setInspectError(undefined);
+    try {
+      const res = await apiPost<typeof inspectResult>('/api/admin/diagnostics/inspect-token', { token: tokenInput });
+      setInspectResult(res);
+    } catch (err) {
+      setInspectError(errorMessage(err));
+    } finally {
+      setInspecting(false);
+    }
+  };
 
   const header = (
     <PageHeader
@@ -281,6 +315,93 @@ export function DiagnosticsPage() {
                         {connection.liveVerified ? 'Yes' : 'No'}
                       </Badge>
                     </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="diag-selftest-heading">
+        <div className="panel-header">
+          <div>
+            <h2 id="diag-selftest-heading" className="panel-title">
+              MCP compatibility self-test
+            </h2>
+            <p className="panel-subtitle">Offline catalog schema, SemVer fingerprint, error-code, and RFC 9728 metadata readiness.</p>
+          </div>
+          {selfTest.data && (
+            <Badge appearance="tint" color={selfTest.data.allPassed ? 'success' : 'danger'}>
+              {selfTest.data.allPassed ? `All passed (${selfTest.data.toolCount} tools)` : 'Issues found'}
+            </Badge>
+          )}
+        </div>
+        {selfTest.data && (
+          <div className="table-scroll">
+            <Table className="data-table data-table-compact" size="small">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Check</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell>Detail</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {selfTest.data.checks.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell><strong>{c.title}</strong></TableCell>
+                    <TableCell><Badge appearance="tint" color={matrixTone(c.status)}>{c.status}</Badge></TableCell>
+                    <TableCell>{c.detail}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="diag-token-heading">
+        <div className="panel-header">
+          <div>
+            <h2 id="diag-token-heading" className="panel-title">
+              Authentication token troubleshooter
+            </h2>
+            <p className="panel-subtitle">Inspect JWT claims against gateway Entra configuration. Tokens are never logged or stored.</p>
+          </div>
+        </div>
+        <div className="form-row form-row-wide">
+          <textarea
+            aria-label="Paste JWT to inspect"
+            rows={3}
+            placeholder="Paste an Entra JWT (header.payload.signature) to inspect aud, scp, roles, tid, and guest status…"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            style={{ width: '100%', fontFamily: 'monospace', padding: '8px' }}
+          />
+          <div>
+            <Button appearance="primary" size="small" disabled={inspecting || !tokenInput.trim()} onClick={inspectToken}>
+              {inspecting ? 'Inspecting…' : 'Inspect claims'}
+            </Button>
+          </div>
+        </div>
+        {inspectError && <ErrorPanel title="Inspection failed" message={inspectError} />}
+        {inspectResult && (
+          <div className="table-scroll">
+            <Table className="data-table data-table-compact" size="small">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Check</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell>Detail</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {inspectResult.checks.map((c) => (
+                  <TableRow key={c.name}>
+                    <TableCell><strong>{c.name}</strong></TableCell>
+                    <TableCell><Badge appearance="tint" color={matrixTone(c.status)}>{c.status}</Badge></TableCell>
+                    <TableCell>{c.detail}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

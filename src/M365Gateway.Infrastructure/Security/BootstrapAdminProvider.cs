@@ -12,8 +12,9 @@ namespace M365Gateway.Infrastructure.Security;
 /// </summary>
 public sealed class BootstrapAdminProvider
 {
-    private string? _keyHash;
+    private volatile string? _keyHash;
     public bool Enabled => _keyHash is not null;
+    public bool RetiredByEntraAdmin { get; private set; }
     public string Source { get; private set; } = "disabled";
 
     public void Initialize(IHostEnvironment environment, IOptions<GatewaySettings> options)
@@ -80,10 +81,22 @@ public sealed class BootstrapAdminProvider
         _keyHash = AgentKeyService.HashKey(rawKey);
     }
 
-    public bool Verify(string? rawKey) =>
-        _keyHash is not null &&
-        AgentKeyService.IsPlausibleAdminKey(rawKey) &&
-        AgentKeyService.VerifyHash(rawKey!, _keyHash);
+    public bool Verify(string? rawKey)
+    {
+        var hash = _keyHash;
+        return hash is not null &&
+               AgentKeyService.IsPlausibleAdminKey(rawKey) &&
+               AgentKeyService.VerifyHash(rawKey!, hash);
+    }
+
+    /// <summary>Retires the bootstrap key once an Entra administrator authenticates (AGW-SEC-002).</summary>
+    public void RetireOnEntraAdmin()
+    {
+        if (_keyHash is null) return;
+        _keyHash = null;
+        RetiredByEntraAdmin = true;
+        Source = "retired-by-entra-admin";
+    }
 
     private static void TryRestrictDirectory(string path)
     {

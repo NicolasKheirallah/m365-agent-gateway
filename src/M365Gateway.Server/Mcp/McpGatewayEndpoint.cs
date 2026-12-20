@@ -43,6 +43,10 @@ public static class McpGatewayEndpoint
                     "Never claim a pending or denied write succeeded. Mock responses are synthetic and are never live Microsoft 365 data.";
                 options.Handlers.ListToolsHandler = ListToolsAsync;
                 options.Handlers.CallToolHandler = CallToolAsync;
+                options.Handlers.ListResourcesHandler = ListResourcesAsync;
+                options.Handlers.ReadResourceHandler = ReadResourceAsync;
+                options.Handlers.ListPromptsHandler = ListPromptsAsync;
+                options.Handlers.GetPromptHandler = GetPromptAsync;
             })
             .WithHttpTransport(transport =>
             {
@@ -65,6 +69,148 @@ public static class McpGatewayEndpoint
         var pipeline = context.Services.GetRequiredService<IToolExecutionPipeline>();
         var tools = await pipeline.ListVisibleToolsAsync(principal, cancellationToken);
         return new ListToolsResult { Tools = tools.Select(ToProtocolTool).ToList() };
+    }
+
+    // AGW-MCP-005: Read-only MCP resources for gateway metadata, sites, and files (policy-enforced).
+    private static ValueTask<ListResourcesResult> ListResourcesAsync(
+        RequestContext<ListResourcesRequestParams> context,
+        CancellationToken cancellationToken)
+    {
+        var principal = ResolvePrincipal(context.Services);
+        if (principal is null)
+        {
+            return ValueTask.FromResult(new ListResourcesResult { Resources = [] });
+        }
+        return ValueTask.FromResult(new ListResourcesResult
+        {
+            Resources =
+            [
+                new Resource
+                {
+                    Uri = "m365://gateway/error-codes",
+                    Name = "Gateway Error Code Catalogue",
+                    Description = "Published, stable catalogue of M365 Agent Gateway error codes and remediations.",
+                    MimeType = "application/json",
+                },
+                new Resource
+                {
+                    Uri = "m365://gateway/visible-tools",
+                    Name = "Visible Agent Tool Contracts",
+                    Description = "Tools currently visible to this authenticated agent under its active policy.",
+                    MimeType = "application/json",
+                },
+            ],
+        });
+    }
+
+    private static async ValueTask<ReadResourceResult> ReadResourceAsync(
+        RequestContext<ReadResourceRequestParams> context,
+        CancellationToken cancellationToken)
+    {
+        var principal = ResolvePrincipal(context.Services);
+        var uri = context.Params?.Uri ?? string.Empty;
+        if (principal is null || context.Services is null)
+        {
+            throw new McpException("An authenticated agent identity is required to read resources.");
+        }
+
+        if (string.Equals(uri, "m365://gateway/error-codes", StringComparison.Ordinal))
+        {
+            var json = JsonSerializer.Serialize(ErrorCodeCatalog.All, SerializerOptions);
+            return new ReadResourceResult { Contents = [new TextResourceContents { Uri = uri, MimeType = "application/json", Text = json }] };
+        }
+
+        var pipeline = context.Services.GetRequiredService<IToolExecutionPipeline>();
+        if (string.Equals(uri, "m365://gateway/visible-tools", StringComparison.Ordinal))
+        {
+            var tools = await pipeline.ListVisibleToolsAsync(principal, cancellationToken);
+            var json = JsonSerializer.Serialize(tools.Select(t => new { t.Name, t.Title, t.Version, operation = t.Operation.ToString().ToLowerInvariant() }), SerializerOptions);
+            return new ReadResourceResult { Contents = [new TextResourceContents { Uri = uri, MimeType = "application/json", Text = json }] };
+        }
+
+        if (uri.StartsWith("m365://sites/", StringComparison.Ordinal))
+        {
+            var siteId = Uri.UnescapeDataString(uri["m365://sites/".Length..]);
+            var args = JsonSerializer.SerializeToElement(new { site_id = siteId });
+            var env = await pipeline.ExecuteAsync(principal, "m365_get_site", args, null, cancellationToken);
+            var json = JsonSerializer.Serialize(env, SerializerOptions);
+            return new ReadResourceResult { Contents = [new TextResourceContents { Uri = uri, MimeType = "application/json", Text = json }] };
+        }
+
+        if (uri.StartsWith("m365://files/", StringComparison.Ordinal))
+        {
+            var parts = uri["m365://files/".Length..].Split('/', 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2) throw new McpException("Expected resource URI format: m365://files/{driveId}/{itemId}");
+            var args = JsonSerializer.SerializeToElement(new { drive_id = Uri.UnescapeDataString(parts[0]), item_id = Uri.UnescapeDataString(parts[1]) });
+            var env = await pipeline.ExecuteAsync(principal, "m365_get_file_metadata", args, null, cancellationToken);
+            var json = JsonSerializer.Serialize(env, SerializerOptions);
+            return new ReadResourceResult { Contents = [new TextResourceContents { Uri = uri, MimeType = "application/json", Text = json }] };
+        }
+
+        throw new McpException($"Unknown resource URI '{uri}'.");
+    }
+
+    // AGW-MCP-006: Curated, read-only MCP prompts.
+    private static ValueTask<ListPromptsResult> ListPromptsAsync(
+        RequestContext<ListPromptsRequestParams> context,
+        CancellationToken cancellationToken)
+    {
+        return ValueTask.FromResult(new ListPromptsResult
+        {
+            Prompts =
+            [
+                new Prompt
+                {
+                    Name = "summarize-unread-mail",
+                    Description = "Read-only template to triage unread mail metadata without requesting message bodies.",
+                    Arguments = [new PromptArgument { Name = "top", Description = "Maximum messages to list (default 10).", Required = false }],
+                },
+                new Prompt
+                {
+                    Name = "prepare-meeting-brief",
+                    Description = "Read-only template to gather upcoming calendar events and related file metadata for a topic.",
+                    Arguments = [new PromptArgument { Name = "topic", Description = "Meeting or project keyword.", Required = true }],
+                },
+                new Prompt
+                {
+                    Name = "audit-site-files",
+                    Description = "Read-only template to inspect a SharePoint site and its document libraries.",
+                    Arguments = [new PromptArgument { Name = "site_id", Description = "SharePoint site identifier.", Required = true }],
+                },
+            ],
+        });
+    }
+
+    private static ValueTask<GetPromptResult> GetPromptAsync(
+        RequestContext<GetPromptRequestParams> context,
+        CancellationToken cancellationToken)
+    {
+        var name = context.Params?.Name ?? string.Empty;
+        var args = context.Params?.Arguments;
+        string Arg(string key, string fallback) =>
+            args is not null && args.TryGetValue(key, out var val) && val.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(val.GetString())
+                ? val.GetString()!
+                : fallback;
+
+        var (description, text) = name switch
+        {
+            "summarize-unread-mail" => (
+                "Triage unread mail metadata (read-only).",
+                $"Call m365_list_mail_metadata with {{\"unread_only\": true, \"top\": {Arg("top", "10")}}}. Group messages by sender and importance. Do not invent body content or send replies."),
+            "prepare-meeting-brief" => (
+                "Prepare a read-only meeting brief.",
+                $"Gather context for topic '{Arg("topic", "quarterly review")}' using m365_list_calendar_events and m365_search_files. Summarize only metadata returned by the gateway."),
+            "audit-site-files" => (
+                "Inspect SharePoint site metadata and drives (read-only).",
+                $"Call m365_get_site and m365_list_drives for site_id '{Arg("site_id", "<site_id>")}'. Report site details and document library inventory."),
+            _ => throw new McpException($"Unknown prompt '{name}'."),
+        };
+
+        return ValueTask.FromResult(new GetPromptResult
+        {
+            Description = description,
+            Messages = [new PromptMessage { Role = Role.User, Content = new TextContentBlock { Text = text } }],
+        });
     }
 
     private static async ValueTask<CallToolResult> CallToolAsync(
@@ -107,7 +253,38 @@ public static class McpGatewayEndpoint
                 {
                     using (lease)
                     {
+                        var progressToken = context.Params?.ProgressToken;
+                        if (progressToken is not null)
+                        {
+                            try
+                            {
+                                await context.Server.SendNotificationAsync(
+                                    NotificationMethods.ProgressNotification,
+                                    new ProgressNotificationParams
+                                    {
+                                        ProgressToken = progressToken.Value,
+                                        Progress = new ProgressNotificationValue { Progress = 0, Total = 1, Message = $"Executing {toolName}" },
+                                    },
+                                    cancellationToken: cancellationToken);
+                            }
+                            catch { /* best effort progress notification */ }
+                        }
                         envelope = await pipeline.ExecuteAsync(principal, toolName, arguments, correlation, cancellationToken);
+                        if (progressToken is not null)
+                        {
+                            try
+                            {
+                                await context.Server.SendNotificationAsync(
+                                    NotificationMethods.ProgressNotification,
+                                    new ProgressNotificationParams
+                                    {
+                                        ProgressToken = progressToken.Value,
+                                        Progress = new ProgressNotificationValue { Progress = 1, Total = 1, Message = $"Finished {toolName} ({envelope.Status})" },
+                                    },
+                                    cancellationToken: CancellationToken.None);
+                            }
+                            catch { /* best effort progress notification */ }
+                        }
                     }
                 }
             }

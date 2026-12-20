@@ -1,0 +1,32 @@
+# One-command synthetic local demo (AGW-DX-001)
+# Usage: docker compose -f deploy/docker-compose.demo.yml up --build
+# Runs in Development mode with synthetic mock data and BuiltIn policy engine.
+# Never use this file in Production or with real Microsoft 365 credentials.
+
+services:
+  gateway-demo:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:5080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      AllowedHosts: "localhost;127.0.0.1;[::1]"
+      Gateway__DeploymentMode: LocalDeveloper
+      Gateway__PublicBaseUrl: http://127.0.0.1:5080
+      Gateway__DataDirectory: /data
+      Gateway__Policy__Engine: BuiltIn
+      Gateway__Admin__AllowBootstrapKey: "true"
+    volumes:
+      - demo-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  demo-data:

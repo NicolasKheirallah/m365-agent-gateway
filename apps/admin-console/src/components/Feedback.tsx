@@ -200,3 +200,14 @@ export function PermissionChips({
     </span>
   );
 }
+
+/** Single provenance badge pattern for synthetic vs live-unverified vs live-verified state (AGW-UX-006). */
+export function ProvenanceBadge({ mode }: { mode: 'synthetic' | 'live-unverified' | 'live-verified' }) {
+  const label = mode === 'synthetic' ? 'Synthetic demo' : mode === 'live-verified' ? 'Live verified' : 'Live unverified';
+  const color = mode === 'live-verified' ? 'success' : mode === 'synthetic' ? 'informative' : 'warning';
+  return (
+    <Badge appearance="tint" color={color} className="status-badge">
+      {label}
+    </Badge>
+  );
+}

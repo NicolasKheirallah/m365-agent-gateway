@@ -27,7 +27,7 @@ public sealed class WorkIqToolWiringTests
     [Fact]
     public void The_catalogue_has_exactly_the_two_work_iq_tools_added_by_this_slice()
     {
-        Assert.Equal(28, ToolCatalog.All.Count);
+        Assert.Equal(31, ToolCatalog.All.Count);
         Assert.Equal(2, ToolCatalog.All.Count(t => t.Provider == ToolCatalog.WorkIqProviderFamily));
     }
 

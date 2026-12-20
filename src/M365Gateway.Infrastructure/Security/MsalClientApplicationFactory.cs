@@ -198,6 +198,7 @@ public sealed class MsalClientApplicationFactory(
             .Create(connection.ClientId)
             .WithAuthority(new Uri($"{authority}/{connection.TenantId}"), validateAuthority: true)
             .WithTenantId(connection.TenantId)
+            .WithClientCapabilities(["cp1"])
             .WithRedirectUri("http://localhost/unused");
 
         switch (credentials.Kind)

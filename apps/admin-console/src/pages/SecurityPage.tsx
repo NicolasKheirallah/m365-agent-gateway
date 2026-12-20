@@ -72,6 +72,12 @@ export function SecurityPage() {
     { clearOnDepsChange: true },
   );
   const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
+  const posture = useAsync<{
+    passed: number;
+    warning: number;
+    failed: number;
+    checks: Array<{ id: string; pillar: string; title: string; status: string; detail: string; remediation: string }>;
+  }>((signal) => apiGet('/api/admin/security/posture', signal), []);
   const [revokeTarget, setRevokeTarget] = useState<DelegatedSessionView | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [revoking, setRevoking] = useState(false);
@@ -407,6 +413,50 @@ export function SecurityPage() {
           No live Microsoft 365 verification is recorded by this preview. Synthetic connections are labelled <code>mock</code>; a configured Graph credential is not proof of tenant consent or working access.
         </p>
       </section>
+
+      {posture.data && (
+        <section className="panel" aria-labelledby="zero-trust-posture-heading">
+          <div className="panel-header">
+            <div>
+              <h2 id="zero-trust-posture-heading" className="panel-title">
+                Zero Trust posture checklist
+              </h2>
+              <p className="panel-subtitle">
+                {posture.data.passed} passed · {posture.data.warning} warnings · {posture.data.failed} failed (computed from live gateway configuration).
+              </p>
+            </div>
+          </div>
+          <div className="table-scroll">
+            <Table className="data-table data-table-compact" size="small">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Pillar</TableHeaderCell>
+                  <TableHeaderCell>Check</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell>Detail &amp; remediation</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {posture.data.checks.map((check) => (
+                  <TableRow key={check.id}>
+                    <TableCell>{check.pillar}</TableCell>
+                    <TableCell><strong>{check.title}</strong></TableCell>
+                    <TableCell>
+                      <Badge appearance="tint" color={check.status === 'pass' ? 'success' : check.status === 'fail' ? 'danger' : 'warning'}>
+                        {check.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <span>{check.detail}</span>
+                      {check.status !== 'pass' && <span className="cell-secondary">{check.remediation}</span>}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
 
       <section className="panel" aria-labelledby="delegated-sessions-heading">
         <div className="panel-header">

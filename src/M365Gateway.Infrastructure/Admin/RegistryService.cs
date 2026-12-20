@@ -462,15 +462,25 @@ public sealed partial class RegistryService(
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(draft.Name) || draft.Name.Length > 200) errors.Add("Connection name is required (1-200 characters).");
         if (draft.Description is { Length: > 1000 }) errors.Add("Description must be at most 1000 characters.");
-        if (!string.Equals(draft.Provider, "graph", StringComparison.OrdinalIgnoreCase))
+        var isGraph = string.Equals(draft.Provider, "graph", StringComparison.OrdinalIgnoreCase);
+        var isWorkIq = string.Equals(draft.Provider, "workiq", StringComparison.OrdinalIgnoreCase);
+        var workIqEnabled = PreviewFeatures.IsEnabled(settings.Value, PreviewFeature.WorkIq);
+        if (!isGraph && !(isWorkIq && workIqEnabled))
         {
-            errors.Add("Only 'graph' connections can be created through the API. Mock connections are seeded only in local demo mode.");
+            errors.Add("Only 'graph' connections (or 'workiq' when Gateway:WorkIq:Enabled is true) can be created through the API. Mock connections are seeded only in local demo mode.");
         }
         if (!Guid.TryParse(draft.TenantId, out var tenantGuid) || tenantGuid == Guid.Empty) errors.Add("TenantId must be a valid Microsoft Entra tenant GUID.");
         if (!Guid.TryParse(draft.ClientId, out var clientGuid) || clientGuid == Guid.Empty) errors.Add("ClientId must be a valid Entra application (client) GUID.");
         var delegatedEnabled = PreviewFeatures.IsEnabled(settings.Value, PreviewFeature.DelegatedOAuth) &&
             Uri.TryCreate(settings.Value.DelegatedOAuth.RedirectUri, UriKind.Absolute, out _);
-        if (draft.AuthenticationMode is not (AuthenticationMode.OnBehalfOf or AuthenticationMode.Application or AuthenticationMode.Delegated) ||
+        if (isWorkIq)
+        {
+            if (draft.AuthenticationMode != AuthenticationMode.WorkIqDelegated)
+            {
+                errors.Add("Work IQ connections support only WorkIqDelegated authentication mode.");
+            }
+        }
+        else if (draft.AuthenticationMode is not (AuthenticationMode.OnBehalfOf or AuthenticationMode.Application or AuthenticationMode.Delegated) ||
             (draft.AuthenticationMode == AuthenticationMode.Delegated && !delegatedEnabled))
         {
             errors.Add("Graph connections support OnBehalfOf, Application, or explicitly enabled interactive Delegated authentication mode.");
@@ -479,7 +489,10 @@ public sealed partial class RegistryService(
         {
             errors.Add("SitesSelected applies only to Application connections.");
         }
-        var graphBaseUrl = "https://graph.microsoft.com/v1.0";
+        var cloud = CloudProfiles.TryParse(settings.Value.CloudProfile, out var parsedCloud)
+            ? CloudProfiles.Resolve(parsedCloud)
+            : CloudProfiles.Resolve(MicrosoftCloudProfile.Global);
+        var graphBaseUrl = isWorkIq ? string.Empty : cloud.GraphBaseUrl;
         if (errors.Count > 0) return RegistryResult<ConnectionEntity>.Fail([.. errors]);
 
         var now = timeProvider.GetUtcNow();
@@ -489,7 +502,7 @@ public sealed partial class RegistryService(
             Id = id,
             Name = draft.Name.Trim(),
             Description = draft.Description?.Trim() ?? string.Empty,
-            Provider = "graph",
+            Provider = isWorkIq ? "workiq" : "graph",
             TenantId = tenantGuid.ToString(),
             TenantName = draft.TenantName?.Trim() ?? string.Empty,
             ClientId = clientGuid.ToString(),

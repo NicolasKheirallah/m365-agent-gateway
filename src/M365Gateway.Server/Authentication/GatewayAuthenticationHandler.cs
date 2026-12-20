@@ -372,6 +372,19 @@ public sealed class GatewayAuthenticationHandler(
                 return await RejectAsync("agent_source_not_allowed", "agent-key", "agent-key");
             }
         }
+        // Per-agent source CIDR allowlist (AGW-AUTH-005).
+        if (settings.Value.AgentKeys.PerAgentAllowedSourceCidrs.TryGetValue(agent.Id, out var perAgentCidrs))
+        {
+            var cleanedPerAgent = perAgentCidrs.Where(entry => !string.IsNullOrWhiteSpace(entry)).ToArray();
+            if (cleanedPerAgent.Length > 0)
+            {
+                var source = clientIpResolver.Resolve(Context);
+                if (!cleanedPerAgent.Any(entry => ClientIpResolver.MatchesCidr(source, entry)))
+                {
+                    return await RejectAsync("agent_source_not_allowed", "agent-key", "agent-key");
+                }
+            }
+        }
 
         var connection = registry.ConnectionById(agent.ConnectionId);
         if (connection is null || connection.Status != ConnectionStatus.Active)
@@ -406,16 +419,11 @@ public sealed class GatewayAuthenticationHandler(
     {
         var entra = settings.Value.Entra;
         var allowedClients = entra.AllowedClientIds.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var graphTenants = await db.Connections.AsNoTracking()
-            .Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active)
-            .Select(c => c.TenantId)
-            .ToArrayAsync(Context.RequestAborted);
+        var registry = await registryCache.GetAsync(db, Context.RequestAborted);
+        var graphTenants = registry.ActiveTenantsForProvider("graph");
         // AGW-WIQ-001: an active Work IQ connection admits its tenant to token validation, so its users can reach their agent.
         // It never grants a gateway role, so it is left out of the tenants that may hold a role (roleTenants below).
-        var workIqTenants = await db.Connections.AsNoTracking()
-            .Where(c => c.Provider == "workiq" && c.Status == ConnectionStatus.Active)
-            .Select(c => c.TenantId)
-            .ToArrayAsync(Context.RequestAborted);
+        var workIqTenants = registry.ActiveTenantsForProvider("workiq");
         // Explicitly configured tenant GUIDs enable initial Entra-administrator onboarding only
         // while no active Graph connection exists. Once a tenant is active, configured-but-inactive
         // tenant GUIDs must not keep granting global administrator access. Non-admin tokens still
@@ -456,6 +464,10 @@ public sealed class GatewayAuthenticationHandler(
             {
                 return await RejectAsync("administrator_tenant_not_allowed", "entra-token", "entra-jwt");
             }
+            if (isAdmin && settings.Value.Admin.RetireBootstrapOnEntraAdmin && bootstrapAdmin.Enabled)
+            {
+                bootstrapAdmin.RetireOnEntraAdmin();
+            }
             // Only the highest-priority scoped role is effective: administrator, approver, auditor, operator.
             var effectiveRole = isAdmin ? GatewayRoles.Administrator
                 : isApprover ? GatewayRoles.Approver
@@ -488,27 +500,9 @@ public sealed class GatewayAuthenticationHandler(
             ]);
         }
 
-        var agent = await (
-            from a in db.Agents.AsNoTracking()
-            join c in db.Connections.AsNoTracking() on a.ConnectionId equals c.Id
-            where a.EntraClientId == validated.ClientAppId &&
-                  c.TenantId == validated.TenantId &&
-                  c.Provider == "graph" &&
-                  c.Status == ConnectionStatus.Active &&
-                  c.AuthenticationMode == AuthenticationMode.OnBehalfOf &&
-                  a.Status == AgentStatus.Active
-            select a).FirstOrDefaultAsync(Context.RequestAborted);
+        var agent = registry.FindActiveEntraAgent(validated.ClientAppId, validated.TenantId, "graph", AuthenticationMode.OnBehalfOf);
         // AGW-WIQ-001: a Work IQ agent is found by the same client ID, but only on a "workiq" connection in WorkIqDelegated mode.
-        var workIqAgent = await (
-            from a in db.Agents.AsNoTracking()
-            join c in db.Connections.AsNoTracking() on a.ConnectionId equals c.Id
-            where a.EntraClientId == validated.ClientAppId &&
-                  c.TenantId == validated.TenantId &&
-                  c.Provider == "workiq" &&
-                  c.Status == ConnectionStatus.Active &&
-                  c.AuthenticationMode == AuthenticationMode.WorkIqDelegated &&
-                  a.Status == AgentStatus.Active
-            select a).FirstOrDefaultAsync(Context.RequestAborted);
+        var workIqAgent = registry.FindActiveEntraAgent(validated.ClientAppId, validated.TenantId, "workiq", AuthenticationMode.WorkIqDelegated);
         if (agent is not null && workIqAgent is not null)
         {
             // One Entra client must not pick between a Graph agent and a Work IQ agent. Refusing is safer than a silent choice.

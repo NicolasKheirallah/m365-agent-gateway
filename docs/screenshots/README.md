@@ -35,3 +35,14 @@ dialog, drawer, and secondary tab states were inspected during the audit and are
 Playwright and axe; they are not part of this 13-image set. See
 [SCREEN_BY_SCREEN_AUDIT.md](../design/SCREEN_BY_SCREEN_AUDIT.md) and
 [DESIGN_SCORECARD.md](../design/DESIGN_SCORECARD.md).
+
+## Live tenant captures (2026-12-20)
+
+Captured against an isolated local Release gateway connected to the private **Avarante** Microsoft 365 test tenant using an ephemeral Entra application (`Sites.Read.All`, `Files.Read.All`) with a `file:` secret reference. All Graph calls were read-only (`m365_list_sites`, `m365_get_site`, `m365_list_drives`); the ephemeral app registration and temporary data directory were deleted immediately after capture. No secret, bearer token, or private tenant document content appears in these images.
+
+| File | Surface / theme | What it shows |
+|---|---|---|
+| [14-live-overview-light.png](14-live-overview-light.png) | Live Overview — light | Live Avarante Microsoft Graph connection alongside the synthetic demo connection, 3 completed live Graph tool invocations (`m365_list_sites`, `m365_get_site`, `m365_list_drives`), 0% error rate, and explicit unbilled/local-counter provenance |
+| [15-live-connections-light.png](15-live-connections-light.png) | Live Connections — light | Live Entra application token acquisition (`Token acquired — 5 catalog tool(s) ready, 0 missing an application permission`) and per-tool readiness table including `m365_list_file_versions` |
+| [16-live-agents-light.png](16-live-agents-light.png) | Live Agents — light | Registered live application-mode agent (`Avarante SharePoint Reader`) with slide-over detail drawer showing tenant scope, 30-day key expiry, policy assignment, and required Graph permissions |
+| [17-live-activity-light.png](17-live-activity-light.png) | Live Activity — light | Verified hash-chained audit trail (`7 audit events in a single unbroken hash chain`) recording the live `m365_list_sites`, `m365_get_site`, and `m365_list_drives` completions |

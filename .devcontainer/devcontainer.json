@@ -1,0 +1,26 @@
+{
+  "name": "M365 Agent Gateway",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:10.0",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    },
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [5080, 5173, 8181],
+  "portsAttributes": {
+    "5080": { "label": "Gateway Server & Admin Console" },
+    "5173": { "label": "Admin Console Vite Dev Server" },
+    "8181": { "label": "OPA Policy Engine" }
+  },
+  "postCreateCommand": "bash scripts/bootstrap-tools.sh && corepack enable && pnpm --dir apps/admin-console install --frozen-lockfile && dotnet restore M365AgentGateway.sln",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-dotnettools.csdevkit",
+        "dbaeumer.vscode-eslint",
+        "tsandall.opa"
+      ]
+    }
+  }
+}

@@ -515,6 +515,72 @@ public sealed class ApprovalService(
     }
 
     /// <summary>
+    /// Delegates a pending approval request to another approver (AGW-APR-007). Records a tamper-evident
+    /// <c>approval.delegated</c> audit event and refuses delegation to the requesting user.
+    /// </summary>
+    public async Task<ApprovalOperationResult> DelegateAsync(
+        string approvalId,
+        string actorId,
+        string delegateTo,
+        string? reason,
+        string correlationId,
+        CancellationToken cancellationToken,
+        string actorType = "Administrator")
+    {
+        var target = delegateTo?.Trim();
+        if (string.IsNullOrWhiteSpace(target) || target.Length > 200)
+        {
+            return new ApprovalOperationResult(false, null, "invalid_delegate", "delegateTo must be a non-empty identifier up to 200 characters.");
+        }
+
+        return await audit.ExecuteSerializedAsync(async ct =>
+        {
+            var now = timeProvider.GetUtcNow();
+            var entity = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, ct);
+            if (entity is null)
+            {
+                return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+            }
+            if (entity.Status == ApprovalStatus.Expired || (entity.Status == ApprovalStatus.Pending && entity.ExpiresAt <= now))
+            {
+                return new ApprovalOperationResult(false, entity, "approval_expired", "The approval request has expired.");
+            }
+            if (entity.Status != ApprovalStatus.Pending)
+            {
+                return new ApprovalOperationResult(false, entity, "approval_not_pending", $"Approval is already {entity.Status.ToString().ToLowerInvariant()}.");
+            }
+            if (!string.IsNullOrWhiteSpace(entity.UserObjectId) &&
+                string.Equals(entity.UserObjectId, target, StringComparison.OrdinalIgnoreCase))
+            {
+                return new ApprovalOperationResult(false, entity, "self_delegation_forbidden", "An approval cannot be delegated to the requesting user.");
+            }
+
+            await audit.AppendAsync(new AuditDraft
+            {
+                CorrelationId = correlationId,
+                EventType = "approval.delegated",
+                ActorType = actorType,
+                ActorId = actorId,
+                AgentId = entity.AgentId,
+                TenantId = entity.TenantId,
+                UserObjectId = entity.UserObjectId,
+                ToolName = entity.ToolName,
+                ApprovalId = entity.Id,
+                Outcome = "delegated",
+                ReasonCode = "approval_delegated",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["delegatedBy"] = actorId,
+                    ["delegatedTo"] = target,
+                    ["reason"] = NormalizeComment(reason) ?? string.Empty,
+                },
+            }, ct);
+
+            return new ApprovalOperationResult(true, entity, "delegated", $"Approval delegated to {target}.");
+        }, cancellationToken);
+    }
+
+    /// <summary>
     /// Records the verified outcome of an Indeterminate write (AGW-APR-009). It only records a verdict: nothing is
     /// executed, the write is not retried, and the approval is final afterwards. The requesting user cannot reconcile
     /// their own write, the same rule that applies to self-approval.

@@ -68,12 +68,24 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 | Real CLI compatibility smoke (`node scripts/verify-clients.mjs`) | **3 CLIs exercised; 1 not run** | Isolated Development mock gateway/temp configs: Claude Code v2.1.310 connected both directly via HTTP MCP and via the bundled stdio bridge (`mcp list`/`get`), OpenCode v2.0.6 connected (`mcp list`), Codex 0.154.0 config accepted/listed; Hermes Agent live CLI not run; no model turn/API call |
 | Dependency vulnerability audit (2026-12-19) | **No known vulnerabilities found** | `dotnet list M365AgentGateway.sln package --vulnerable --include-transitive`: none across Core/Infrastructure/Server/Tests; `pnpm audit --prod`: none in admin-console or mcp-stdio-bridge |
 | Accessibility | **0 axe WCAG A/AA violations** on 6 core surfaces | Automated check only; not a manual audit |
-| Screenshots | **13 captured** | Light, dark, and mobile from the built UI ([index](docs/screenshots/README.md)) |
+| Screenshots | **17 captured** | 13 light/dark/mobile synthetic + 4 live Microsoft 365 tenant captures ([index](docs/screenshots/README.md)) |
 | Live Microsoft 365 | **Core Modes A/B/C validated 2026-12-19; all 11 reviewed tools live-exercised** | Private operator-authorized tenant with ephemeral apps deleted afterward: Mode A real consent/code exchange/encrypted refresh/five reads/self-email/concurrency/revoke+cache scrub, plus a restricted Files.Read+Mail.ReadBasic run for search_files/get_file_metadata/list_mail_metadata/get_message_metadata; Mode B real Entra JWT validation, OBO exchange/five reads/self-email, user token `403` admin/`401` tampered; Mode C app-only `list_sites`/`get_site`/`list_drives` after live-found `.default` fix, plus client-certificate app-only `list_sites`/`get_site` with `list_drives` correctly denied for missing `Files.Read.All`, plus client-assertion-file app-only `list_sites`/`get_site`, plus an approval-gated Teams channel message using only delegated `ChannelMessage.Send`, plus Gateway.Administrator Entra-role onboarding and role-removal denial with bootstrap disabled (one synthetic message remains in a private test channel). See [docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md). MFA/CA denial, other tenants, broader Teams workflows, Work IQ, and runtime deployment remain unverified |
 | Containers / Kubernetes | **Not run** | Docker/Helm/K8s unavailable in the authoring environment; assets statically validated |
 | Helm chart | **Linted/rendered offline** with Helm 3.19.0 | Strict lint, default/alternate renders, schema guards; no Kubernetes cluster install |
 
 Full scoring, gaps, and honest readiness levels are in [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md).
+
+## Admin console screenshots (live Microsoft 365 tenant)
+
+Captured on **2026-12-20** against an isolated Release gateway connected to a live Microsoft 365 tenant (`Avarante`, application permissions `Sites.Read.All` + `Files.Read.All` via an ephemeral Entra app deleted immediately afterward). See [docs/screenshots/README.md](docs/screenshots/README.md) for the full 17-image index (including dark mode and mobile).
+
+| Overview (live Graph activity) | Connections (live Entra token & tool readiness) |
+|---|---|
+| ![Live Overview](docs/screenshots/14-live-overview-light.png) | ![Live Connections](docs/screenshots/15-live-connections-light.png) |
+
+| Agents (live agent detail drawer) | Activity (verified hash-chained audit log) |
+|---|---|
+| ![Live Agents](docs/screenshots/16-live-agents-light.png) | ![Live Activity](docs/screenshots/17-live-activity-light.png) |
 
 ## Not implemented / not claimed
 

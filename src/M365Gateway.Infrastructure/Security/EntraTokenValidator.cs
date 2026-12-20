@@ -30,6 +30,8 @@ public sealed class ValidatedEntraToken
 
     public required string TokenId { get; init; }
     public required DateTimeOffset ExpiresOn { get; init; }
+    /// <summary>True when the token identifies a B2B guest user (acct=1 or #EXT# UPN) (AGW-AUTH-019).</summary>
+    public bool IsGuest { get; init; }
 
     /// <summary>Validated incoming assertion, retained only for a server-side OBO exchange.</summary>
     public required string RawToken { get; init; }
@@ -259,10 +261,20 @@ public sealed class EntraTokenValidator(
             ? DateTimeOffset.FromUnixTimeSeconds(expires.Value)
             : timeProvider.GetUtcNow();
         var tokenId = ReadClaim(claims, "jti") ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)))[..24];
+        var upn = ReadClaim(claims, "preferred_username") ?? ReadClaim(claims, "upn");
+        var acct = ReadClaim(claims, "acct");
+        var isGuest = string.Equals(acct, "1", StringComparison.Ordinal) ||
+                      (!string.IsNullOrWhiteSpace(upn) && upn.Contains("#EXT#", StringComparison.OrdinalIgnoreCase));
+
+        if (isGuest && !entra.AllowGuestUsers)
+        {
+            return Fail("guest_user_not_allowed", "External B2B guest users are not allowed by gateway configuration.");
+        }
 
         return new EntraValidationResult(true, new ValidatedEntraToken
         {
             ObjectId = objectId,
+            IsGuest = isGuest,
             TenantId = tid,
             UserPrincipalName = ReadClaim(claims, "upn") ?? ReadClaim(claims, "preferred_username"),
             DisplayName = ReadClaim(claims, "name"),

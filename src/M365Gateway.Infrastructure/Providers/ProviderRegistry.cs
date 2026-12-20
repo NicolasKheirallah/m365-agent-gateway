@@ -23,4 +23,21 @@ public sealed class ProviderRegistry : IProviderRegistry
         _providers.GetValueOrDefault(providerId);
 
     public IReadOnlyCollection<IMicrosoft365Provider> All => _providers.Values;
+
+    /// <summary>Registers a third-party provider extension implementing <see cref="IToolProviderExtension"/> (AGW-TOOL-009).</summary>
+    public void RegisterExtension(IToolProviderExtension extension)
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        if (string.IsNullOrWhiteSpace(extension.ProviderId))
+        {
+            throw new ArgumentException("Extension ProviderId must not be empty.", nameof(extension));
+        }
+        if (!_providers.TryAdd(extension.ProviderId, extension))
+        {
+            throw new InvalidOperationException($"Duplicate provider id '{extension.ProviderId}'.");
+        }
+    }
+
+    public IReadOnlyList<IToolProviderExtension> Extensions =>
+        _providers.Values.OfType<IToolProviderExtension>().ToArray();
 }

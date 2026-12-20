@@ -1,0 +1,50 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# M365 Agent Gateway — Azure Monitor Workbook (AGW-OBS-006)\n\nMonitors MCP tool invocations, policy denials, approval queue depth, authentication failures, and Microsoft Graph latency exported via OpenTelemetry (`OTLP`) to Azure Monitor / Log Analytics."
+      },
+      "name": "header"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where Name == 'm365_gateway_tool_invocations'\n| summarize Total = sum(Sum) by tostring(Properties['tool']), tostring(Properties['status'])\n| order by Total desc",
+        "size": 0,
+        "title": "Tool Invocations by Tool & Status",
+        "queryType": 0,
+        "visualization": "table"
+      },
+      "name": "tool-invocations"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where Name == 'm365_gateway_policy_evaluations'\n| summarize Count = sum(Sum) by bin(TimeGenerated, 5m), tostring(Properties['outcome'])\n| render timechart",
+        "size": 0,
+        "title": "Policy Decisions Over Time (Allow / Deny / Require Approval)",
+        "queryType": 0,
+        "visualization": "timechart"
+      },
+      "name": "policy-decisions"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where Message has 'auth.failure' or Message has 'approval.self_approval_denied'\n| summarize Failures = count() by bin(TimeGenerated, 5m), SeverityLevel\n| render barchart",
+        "size": 0,
+        "title": "Authentication & Self-Approval Denials",
+        "queryType": 0,
+        "visualization": "barchart"
+      },
+      "name": "auth-denials"
+    }
+  ],
+  "fallbackResourceIds": [],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

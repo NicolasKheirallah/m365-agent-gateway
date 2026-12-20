@@ -2,7 +2,7 @@
 
 # Tool reference
 
-The gateway catalogue has 28 tools. Each entry states the access, approval, provider and schema settings the gateway enforces. This page describes them; it does not change them. Permission names are the delegated or application permissions a token must carry for the call.
+The gateway catalogue has 31 tools. Each entry states the access, approval, provider and schema settings the gateway enforces. This page describes them; it does not change them. Permission names are the delegated or application permissions a token must carry for the call.
 
 ## Summary
 
@@ -36,6 +36,9 @@ The gateway catalogue has 28 tools. Each entry states the access, approval, prov
 | `m365_read_mail_body` | Read | High | Restricted | No | MockDelegated, OnBehalfOf, Delegated | `Gateway:MailBody:Enabled` | No |
 | `m365_workiq_ask` | Write | High | Restricted | Always | WorkIqDelegated | none | No |
 | `m365_workiq_retrieve` | Read | High | Restricted | No | WorkIqDelegated | none | No |
+| `m365_list_file_versions` | Read | Low | Internal | No | MockDelegated, OnBehalfOf, Delegated, Application | none | No |
+| `m365_create_mail_draft` | Write | Medium | Confidential | Always | MockDelegated, OnBehalfOf, Delegated | none | No |
+| `m365_list_chat_messages` | Read | Medium | Confidential | No | MockDelegated, OnBehalfOf, Delegated | none | No |
 
 ## Tools
 
@@ -3271,6 +3274,306 @@ Output schema:
     }
   },
   "additionalProperties": false
+}
+```
+
+### `m365_list_file_versions`
+
+**List file version history**. Lists version metadata for a OneDrive or SharePoint file without downloading version contents (AGW-SPO-008).
+
+- Operation: Read
+- Risk: Low
+- Data sensitivity: Internal
+- Requires approval: No
+- Provider: `microsoftGraph`, version 1.0.0, timeout 15 s
+- Rate limit category: `read`
+- Content trust: untrusted (source: tenant-content)
+- Delegated permissions: `Files.Read`
+- Application permissions: `Files.Read.All`
+- Auth modes: MockDelegated, OnBehalfOf, Delegated, Application
+- Sites.Selected: supported
+- Feature gate: none
+- Resource argument: `item_id`
+- Constraints: none
+
+Example arguments:
+
+```json
+{
+  "item_id": "file-001",
+  "top": 5
+}
+```
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "item_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9_!.-]+$"
+    },
+    "drive_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9_!.-]+$"
+    },
+    "top": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 25
+    }
+  },
+  "required": [
+    "item_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+Output schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "itemId",
+    "versions"
+  ],
+  "properties": {
+    "itemId": {
+      "type": "string"
+    },
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "lastModifiedDateTime"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "lastModifiedDateTime": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "modifiedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+### `m365_create_mail_draft`
+
+**Create mail draft**. Creates a draft email message in the signed-in user's Drafts folder as a reversible alternative to sending email (AGW-TMO-003). Requires explicit human approval.
+
+- Operation: Write
+- Risk: Medium
+- Data sensitivity: Confidential
+- Requires approval: Always
+- Provider: `microsoftGraph`, version 1.0.0, timeout 15 s
+- Rate limit category: `write`
+- Content trust: structured (source: service-metadata)
+- Delegated permissions: `Mail.ReadWrite`
+- Application permissions: none
+- Auth modes: MockDelegated, OnBehalfOf, Delegated
+- Sites.Selected: not supported
+- Feature gate: none
+- Resource argument: none
+- Constraints: none
+
+Example arguments:
+
+```json
+{
+  "to": [
+    "alex@contoso.example"
+  ],
+  "subject": "Draft update",
+  "body": "Please review before sending."
+}
+```
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "to": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "format": "email",
+        "maxLength": 254
+      }
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    }
+  },
+  "required": [
+    "to",
+    "subject",
+    "body"
+  ],
+  "additionalProperties": false
+}
+```
+
+Output schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "id",
+    "isDraft",
+    "createdDateTime"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "isDraft": {
+      "type": "boolean"
+    },
+    "webLink": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdDateTime": {
+      "type": "string"
+    }
+  }
+}
+```
+
+### `m365_list_chat_messages`
+
+**List Teams chat messages**. Lists recent messages in a Teams chat the signed-in user belongs to, returning bounded previews (AGW-TMO-008).
+
+- Operation: Read
+- Risk: Medium
+- Data sensitivity: Confidential
+- Requires approval: No
+- Provider: `microsoftGraph`, version 1.0.0, timeout 15 s
+- Rate limit category: `read`
+- Content trust: untrusted (source: tenant-content)
+- Delegated permissions: `Chat.Read`
+- Application permissions: none
+- Auth modes: MockDelegated, OnBehalfOf, Delegated
+- Sites.Selected: not supported
+- Feature gate: none
+- Resource argument: `chat_id`
+- Constraints: none
+
+Example arguments:
+
+```json
+{
+  "chat_id": "19:demo-chat@thread.v2",
+  "top": 5
+}
+```
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "chat_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9_@.:-]+$"
+    },
+    "top": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 25
+    }
+  },
+  "required": [
+    "chat_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+Output schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "chatId",
+    "messages"
+  ],
+  "properties": {
+    "chatId": {
+      "type": "string"
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "createdDateTime"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "createdDateTime": {
+            "type": "string"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bodyPreview": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
 }
 ```
 

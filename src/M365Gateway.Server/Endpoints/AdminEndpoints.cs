@@ -73,6 +73,7 @@ public static class AdminEndpoints
         operators.MapGet("/agents/{id}", GetAgent);
         // AGW-ADM-005. Read-only effective access for one agent; the same roles as GET /agents/{id}.
         operators.MapGet("/agents/{id}/effective-access", GetAgentEffectiveAccess);
+        admin.MapGet("/agents/{id}/recommendations", GetAgentRecommendations);
         admin.MapPut("/agents/{id}", UpdateAgent);
         operators.MapPost("/agents/{id}/disable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "disable", http, db, registry, time, ct));
         operators.MapPost("/agents/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "enable", http, db, registry, time, ct));
@@ -112,16 +113,22 @@ public static class AdminEndpoints
         approvers.MapPost("/approvals/{id}/approve", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, true, request, http, approvals, db, time, ct));
         approvers.MapPost("/approvals/{id}/reject", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, false, request, http, approvals, db, time, ct));
         approvers.MapPost("/approvals/{id}/reconcile", (string id, ApprovalReconcileRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => ReconcileApproval(id, request, http, approvals, db, time, ct));
+        approvers.MapPost("/approvals/{id}/delegate", DelegateApproval);
 
         auditRead.MapGet("/audit", QueryAudit);
         auditRead.MapGet("/audit/export", ExportAudit);
         auditRead.MapGet("/audit/export/stream", ExportAuditStream);
         auditRead.MapGet("/audit/verify", VerifyAudit);
+        auditRead.MapGet("/audit/timeline/{correlationId}", GetAuditTimeline);
 
         admin.MapGet("/security", GetSecurityOverview);
+        admin.MapGet("/security/posture", GetSecurityPosture);
         admin.MapGet("/delegated-sessions", ListDelegatedSessions);
         admin.MapPost("/delegated-sessions/{id}/revoke", RevokeDelegatedSession);
         admin.MapGet("/diagnostics", GetDiagnostics);
+        admin.MapPost("/diagnostics/inspect-token", InspectToken);
+        admin.MapGet("/diagnostics/mcp-selftest", GetMcpSelfTest);
+        admin.MapGet("/workiq/usage", GetWorkIqUsage);
         admin.MapGet("/capability-report", GetCapabilityReport);
         admin.MapGet("/settings", GetSettings);
 
@@ -1184,7 +1191,7 @@ public static class AdminEndpoints
     // ---------------------------------------------------------------- Audit
 
     private static async Task<IResult> QueryAudit(
-        string? agentId, string? tool, string? decision, string? outcome, DateTimeOffset? since, int? limit, int? offset,
+        string? agentId, string? tool, string? decision, string? outcome, string? correlationId, DateTimeOffset? since, int? limit, int? offset,
         GatewayDbContext db, CancellationToken ct)
     {
         IQueryable<AuditEventEntity> query = db.AuditEvents.AsNoTracking();
@@ -1192,6 +1199,7 @@ public static class AdminEndpoints
         if (!string.IsNullOrWhiteSpace(tool)) query = query.Where(e => e.ToolName == tool);
         if (!string.IsNullOrWhiteSpace(decision)) query = query.Where(e => e.PolicyDecision == decision);
         if (!string.IsNullOrWhiteSpace(outcome)) query = query.Where(e => e.Outcome == outcome);
+        if (!string.IsNullOrWhiteSpace(correlationId)) query = query.Where(e => e.CorrelationId == correlationId);
         if (since.HasValue) query = query.Where(e => e.Timestamp >= since.Value);
 
         var take = Math.Clamp(limit ?? 50, 1, 200);
@@ -1209,9 +1217,13 @@ public static class AdminEndpoints
     /// download, not a tamper-proof WORM sink; credentials and tool arguments remain excluded.
     /// </summary>
     private static async Task<IResult> ExportAudit(
-        string? agentId, string? tool, string? decision, string? outcome, DateTimeOffset? since,
+        string? agentId, string? tool, string? decision, string? outcome, DateTimeOffset? since, string? format,
         GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
+        if (format is not null && format is not ("json" or "syslog"))
+        {
+            return Error("invalid_format", "format must be json or syslog.");
+        }
         // Count and rows share one read transaction snapshot so concurrent appends cannot produce
         // inconsistent exported/totalMatching/truncated metadata.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -1226,6 +1238,12 @@ public static class AdminEndpoints
             .Take(AuditExportMaxRows).ToListAsync(ct);
         await transaction.CommitAsync(ct);
         var now = timeProvider.GetUtcNow();
+        if (string.Equals(format, "syslog", StringComparison.Ordinal))
+        {
+            var lines = string.Join('\n', items.Select(e => AuditSyslogFormatter.Format(e))) + (items.Count > 0 ? "\n" : "");
+            var syslogBytes = System.Text.Encoding.UTF8.GetBytes(lines);
+            return Results.File(syslogBytes, "text/plain; charset=utf-8", $"m365-audit-export-{now.ToString("yyyyMMddTHHmmssZ", System.Globalization.CultureInfo.InvariantCulture)}.log");
+        }
         var payload = new
         {
             formatVersion = 1,
@@ -1684,6 +1702,135 @@ public static class AdminEndpoints
             gates = report.Gates,
             tools = report.Tools,
             notChecked = report.NotChecked,
+        });
+    }
+
+    private static async Task<IResult> GetSecurityPosture(
+        IAuditService audit,
+        BootstrapAdminProvider bootstrapAdmin,
+        IOptions<GatewaySettings> settings,
+        IHostEnvironment environment,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        var chain = await audit.VerifyChainIncrementalAsync(ct);
+        var summary = ZeroTrustPostureReport.Evaluate(
+            settings.Value,
+            environment.IsProduction(),
+            bootstrapAdmin.Enabled,
+            chain.Valid,
+            timeProvider.GetUtcNow());
+        return Results.Ok(summary);
+    }
+
+    private sealed record ApprovalDelegateRequest(string DelegateTo, string? Reason = null);
+
+    private static async Task<IResult> DelegateApproval(
+        string id,
+        ApprovalDelegateRequest request,
+        HttpContext http,
+        ApprovalService approvals,
+        CancellationToken ct)
+    {
+        var correlationId = http.TraceIdentifier;
+        var actorType = (http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal)?.CredentialKind == CredentialKind.EntraApproverToken
+            ? "Approver"
+            : "Administrator";
+        var result = await approvals.DelegateAsync(id, AdminId(http), request.DelegateTo, request.Reason, correlationId, ct, actorType);
+        if (!result.Success)
+        {
+            var status = result.ReasonCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "invalid_delegate" or "self_delegation_forbidden" => StatusCodes.Status400BadRequest,
+                _ => StatusCodes.Status409Conflict,
+            };
+            return Error(result.ReasonCode, result.Message, status);
+        }
+        return Results.Ok(new { approvalId = id, status = result.ReasonCode, delegatedTo = request.DelegateTo.Trim(), message = result.Message });
+    }
+
+    private sealed record TokenInspectRequest(string Token);
+
+    private static IResult InspectToken(
+        TokenInspectRequest request,
+        IOptions<GatewaySettings> settings,
+        TimeProvider timeProvider)
+    {
+        var report = TokenTroubleshooter.Inspect(request.Token, settings.Value.Entra, timeProvider.GetUtcNow());
+        return Results.Ok(report);
+    }
+
+    private static IResult GetMcpSelfTest(IOptions<GatewaySettings> settings, TimeProvider timeProvider) =>
+        Results.Ok(McpCompatibilitySelfTest.Run(settings.Value, timeProvider.GetUtcNow()));
+
+    private static async Task<IResult> GetAgentRecommendations(
+        string id,
+        int? days,
+        GatewayDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        var report = await LeastPrivilegeAdvisor.AnalyzeAsync(db, id, days ?? 30, timeProvider.GetUtcNow(), ct);
+        return report is null ? Error("not_found", "Agent not found.", StatusCodes.Status404NotFound) : Results.Ok(report);
+    }
+
+    private static async Task<IResult> GetAuditTimeline(
+        string correlationId,
+        GatewayDbContext db,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(correlationId))
+        {
+            return Error("invalid_correlation_id", "correlationId is required.");
+        }
+        var events = await db.AuditEvents.AsNoTracking()
+            .Where(e => e.CorrelationId == correlationId)
+            .OrderBy(e => e.Timestamp)
+            .ThenBy(e => e.Id)
+            .Take(200)
+            .ToListAsync(ct);
+        if (events.Count == 0)
+        {
+            return Error("not_found", "No audit events found for this correlation ID.", StatusCodes.Status404NotFound);
+        }
+        var totalDurationMs = (long)(events[^1].Timestamp - events[0].Timestamp).TotalMilliseconds;
+        return Results.Ok(new
+        {
+            correlationId,
+            eventCount = events.Count,
+            startedAt = events[0].Timestamp,
+            endedAt = events[^1].Timestamp,
+            totalDurationMs,
+            events = events.Select(ToAuditView).ToArray(),
+        });
+    }
+
+    private static async Task<IResult> GetWorkIqUsage(
+        int? days,
+        GatewayDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        var lookback = Math.Clamp(days ?? 30, 1, 365);
+        var since = timeProvider.GetUtcNow().AddDays(-lookback);
+        var rows = await db.AuditEvents.AsNoTracking()
+            .Where(e => e.Timestamp >= since && (e.ToolName == "m365_workiq_ask" || e.ToolName == "m365_workiq_retrieve"))
+            .GroupBy(e => new { e.AgentId, e.ToolName, e.Outcome })
+            .Select(g => new { g.Key.AgentId, g.Key.ToolName, g.Key.Outcome, count = g.Count() })
+            .ToListAsync(ct);
+
+        return Results.Ok(new
+        {
+            lookbackDays = lookback,
+            totalCalls = rows.Sum(r => r.count),
+            breakdown = rows,
+            billingLinks = new[]
+            {
+                new { label = "Microsoft 365 Admin Center — Billing overview", url = "https://admin.microsoft.com/#/billoverview" },
+                new { label = "Azure Cost Management", url = "https://portal.azure.com/#blade/Microsoft_Azure_CostManagement/Menu/overview" },
+            },
+            note = "Counts reflect observed gateway tool invocations only; Microsoft 365 billing and licensing charges are authoritative only in Microsoft Admin Center.",
         });
     }
 

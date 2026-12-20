@@ -66,7 +66,7 @@ public sealed class SitesSelectedTests
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(new[] { FileMetadata, GetSite, ListDrives }, supporting);
+        Assert.Equal(new[] { FileMetadata, GetSite, ListDrives, "m365_list_file_versions" }, supporting);
     }
 
     [Fact]

@@ -157,6 +157,9 @@ public sealed class AuditService(
         var now = gate.IssueTimestamp(timeProvider.GetUtcNow().ToUniversalTime());
         var identity = (chainOptions ?? new AuditChainOptions()).Identity;
         var userObjectId = IdentityToStore(draft.UserObjectId, identity);
+        var actorId = identity.Pseudonymize && identity.PseudonymizeActorId && !string.IsNullOrWhiteSpace(draft.ActorId)
+            ? IdentityToStore(draft.ActorId, identity) ?? string.Empty
+            : draft.ActorId ?? string.Empty;
         var entity = new AuditEventEntity
         {
                 Timestamp = now,
@@ -164,7 +167,7 @@ public sealed class AuditService(
                 RequestId = draft.RequestId,
                 EventType = draft.EventType,
                 ActorType = draft.ActorType,
-                ActorId = draft.ActorId ?? string.Empty,
+                ActorId = actorId,
                 AgentId = draft.AgentId,
                 TenantId = draft.TenantId,
                 UserObjectId = userObjectId,

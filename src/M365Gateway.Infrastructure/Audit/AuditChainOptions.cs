@@ -27,6 +27,9 @@ public sealed class AuditIdentityOptions
     /// <summary>When true, new events store an HMAC-SHA256 pseudonym of the identifier, and never the identifier itself.</summary>
     public bool Pseudonymize { get; init; }
 
+    /// <summary>When true (and <see cref="Pseudonymize"/> is true), also pseudonymize ActorId on audit events (AGW-SEC-011).</summary>
+    public bool PseudonymizeActorId { get; init; }
+
     /// <summary>The pseudonym key. Required when <see cref="Pseudonymize"/> is true.</summary>
     public byte[]? PseudonymKey { get; init; }
 
@@ -64,6 +67,7 @@ public static class AuditChainOptionsFactory
             Identity = new AuditIdentityOptions
             {
                 Pseudonymize = audit.Identity.Pseudonymize,
+                PseudonymizeActorId = audit.Identity.PseudonymizeActorId,
                 PseudonymKey = pseudonymKey,
                 ClearAfterDays = audit.Identity.ClearAfterDays,
             },

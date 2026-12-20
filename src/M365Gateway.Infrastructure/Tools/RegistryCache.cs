@@ -35,6 +35,24 @@ public sealed class RegistrySnapshot
 
     /// <summary>The policy only when it is active, matching what a tool call may be evaluated against.</summary>
     public PolicyEntity? ActivePolicyById(string? id) => PolicyById(id) is { IsActive: true } policy ? policy : null;
+
+    /// <summary>Active tenant IDs for a given provider ("graph" or "workiq") from the cached snapshot (AGW-PERF-003).</summary>
+    public string[] ActiveTenantsForProvider(string provider) =>
+        _connectionsById.Values
+            .Where(c => c.Provider == provider && c.Status == ConnectionStatus.Active)
+            .Select(c => c.TenantId)
+            .ToArray();
+
+    /// <summary>Finds an active Entra-bound agent for a client app ID, tenant, provider, and authentication mode (AGW-PERF-003).</summary>
+    public AgentEntity? FindActiveEntraAgent(string entraClientId, string tenantId, string provider, Core.Auth.AuthenticationMode mode) =>
+        _agentsById.Values.FirstOrDefault(a =>
+            a.Status == AgentStatus.Active &&
+            string.Equals(a.EntraClientId, entraClientId, StringComparison.Ordinal) &&
+            _connectionsById.TryGetValue(a.ConnectionId, out var c) &&
+            c.Status == ConnectionStatus.Active &&
+            c.Provider == provider &&
+            c.AuthenticationMode == mode &&
+            string.Equals(c.TenantId, tenantId, StringComparison.Ordinal));
 }
 
 /// <summary>

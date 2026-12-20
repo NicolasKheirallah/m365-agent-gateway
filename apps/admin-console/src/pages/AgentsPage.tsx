@@ -92,6 +92,7 @@ import type {
   AgentKeyLifetimeView,
   AgentSecretResponse,
   AgentView,
+  DelegatedSessionView,
   PolicyChangeAcceptedResponse,
   AuditPageResponse,
   ConnectionView,
@@ -1384,6 +1385,7 @@ export function AgentsPage() {
                   <dd>{secret?.value.agent.policyName ?? secret?.value.agent.policyId}</dd>
                 </div>
               </dl>
+              {secret && <ClientConfigSnippet agentName={secret.value.agent.name} />}
             </DialogContent>
             <DialogActions>
               <Button appearance="primary" onClick={closeSecret}>
@@ -1616,6 +1618,9 @@ function AgentDetails({
 
       <EffectiveAccessSection agent={agent} />
 
+      {canManage && <AgentDelegatedSessionsSection agentId={agent.id} />}
+      {canManage && <AgentRecommendationsSection agentId={agent.id} />}
+
       {canReadActivity && (
       <section className="detail-section">
         <div className="section-heading-row">
@@ -1774,6 +1779,154 @@ function EffectiveAccessSection({ agent }: { agent: AgentView }) {
           </div>
         </>
       ) : null}
+    </section>
+  );
+}
+
+type ClientSnippetKind = 'claude' | 'codex' | 'opencode' | 'stdio';
+
+function ClientConfigSnippet({ agentName }: { agentName: string }) {
+  const [kind, setKind] = useState<ClientSnippetKind>('claude');
+  const mcpUrl = typeof window !== 'undefined' ? `${window.location.origin}/mcp` : 'https://gateway.example.com/mcp';
+  const snippet = useMemo(() => {
+    if (kind === 'claude') {
+      return `claude mcp add --transport http m365-gateway "${mcpUrl}" \\\n  --header "Authorization: Bearer \${M365_GATEWAY_API_KEY}"`;
+    }
+    if (kind === 'codex') {
+      return `[mcp_servers.m365_gateway]\nurl = "${mcpUrl}"\nbearer_token_env_var = "M365_GATEWAY_API_KEY"`;
+    }
+    if (kind === 'opencode') {
+      return JSON.stringify(
+        {
+          mcp: {
+            'm365-gateway': {
+              type: 'remote',
+              url: mcpUrl,
+              headers: { Authorization: 'Bearer {env:M365_GATEWAY_API_KEY}' },
+            },
+          },
+        },
+        null,
+        2,
+      );
+    }
+    return JSON.stringify(
+      {
+        mcpServers: {
+          'm365-gateway': {
+            command: 'node',
+            args: ['scripts/mcp-stdio-bridge.mjs'],
+            env: {
+              M365_GATEWAY_URL: mcpUrl,
+              M365_GATEWAY_API_KEY: '${M365_GATEWAY_API_KEY}',
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+  }, [kind, mcpUrl]);
+
+  return (
+    <section className="detail-section" aria-label="Client configuration snippet">
+      <div className="section-heading-row">
+        <h3 className="detail-section-title">Client configuration ({agentName})</h3>
+        <CopyButton value={snippet} label="client config snippet" />
+      </div>
+      <p className="field-help">
+        Store the API key in the <code>M365_GATEWAY_API_KEY</code> environment variable; never commit secrets to config files.
+      </p>
+      <div className="detail-action-grid" role="tablist" aria-label="Client type">
+        {(['claude', 'codex', 'opencode', 'stdio'] as const).map((item) => (
+          <Button
+            key={item}
+            size="small"
+            appearance={kind === item ? 'primary' : 'secondary'}
+            onClick={() => setKind(item)}
+          >
+            {item === 'claude' ? 'Claude Code' : item === 'codex' ? 'Codex' : item === 'opencode' ? 'OpenCode' : 'Stdio bridge'}
+          </Button>
+        ))}
+      </div>
+      <pre className="code-block"><code>{snippet}</code></pre>
+    </section>
+  );
+}
+
+function AgentDelegatedSessionsSection({ agentId }: { agentId: string }) {
+  const sessions = useAsync<DelegatedSessionView[]>(
+    (signal) => apiGet<DelegatedSessionView[]>(`/api/admin/delegated-sessions?agentId=${encodeURIComponent(agentId)}&status=active&limit=10`, signal),
+    [agentId],
+    { clearOnDepsChange: true },
+  );
+  useRefreshEvent(sessions.reload);
+
+  return (
+    <section className="detail-section" aria-labelledby="agent-sessions-heading">
+      <div className="section-heading-row">
+        <h3 id="agent-sessions-heading" className="detail-section-title">
+          Active delegated sessions
+        </h3>
+        <Link to="/security" className="text-link">
+          Manage in Security
+        </Link>
+      </div>
+      {sessions.loading && !sessions.data ? (
+        <InlineLoader label="Loading delegated sessions…" />
+      ) : sessions.error && !sessions.data ? (
+        <ErrorPanel title="Delegated sessions unavailable" message={sessions.error} onRetry={sessions.reload} />
+      ) : !sessions.data || sessions.data.length === 0 ? (
+        <p className="field-help">No active delegated user sessions for this agent.</p>
+      ) : (
+        <ul className="mini-activity-list">
+          {sessions.data.map((session) => (
+            <li key={session.id}>
+              <StatusBadge value={session.status} size="small" />
+              <div>
+                <strong>{session.userPrincipalName ?? session.displayName ?? session.userObjectId}</strong>
+                <span>{session.scopes.join(', ')}</span>
+              </div>
+              <time dateTime={session.expiresAt}>Expires {formatDateTime(session.expiresAt)}</time>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AgentRecommendationsSection({ agentId }: { agentId: string }) {
+  const report = useAsync<{
+    lookbackDays: number;
+    unusedToolCount: number;
+    recommendations: Array<{ toolName: string; kind: string; rationale: string }>;
+  }>(
+    (signal) => apiGet(`/api/admin/agents/${encodeURIComponent(agentId)}/recommendations?days=30`, signal),
+    [agentId],
+    { clearOnDepsChange: true },
+  );
+  if (!report.data) return null;
+  return (
+    <section className="detail-section" aria-label="Least-privilege recommendations">
+      <div className="section-heading-row">
+        <h3 className="detail-section-title">Least-privilege recommendations ({report.data.lookbackDays}d)</h3>
+        <Badge appearance="tint" color={report.data.recommendations.length > 0 ? 'warning' : 'success'}>
+          {report.data.recommendations.length === 0 ? 'Tight' : `${report.data.recommendations.length} suggested`}
+        </Badge>
+      </div>
+      {report.data.recommendations.length === 0 ? (
+        <p className="field-help">Every assigned tool has been used successfully within the last {report.data.lookbackDays} days.</p>
+      ) : (
+        <ul className="token-list">
+          {report.data.recommendations.map((rec) => (
+            <li key={rec.toolName}>
+              <code>{rec.toolName}</code>
+              <span>{rec.rationale}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

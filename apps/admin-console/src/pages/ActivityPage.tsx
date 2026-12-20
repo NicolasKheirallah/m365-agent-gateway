@@ -60,9 +60,10 @@ interface Filters {
   decision: string;
   outcome: string;
   sinceMinutes: string;
+  correlationId?: string;
 }
 
-const EMPTY_FILTERS: Filters = { agentId: 'all', tool: 'all', decision: 'all', outcome: 'all', sinceMinutes: 'all' };
+const EMPTY_FILTERS: Filters = { agentId: 'all', tool: 'all', decision: 'all', outcome: 'all', sinceMinutes: 'all', correlationId: '' };
 
 const OUTCOME_OPTIONS = [
   'completed',
@@ -84,6 +85,7 @@ export function buildAuditQuery(filters: Filters, offset: number, nowMs: number)
   if (filters.tool !== 'all') params.set('tool', filters.tool);
   if (filters.decision !== 'all') params.set('decision', filters.decision);
   if (filters.outcome !== 'all') params.set('outcome', filters.outcome);
+  if (filters.correlationId?.trim()) params.set('correlationId', filters.correlationId.trim());
   if (filters.sinceMinutes !== 'all') params.set('since', new Date(nowMs - Number(filters.sinceMinutes) * 60_000).toISOString());
   params.set('limit', String(PAGE_SIZE));
   params.set('offset', String(offset));
@@ -306,6 +308,19 @@ export function ActivityPage() {
                 </Option>
               ))}
             </Dropdown>
+          </div>
+          <div className="filter-field">
+            <label className="field-label" htmlFor="filter-correlation">
+              Correlation ID
+            </label>
+            <input
+              id="filter-correlation"
+              type="text"
+              className="fui-Input__input"
+              placeholder="Filter timeline by correlation ID"
+              value={filters.correlationId ?? ''}
+              onChange={(event) => updateFilter('correlationId', event.target.value)}
+            />
           </div>
           <div className="filter-field">
             <label className="field-label" htmlFor="filter-since">

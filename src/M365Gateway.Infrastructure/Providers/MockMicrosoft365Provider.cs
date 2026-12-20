@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Identity;
 using M365Gateway.Core.Providers;
@@ -14,7 +15,7 @@ namespace M365Gateway.Infrastructure.Providers;
 /// Deterministic synthetic Microsoft 365 data for local development and tests. It performs no
 /// network calls, sends no messages, and every result is labelled synthetic in the response metadata.
 /// </summary>
-public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, PaginationCursorService cursors) : IMicrosoft365Provider
+public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, PaginationCursorService cursors, IOptions<GatewaySettings>? settings = null) : IMicrosoft365Provider
 {
     public const string Id = "mock";
     public string ProviderId => Id;
@@ -46,6 +47,8 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             throw new ProviderException("identity_mismatch", "The resolved identity does not match the synthetic tenant user.");
         }
 
+        MaybeThrowInjectedFault(identity.Operation);
+
         var data = identity.Operation switch
         {
             "m365_user_profile" => Profile(dataset, identity),
@@ -74,10 +77,36 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_read_file_text" => ReadFileText(dataset, arguments),
             "m365_upload_text_file" => UploadTextFile(arguments, now),
             "m365_read_mail_body" => ReadMailBody(dataset, arguments),
+            "m365_list_file_versions" => ListFileVersions(arguments, now),
+            "m365_create_mail_draft" => CreateMailDraft(arguments, now),
+            "m365_list_chat_messages" => ListChatMessages(arguments, now),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
         return Task.FromResult(new ProviderResult(data, DataSource, IsSynthetic: true));
+    }
+
+    private void MaybeThrowInjectedFault(string operation)
+    {
+        var faults = settings?.Value.MockFaults;
+        if (faults is null || !faults.Enabled || faults.ToolFaults.Count == 0) return;
+        if (!faults.ToolFaults.TryGetValue(operation, out var mode) && !faults.ToolFaults.TryGetValue("*", out mode))
+        {
+            return;
+        }
+        switch (mode?.Trim().ToLowerInvariant())
+        {
+            case "403":
+                throw new ProviderException("permission_denied", "Injected synthetic 403 permission_denied fault.");
+            case "404":
+                throw new ProviderException("not_found", "Injected synthetic 404 not_found fault.");
+            case "429":
+                throw new ProviderException("throttled", "Injected synthetic 429 throttled fault.", transient: true);
+            case "timeout":
+                throw new ProviderException("provider_timeout", "Injected synthetic timeout fault.", transient: true);
+            case "indeterminate":
+                throw new ProviderException("provider_unavailable", "Injected synthetic indeterminate fault.", transient: true);
+        }
     }
 
     public Task<ProviderHealth> CheckHealthAsync(string tenantId, CancellationToken cancellationToken) =>
@@ -587,6 +616,44 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         hasAttachments = m.HasAttachments,
         conversationId = m.ConversationId,
     };
+
+    private static JsonElement ListFileVersions(JsonElement arguments, DateTimeOffset now)
+    {
+        var itemId = RequiredString(arguments, "item_id");
+        var top = OptionalTop(arguments, 10);
+        var versions = new[]
+        {
+            new { id = "2.0", lastModifiedDateTime = now.AddHours(-2).ToString("O"), size = (long?)42100, modifiedBy = (string?)"Alex Rivera (Synthetic)" },
+            new { id = "1.0", lastModifiedDateTime = now.AddDays(-1).ToString("O"), size = (long?)39800, modifiedBy = (string?)"Jordan Lee (Synthetic)" },
+        }.Take(top).ToArray();
+        return ToElement(new { itemId, versions });
+    }
+
+    private static JsonElement CreateMailDraft(JsonElement arguments, DateTimeOffset now)
+    {
+        _ = RequiredString(arguments, "subject");
+        _ = RequiredString(arguments, "body");
+        var draftId = $"draft_{Guid.NewGuid():N}";
+        return ToElement(new
+        {
+            id = draftId,
+            isDraft = true,
+            webLink = (string?)$"https://outlook.office.com/mail/drafts/id/{draftId}",
+            createdDateTime = now.ToString("O"),
+        });
+    }
+
+    private static JsonElement ListChatMessages(JsonElement arguments, DateTimeOffset now)
+    {
+        var chatId = RequiredString(arguments, "chat_id");
+        var top = OptionalTop(arguments, 10);
+        var messages = new[]
+        {
+            new { id = "msg-synthetic-2", createdDateTime = now.AddMinutes(-12).ToString("O"), from = (string?)"Alex Rivera (Synthetic)", bodyPreview = "Shared the updated Q4 checklist in SharePoint." },
+            new { id = "msg-synthetic-1", createdDateTime = now.AddHours(-1).ToString("O"), from = (string?)"Jordan Lee (Synthetic)", bodyPreview = "Ready for review before Friday." },
+        }.Take(top).ToArray();
+        return ToElement(new { chatId, messages });
+    }
 
     private static JsonElement ToElement(object value) => JsonSerializer.SerializeToElement(value, JsonOptions);
 

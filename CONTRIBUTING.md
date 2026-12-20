@@ -99,3 +99,16 @@ publicly; follow [SECURITY.md](SECURITY.md).
 
 Maintainers review correctness, security, test evidence, and honesty before merging. Reviews are
 best-effort; alpha interfaces may change without notice.
+
+## Adding a tool checklist (AGW-OSS-006)
+
+Every new tool in `src/M365Gateway.Infrastructure/Tools/ToolCatalog.cs` must satisfy all items below before review:
+
+- [ ] **Strict input schema:** `additionalProperties: false`, explicit `minLength`/`maxLength`/`pattern` bounds, no `.` / `..` / `/` path traversal in single-segment Graph IDs.
+- [ ] **Strict output schema:** Metadata-only projection by default; sensitive fields (tokens, secrets, unredacted bodies) excluded or behind an explicit opt-in flag.
+- [ ] **Least-privilege permissions:** Minimum `RequiredDelegatedPermissions` and `RequiredApplicationPermissions` verified against Microsoft Graph documentation; never add a generic Graph proxy.
+- [ ] **Authentication modes & approval gating:** Every `ToolOperation.Write` sets `RequiresApproval = true` and uses delegated modes where application-only writes are unsafe.
+- [ ] **Semantic version & fingerprint:** Valid SemVer `Version` (`major.minor.patch`) bumped whenever the input/output schema or permission contract changes (`ToolContractFingerprint`).
+- [ ] **Mock & Graph parity:** Implemented in both `MockMicrosoft365Provider` (synthetic data) and `GraphMicrosoft365Provider` (explicit `$select`, timeout, no auto-retry on writes).
+- [ ] **Recorded-response contract test:** Add a recorded Graph response fixture so `GraphRecordedResponseContractTests` passes.
+- [ ] **Generated docs & error codes:** Regenerate/verify `ToolReferenceDocumentTests`, update `ErrorCodeCatalog` / `docs/TROUBLESHOOTING.md` if adding a new error code, and run `node scripts/verify.mjs`.
