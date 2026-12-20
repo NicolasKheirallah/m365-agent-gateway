@@ -26,7 +26,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
 - **Twenty-four reviewed tools**: twenty read tools, including the people and Teams lookups (`m365_find_people`,
   `m365_list_joined_teams`, `m365_list_team_channels`), and four approval-gated writes (`m365_send_email`,
   `m365_post_teams_message`, `m365_create_meeting`, `m365_create_planner_task`) with pinned JSON input/output schemas, least-privilege permission
-  contracts, risk, sensitivity, and timeouts. One read, `m365_read_file_text`, is off unless an administrator enables file text. One write, `m365_upload_text_file`, is off unless an administrator enables file upload, and every upload needs approval. No raw Graph request tool exists.
+  contracts, risk, sensitivity, and timeouts. One read, `m365_read_file_text`, is off unless an administrator enables file text. One write, `m365_upload_text_file`, is off unless an administrator enables file upload, and every upload needs approval. One read, `m365_read_mail_body`, is off unless an administrator enables mail body retrieval. No raw Graph request tool exists.
 - **Three authentication paths that execute today** (fixture-tested; Mode A core flow also live-validated):
   - synthetic mock agent keys → labelled synthetic data (local demo/evaluation);
   - validated Entra user tokens bound to an **On-Behalf-Of** agent, or explicit agent keys for

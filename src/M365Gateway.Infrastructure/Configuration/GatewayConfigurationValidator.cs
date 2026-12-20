@@ -159,6 +159,7 @@ public static class GatewayConfigurationValidator
         AddAuditSiemErrors(settings.AuditSiem, errors);
         AddFileTextErrors(settings.FileText, errors);
         AddFileWriteErrors(settings.FileWrite, errors);
+        AddMailBodyErrors(settings.MailBody, errors);
         AddAgentAssertionErrors(settings.AgentAssertions, errors);
 
         return errors;
@@ -186,6 +187,14 @@ public static class GatewayConfigurationValidator
         if (fileWrite.MaxBytes is < 1 or > FileWriteSettings.MaxBytesCeiling)
         {
             errors.Add($"Gateway:FileWrite:MaxBytes must be between 1 and {FileWriteSettings.MaxBytesCeiling}. Set a value in that range.");
+        }
+    }
+
+    private static void AddMailBodyErrors(MailBodySettings mailBody, List<string> errors)
+    {
+        if (mailBody.MaxCharacters is < 1 or > MailBodySettings.MaxCharactersCeiling)
+        {
+            errors.Add($"Gateway:MailBody:MaxCharacters must be between 1 and {MailBodySettings.MaxCharactersCeiling}. Set a value in that range.");
         }
     }
 

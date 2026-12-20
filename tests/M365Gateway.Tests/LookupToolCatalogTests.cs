@@ -78,13 +78,14 @@ public sealed class LookupToolCatalogTests
         // AGW-GRAPH-009 adds m365_list_my_groups; see GroupMembershipCatalogTests.
         // AGW-SPO-005 adds m365_read_file_text, which is hidden unless file text is enabled; see FileTextToolTests.
         // AGW-SPO-006 adds m365_upload_text_file, which is hidden unless file upload is enabled; see FileUploadCatalogTests.
-        Assert.Equal(25, ToolCatalog.All.Count);
+        // AGW-TMO-007 adds m365_read_mail_body, which is hidden unless mail body retrieval is enabled; see MailBodyCatalogTests.
+        Assert.Equal(26, ToolCatalog.All.Count);
         foreach (var name in OriginalTools.Concat(LookupTools).Append(SharePointSearchTool))
         {
             Assert.True(ToolCatalog.TryGet(name, out _), $"{name} is missing from the catalog.");
         }
-        // The 11 remaining tools include m365_upload_text_file (AGW-SPO-006), which is hidden unless file upload is enabled.
-        Assert.Equal(OriginalTools.Length + LookupTools.Length + 11, ToolCatalog.Names.Count);
+        // The 12 remaining tools include m365_upload_text_file (AGW-SPO-006) and m365_read_mail_body (AGW-TMO-007), which are hidden unless their settings are enabled.
+        Assert.Equal(OriginalTools.Length + LookupTools.Length + 12, ToolCatalog.Names.Count);
     }
 
     [Fact]

@@ -37,6 +37,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     private readonly PaginationCursorService cursors;
     private readonly FileTextSettings fileText;
     private readonly FileWriteSettings fileWrite;
+    private readonly MailBodySettings mailBody;
 
     /// <remarks>
     /// The handler never follows redirects, so a bearer token is not forwarded to a redirect target, and it keeps no
@@ -47,7 +48,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         ILogger<GraphMicrosoft365Provider> logger,
         PaginationCursorService cursors,
         IOptions<GatewaySettings>? settings = null)
-        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token), settings?.Value.FileText, settings?.Value.FileWrite)
+        : this(timeProvider, logger, cursors, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, GraphRetryPolicy.Default, (duration, token) => Task.Delay(duration, token), settings?.Value.FileText, settings?.Value.FileWrite, settings?.Value.MailBody)
     {
     }
 
@@ -63,7 +64,8 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         GraphRetryPolicy retryPolicy,
         Func<TimeSpan, CancellationToken, Task> delay,
         FileTextSettings? fileText = null,
-        FileWriteSettings? fileWrite = null)
+        FileWriteSettings? fileWrite = null,
+        MailBodySettings? mailBody = null)
     {
         this.timeProvider = timeProvider;
         this.logger = logger;
@@ -73,6 +75,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         this.delay = delay;
         this.fileText = fileText ?? new FileTextSettings();
         this.fileWrite = fileWrite ?? new FileWriteSettings();
+        this.mailBody = mailBody ?? new MailBodySettings();
     }
 
     public string ProviderId => Id;
@@ -158,6 +161,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_list_my_groups" => await ListMyGroupsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_read_file_text" => await ReadFileTextAsync(graph, retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
                 "m365_upload_text_file" => await UploadTextFileAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
+                "m365_read_mail_body" => await ReadMailBodyAsync(retryInvoker, baseUrl, credential.AccessToken, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -1357,13 +1361,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             throw new ProviderException("unsupported_encoding", "The file is not UTF-8 text.");
         }
 
-        if (text.Length <= maxCharacters)
-        {
-            return (text, false);
-        }
-        var cut = maxCharacters;
-        if (char.IsHighSurrogate(text[cut - 1])) cut--;
-        return (text[..cut], true);
+        return BoundedText.CutAtCharacters(text, maxCharacters);
     }
 
     private static string? NormalizeMimeType(string? value) =>
@@ -1383,6 +1381,56 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
     };
 
     private static JsonElement ToElement(object value) => JsonSerializer.SerializeToElement(value, JsonOptions);
+
+    /// <summary>
+    /// AGW-TMO-007. Reads one message body as plain text: <c>GET /me/messages/{id}</c> with
+    /// <c>Prefer: outlook.body-content-type="text"</c>. A reply whose body is not text is refused and never converted. The
+    /// text is cut at the configured character cap. Delegated <c>Mail.ReadBasic</c> (Microsoft Learn, message-get).
+    /// </summary>
+    private async Task<JsonElement> ReadMailBodyAsync(
+        HttpMessageInvoker graphInvoker,
+        string baseUrl,
+        string accessToken,
+        JsonElement args,
+        CancellationToken ct)
+    {
+        var messageId = RequiredPathId(args, "message_id");
+        if (messageId.Length == 0) throw Invalid("message_id is required.");
+        var url = new Uri(
+            $"{baseUrl.TrimEnd('/')}/me/messages/{Uri.EscapeDataString(messageId)}?$select=id,body",
+            UriKind.Absolute);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Headers.TryAddWithoutValidation("Prefer", "outlook.body-content-type=\"text\"");
+        using var response = await graphInvoker.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw MapGraphError((int)response.StatusCode);
+        }
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("body", out var body)
+            || body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("contentType", out var contentType)
+            || !string.Equals(contentType.GetString(), "text", StringComparison.OrdinalIgnoreCase)
+            || !body.TryGetProperty("content", out var content)
+            || content.ValueKind != JsonValueKind.String)
+        {
+            throw new ProviderException("body_not_plain_text", "The message body is not plain text, so it was not returned.");
+        }
+
+        var (text, truncated) = BoundedText.CutAtCharacters(content.GetString() ?? string.Empty, mailBody.MaxCharacters);
+        return ToElement(new
+        {
+            messageId,
+            contentType = "text",
+            text,
+            characterCount = text.Length,
+            truncated,
+        });
+    }
 
     private static string RequiredString(JsonElement args, string name)
     {

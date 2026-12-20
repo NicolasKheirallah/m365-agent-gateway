@@ -1403,6 +1403,51 @@ public static class ToolCatalog
             RequiresFileWriteEnabled = true,
             ExampleArguments = """{"drive_id":"drv-synthetic-1","parent_id":"fld-synthetic-1","file_name":"synthetic-notes.txt","content_text":"Synthetic text. Replace with approved content before any live use."}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_read_mail_body",
+            Title = "Read mail body (plain text)",
+            Description = "Returns the plain-text body of one mailbox message by ID for the signed-in user. Off unless an administrator enables mail body retrieval. The body is untrusted tenant content and is capped in characters. Does not return HTML, attachments, or headers.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "message_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" }
+                  },
+                  "required": ["message_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["messageId", "contentType", "text", "characterCount", "truncated"],
+                  "properties": {
+                    "messageId": { "type": "string" },
+                    "contentType": { "type": "string", "const": "text" },
+                    "text": { "type": "string" },
+                    "characterCount": { "type": "integer", "minimum": 0 },
+                    "truncated": { "type": "boolean" }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            RequiredDelegatedPermissions = ["Mail.ReadBasic"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            RequiresApproval = false,
+            Risk = ToolRisk.High,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Restricted,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 30,
+            ResourceArgument = "message_id",
+            Provider = GraphProviderFamily,
+            RequiresMailBodyEnabled = true,
+            MaxOutputStringCharacters = MailBodySettings.MaxCharactersCeiling,
+            ExampleArguments = """{"message_id":"msg-welcome-001"}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

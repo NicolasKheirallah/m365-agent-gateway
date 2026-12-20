@@ -176,7 +176,7 @@ public sealed class SanitizerAndSchemaTests
     [Fact]
     public void All_catalog_tools_have_valid_input_and_output_schemas_and_declared_contract_fields()
     {
-        Assert.Equal(25, ToolCatalog.All.Count);
+        Assert.Equal(26, ToolCatalog.All.Count);
         Assert.Equal(ToolCatalog.All.Count, ToolCatalog.All.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
         foreach (var tool in ToolCatalog.All)
         {

@@ -149,6 +149,9 @@ public sealed class ToolDefinition
     /// </summary>
     public bool RequiresFileWriteEnabled { get; init; }
 
+    /// <summary>True when the tool exists only while <c>Gateway:MailBody:Enabled</c> is set (AGW-TMO-007). It is then hidden from tools/list and refused.</summary>
+    public bool RequiresMailBodyEnabled { get; init; }
+
     /// <summary>
     /// The longest string the output sanitizer keeps for this tool (AGW-SPO-005). Null keeps the default bound that
     /// applies to every other tool. The provider must itself stay within the bound it declares.

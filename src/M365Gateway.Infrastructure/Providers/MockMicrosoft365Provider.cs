@@ -73,6 +73,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_list_my_groups" => ListMyGroups(identity, arguments),
             "m365_read_file_text" => ReadFileText(dataset, arguments),
             "m365_upload_text_file" => UploadTextFile(arguments, now),
+            "m365_read_mail_body" => ReadMailBody(dataset, arguments),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -446,6 +447,17 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         var id = RequiredString(args, "message_id");
         var message = data.Messages.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.Ordinal)) ?? throw NotFound();
         return ToElement(MailMetadata(message));
+    }
+
+    /// <summary>The synthetic plain-text body that the mock returns for every known message (AGW-TMO-007).</summary>
+    private const string SyntheticMailBodyText = "Synthetic plain-text body for the gateway tests.";
+
+    private static JsonElement ReadMailBody(MockData.Dataset data, JsonElement args)
+    {
+        var id = RequiredString(args, "message_id");
+        _ = data.Messages.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.Ordinal)) ?? throw NotFound();
+        var (text, truncated) = BoundedText.CutAtCharacters(SyntheticMailBodyText, new MailBodySettings().MaxCharacters);
+        return ToElement(new { messageId = id, contentType = "text", text, characterCount = text.Length, truncated });
     }
 
     private static JsonElement SendEmail(JsonElement args, DateTimeOffset now)

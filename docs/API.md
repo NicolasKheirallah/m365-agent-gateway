@@ -116,7 +116,7 @@ fields, both from a closed vocabulary:
   errors. A call that names no catalog tool has no label.
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
-  `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` and `m365_list_my_groups` and `m365_read_file_text` are `untrusted` / `tenant-content`. `m365_send_email` and
+  `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` and `m365_list_my_groups`, `m365_read_file_text` and `m365_read_mail_body` are `untrusted` / `tenant-content`. `m365_send_email` and
   `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times`, `m365_create_meeting`, `m365_create_planner_task` and `m365_upload_text_file` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
@@ -340,6 +340,25 @@ The gateway never replaces or renames an existing file. The session asks for `co
 already taken is refused as `provider_conflict`. The text is sent once, in one PUT, without the bearer token. Nothing is
 retried, and a transient failure is recorded as `indeterminate`, so verify the folder before any new attempt. Approval is
 bound to the exact arguments, so changed text needs a new approval.
+
+### Mail body (AGW-TMO-007)
+
+`m365_read_mail_body` returns the plain-text body of one mailbox message (Microsoft Learn,
+[Get message](https://learn.microsoft.com/en-us/graph/api/message-get)). It is a read with no approval, delegated only,
+with no application mode.
+
+It is off twice. `Gateway:MailBody:Enabled` must be true (default false), and no default agent or policy assigns the tool.
+While the setting is false the tool is not listed, and a call is denied as `policy_denied` with `reasonCode`
+`mail_body_disabled`.
+
+Input: `message_id`, 1 to 512 letters, digits or `_,.:!@+=/-`, with dot segments (`.` and `..`) refused. Output:
+`messageId`, `contentType` (always `text`), `text`, `characterCount` and `truncated`. The text is `untrusted` /
+`tenant-content`. It is never written to the audit log.
+
+The request sets `Prefer: outlook.body-content-type="text"`. A reply whose body is not text is refused as
+`body_not_plain_text`, and HTML is never converted. The text is cut at `Gateway:MailBody:MaxCharacters` (default 8000,
+ceiling 20000) without splitting a surrogate pair, and `truncated` says whether a cut happened. A missing message is
+`not_found`.
 
 ### Group membership (AGW-GRAPH-009)
 

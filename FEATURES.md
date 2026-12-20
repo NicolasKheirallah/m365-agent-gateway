@@ -75,8 +75,9 @@ validation), least-privilege permission declarations, risk, sensitivity, rate ca
 | `m365_list_my_groups` | Read | Medium / Confidential | `GroupMember.Read.All` | — (delegated only) | No |
 | `m365_read_file_text` | Read | High / Restricted | `Files.Read`, `Files.Read.All` | — (delegated only; off unless file text is enabled) | No |
 | `m365_upload_text_file` | Write | High / Confidential | `Files.ReadWrite` | — (delegated only; off unless file upload is enabled) | **Always** |
+| `m365_read_mail_body` | Read | High / Restricted | `Mail.ReadBasic` | — (delegated only; off unless mail body retrieval is enabled) | No |
 
-Provider behavior: **mock** returns synthetic data for all 25; **Graph adapter** is implemented with
+Provider behavior: **mock** returns synthetic data for all 26; **Graph adapter** is implemented with
 typed/metadata-only Graph SDK calls and one raw Kiota request for search. All eleven tools were live-exercised in the 2026-12-19 private-tenant runs, including one approval-gated
 synthetic `m365_post_teams_message` channel post with only `ChannelMessage.Send`; broader Teams
 workflows remain live-unverified. The three lookup tools are offline-verified against scripted Graph responses and the

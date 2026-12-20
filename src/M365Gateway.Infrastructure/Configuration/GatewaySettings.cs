@@ -26,6 +26,8 @@ public sealed class GatewaySettings
     public AuditSiemSettings AuditSiem { get; set; } = new();
     public FileTextSettings FileText { get; set; } = new();
     public FileWriteSettings FileWrite { get; set; } = new();
+
+    public MailBodySettings MailBody { get; set; } = new();
 }
 
 /// <summary>
@@ -415,4 +417,14 @@ public sealed class ConnectionCredentialSettings
         ConnectionCredentialKind.ManagedIdentity => true,
         _ => false,
     };
+}
+
+/// <summary>AGW-TMO-007: opt-in mail body retrieval. Off by default; the tool is hidden and refused while disabled.</summary>
+public sealed class MailBodySettings
+{
+    public const int MaxCharactersCeiling = 20000;
+
+    public bool Enabled { get; set; }
+
+    public int MaxCharacters { get; set; } = 8000;
 }

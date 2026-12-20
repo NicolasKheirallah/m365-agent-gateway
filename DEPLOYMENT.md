@@ -525,6 +525,21 @@ label of the destination folder. `Files.ReadWrite` lets the delegated session wr
 the folder a caller names, so assign the tool only where that is intended. Whether a tenant administrator must consent to it
 was not checked and is not tested live.
 
+### Mail body permissions (AGW-TMO-007)
+
+`m365_read_mail_body` uses one delegated permission and no application permission. It is off unless
+`Gateway:MailBody:Enabled` is true, and it is assigned to no existing agent or policy.
+
+| Delegated permission | Tool | Graph request | Evidence |
+|---|---|---|---|
+| `Mail.ReadBasic` | `m365_read_mail_body` | `GET /me/messages/{id}?$select=id,body` with `Prefer: outlook.body-content-type="text"` | Microsoft Learn `message-get`: delegated `Mail.ReadBasic` is the least privileged work or school and personal permission, `Mail.Read` is higher; application `Mail.ReadBasic.All`. The page's own example returns the body with `contentType` `text` under that header. |
+
+Not verified: Learn's permissions reference page was not read to its Mail section, so whether `Mail.ReadBasic` returns the
+message body, rather than only basic properties, is not confirmed. If a tenant returns no text body, the tool refuses with
+`body_not_plain_text` and does not request a broader permission. `Mail.Read` is the next permission to evaluate. Whether a
+tenant administrator must consent to `Mail.ReadBasic` was not checked and is not tested live. The delegated session can read
+the body of any message the user can open, not only the one a caller names, so assign the tool only where that is intended.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install
