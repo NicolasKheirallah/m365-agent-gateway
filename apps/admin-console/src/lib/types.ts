@@ -408,6 +408,23 @@ export interface DelegatedSessionView {
   status: 'active' | 'expired' | 'revoked';
 }
 
+export interface GatewayControlTool {
+  name: string;
+  title: string;
+  operation: 'read' | 'write';
+}
+
+export interface GatewayControlsView {
+  frozen: boolean;
+  readOnly: boolean;
+  disabledTools: string[];
+  /** 0 means the controls have never been changed. */
+  version: number;
+  updatedAt?: string | null;
+  updatedBy?: string | null;
+  tools: GatewayControlTool[];
+}
+
 export interface ApiErrorPayload {
   error?: string;
   code?: string;

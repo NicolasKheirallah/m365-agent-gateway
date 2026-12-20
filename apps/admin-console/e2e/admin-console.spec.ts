@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
-import { E2E_ADMIN_KEY, goTo, login } from './fixtures';
+import { E2E_ADMIN_KEY, E2E_BASE_URL, goTo, login } from './fixtures';
 import { clearPendingApprovalsViaAdminApi, createPendingApprovalViaMcp } from './mcp-helpers';
 
 test.describe('Agent Gateway admin console', () => {
@@ -45,6 +45,7 @@ test.describe('Agent Gateway admin console', () => {
       ['Approvals', /Review sensitive writes before they run/],
       ['Activity', /Investigate authentication, policy, approval, and tool events/],
       ['Security', /Review security findings, permission exposure, credential readiness/],
+      ['Emergency controls', /Freeze agent tool calls, switch agents to read-only/],
       ['Diagnostics', /Review what this deployment runs/],
       ['Settings', /Review effective deployment settings/],
       ['Overview', /Monitor gateway health, connection provenance/],
@@ -403,6 +404,36 @@ test.describe('Agent Gateway admin console', () => {
     await expect(history).toContainText('Reviewed recipient and synthetic content.');
   });
 
+  test('emergency controls turn read-only on, show the banner on every page, and restore the state', async ({ page }) => {
+    await login(page);
+    const banner = page.getByRole('note', { name: 'Emergency controls are active' });
+    await expect(banner).toHaveCount(0);
+    try {
+      await goTo(page, 'Emergency controls');
+      const dialog = page.getByRole('dialog', { name: 'Confirm emergency controls' });
+      await page.getByRole('switch', { name: 'Read-only mode' }).click();
+      await page.getByRole('button', { name: 'Review changes…' }).click();
+      await expect(dialog).toContainText('Read-only mode: Off → On');
+      await dialog.getByRole('button', { name: 'Save changes' }).click();
+      await expect(page.getByText(/saved as version \d+\./)).toBeVisible();
+      await expect(banner).toContainText('Read-only mode: agents cannot run write tools.');
+
+      await goTo(page, 'Overview');
+      await expect(banner).toBeVisible();
+      await expect(banner.getByRole('link', { name: 'Review emergency controls' })).toBeVisible();
+
+      await goTo(page, 'Emergency controls');
+      await page.getByRole('switch', { name: 'Read-only mode' }).click();
+      await page.getByRole('button', { name: 'Review changes…' }).click();
+      await expect(dialog).toContainText('Read-only mode: On → Off');
+      await dialog.getByRole('button', { name: 'Save changes' }).click();
+      await expect(banner).toHaveCount(0);
+    } finally {
+      // The gateway instance is shared by every test in this run, so leave it with no controls active.
+      await restoreEmergencyControlsViaAdminApi();
+    }
+  });
+
   test('has no automatically detectable WCAG A or AA violations on core surfaces', async ({ page }) => {
     await page.goto('/admin/');
     await expect(page.getByRole('heading', { name: 'Administration console' })).toBeVisible();
@@ -429,6 +460,8 @@ test.describe('Agent Gateway admin console', () => {
     await assertNoAxeViolations(page, 'diagnostics');
     await goTo(page, 'Settings');
     await assertNoAxeViolations(page, 'settings');
+    await goTo(page, 'Emergency controls');
+    await assertNoAxeViolations(page, 'emergency controls');
   });
 
   test('mobile layout keeps navigation reachable without page-level horizontal overflow', async ({ page }) => {
@@ -463,6 +496,20 @@ test.describe('Agent Gateway admin console', () => {
     await expectNoPageOverflow(page, 'settings');
   });
 });
+
+async function restoreEmergencyControlsViaAdminApi(): Promise<void> {
+  const headers = { Authorization: `Bearer ${E2E_ADMIN_KEY}`, 'Content-Type': 'application/json' };
+  const current = await fetch(`${E2E_BASE_URL}/api/admin/controls`, { headers });
+  if (!current.ok) throw new Error(`Could not read emergency controls: HTTP ${current.status}`);
+  const state = (await current.json()) as { frozen: boolean; readOnly: boolean; disabledTools: string[]; version: number };
+  if (!state.frozen && !state.readOnly && state.disabledTools.length === 0) return;
+  const response = await fetch(`${E2E_BASE_URL}/api/admin/controls`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ frozen: false, readOnly: false, disabledTools: [], expectedVersion: state.version }),
+  });
+  if (!response.ok) throw new Error(`Could not restore emergency controls: HTTP ${response.status}`);
+}
 
 async function assertNoAxeViolations(page: Page, surface: string): Promise<void> {
   await page.waitForLoadState('networkidle');

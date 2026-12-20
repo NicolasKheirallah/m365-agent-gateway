@@ -33,6 +33,7 @@ import {
   Search24Regular,
   Settings24Regular,
   Shield24Regular,
+  ShieldError24Regular,
   WeatherMoon24Regular,
   WeatherSunny24Regular,
   Wrench24Regular,
@@ -42,9 +43,11 @@ import type { ThemeMode } from '../App';
 import { apiGet } from '../lib/api';
 import { dataModeLabel } from '../lib/format';
 import { useAsync } from '../lib/hooks';
-import type { Overview, SessionInfo } from '../lib/types';
+import type { GatewayControlsView, Overview, SessionInfo } from '../lib/types';
+import { ADMINISTRATOR_ROLE, AUDITOR_ROLE, canChangeEmergencyControls, canReadEmergencyControls } from '../lib/emergencyControls';
 import { EmptyPanel, LoadingPanel } from './Feedback';
 import { CommandPalette, type PaletteCommand } from './CommandPalette';
+import { ControlsBanner } from './ControlsBanner';
 
 const OverviewPage = lazy(() => import('../pages/OverviewPage').then((module) => ({ default: module.OverviewPage })));
 const AgentsPage = lazy(() => import('../pages/AgentsPage').then((module) => ({ default: module.AgentsPage })));
@@ -54,6 +57,7 @@ const PoliciesPage = lazy(() => import('../pages/PoliciesPage').then((module) =>
 const ApprovalsPage = lazy(() => import('../pages/ApprovalsPage').then((module) => ({ default: module.ApprovalsPage })));
 const ActivityPage = lazy(() => import('../pages/ActivityPage').then((module) => ({ default: module.ActivityPage })));
 const SecurityPage = lazy(() => import('../pages/SecurityPage').then((module) => ({ default: module.SecurityPage })));
+const ControlsPage = lazy(() => import('../pages/ControlsPage').then((module) => ({ default: module.ControlsPage })));
 const DiagnosticsPage = lazy(() => import('../pages/DiagnosticsPage').then((module) => ({ default: module.DiagnosticsPage })));
 const SettingsPage = lazy(() => import('../pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 
@@ -72,6 +76,8 @@ interface NavItem {
   group: string;
   icon: React.ReactNode;
   end?: boolean;
+  /** When set, the item is listed only for these session roles. Unset means every administrator-console user. */
+  roles?: readonly string[];
 }
 
 interface NavGroup {
@@ -94,6 +100,7 @@ const navGroups: NavGroup[] = [
       { path: '/policies', label: 'Policies', group: 'Govern', description: 'Author deny-by-default access policies and test decisions safely.', icon: <DocumentText24Regular /> },
       { path: '/approvals', label: 'Approvals', group: 'Govern', description: 'Review sensitive writes before the gateway executes them.', icon: <Clock24Regular /> },
       { path: '/security', label: 'Security', group: 'Govern', description: 'Review findings, permission exposure, credential readiness, and delegated sessions.', icon: <Shield24Regular /> },
+      { path: '/controls', label: 'Emergency controls', group: 'Govern', description: 'Freeze agent tool calls, switch agents to read-only, or disable individual tools.', icon: <ShieldError24Regular />, roles: [ADMINISTRATOR_ROLE, AUDITOR_ROLE] },
     ],
   },
   {
@@ -124,6 +131,10 @@ const settingsNav: NavItem = {
 
 const allNavItems: NavItem[] = [overviewNav, ...navGroups.flatMap((group) => group.items), settingsNav];
 
+function isNavItemVisible(item: NavItem, role: string | undefined): boolean {
+  return !item.roles || (role !== undefined && item.roles.includes(role));
+}
+
 function isCurrentNav(item: NavItem, pathname: string): boolean {
   if (item.end) return pathname === '/';
   const path = pathname === '/' ? '/' : `/${pathname.split('/').filter(Boolean)[0] ?? ''}`;
@@ -144,6 +155,32 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   const [helpOpen, setHelpOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const overview = useAsync<Overview>((signal) => apiGet<Overview>('/api/admin/overview', signal), [location.pathname]);
+  const role = session?.role;
+  const canReadControls = canReadEmergencyControls(role);
+  const canChangeControls = canChangeEmergencyControls(role);
+  const [controlsStatus, setControlsStatus] = useState<GatewayControlsView | undefined>(undefined);
+  const [controlsRevision, setControlsRevision] = useState(0);
+
+  useEffect(() => {
+    // Roles that cannot read controls never request them, so they see no banner and no error.
+    if (!canReadControls) {
+      setControlsStatus(undefined);
+      return undefined;
+    }
+    const controller = new AbortController();
+    apiGet<GatewayControlsView>('/api/admin/controls', controller.signal)
+      .then((value) => setControlsStatus(value))
+      .catch(() => {
+        // The banner is advisory: a failed read hides it instead of raising an error on every page.
+        if (!controller.signal.aborted) setControlsStatus(undefined);
+      });
+    return () => controller.abort();
+  }, [canReadControls, location.pathname, controlsRevision]);
+
+  const visibleNavGroups = useMemo(
+    () => navGroups.map((group) => ({ ...group, items: group.items.filter((item) => isNavItemVisible(item, role)) })),
+    [role],
+  );
 
   const activeItem = useMemo(() => {
     return allNavItems.find((item) => isCurrentNav(item, location.pathname)) ?? overviewNav;
@@ -225,6 +262,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
 
   const refresh = useCallback(() => {
     overview.reload();
+    setControlsRevision((value) => value + 1);
     window.dispatchEvent(new CustomEvent('m365-admin-refresh'));
     setAnnouncement('Requested fresh data from the gateway.');
   }, [overview]);
@@ -240,7 +278,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   const modeLabel = dataMode ? dataModeLabel(dataMode) : 'Data mode loading';
 
   const commands = useMemo<PaletteCommand[]>(() => {
-    const pageCommands: PaletteCommand[] = allNavItems.map((item) => ({
+    const pageCommands: PaletteCommand[] = allNavItems.filter((item) => isNavItemVisible(item, role)).map((item) => ({
       id: `nav-${item.label.toLowerCase()}`,
       label: item.label,
       group: item.group,
@@ -283,7 +321,17 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
         run: onSignOut,
       },
     ];
-  }, [navigate, onSignOut, onToggleTheme, refresh, theme]);
+  }, [navigate, onSignOut, onToggleTheme, refresh, role, theme]);
+
+  const controlsElement = !session ? (
+    <div className="panel">
+      <LoadingPanel label="Checking access…" />
+    </div>
+  ) : canReadControls ? (
+    <ControlsPage canChange={canChangeControls} onChanged={setControlsStatus} />
+  ) : (
+    <NotFoundPage />
+  );
 
   return (
     <div className="app-shell" data-theme={theme}>
@@ -344,7 +392,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
             <span>Overview</span>
           </NavLink>
 
-          {navGroups.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-group-title">{group.title}</p>
               <ul>
@@ -522,6 +570,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
             </MessageBar>
           </div>
         )}
+        <ControlsBanner controls={controlsStatus} />
         {announcement && (
           <div className="sr-only" role="status" aria-live="polite">
             {announcement}
@@ -539,6 +588,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
               <Route path="/approvals" element={<ApprovalsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/security" element={<SecurityPage />} />
+              <Route path="/controls" element={controlsElement} />
               <Route path="/diagnostics" element={<DiagnosticsPage />} />
               <Route path="/settings" element={<SettingsPage theme={theme} onToggleTheme={onToggleTheme} />} />
               <Route path="*" element={<NotFoundPage />} />
