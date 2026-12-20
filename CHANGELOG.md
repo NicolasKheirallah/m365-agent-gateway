@@ -316,6 +316,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
+- An identifier of `.` or `..` is now refused: it changed which Microsoft Graph path a tool called, including when posting a Teams message.
+- Three MCP error responses (unauthenticated, cancelled, internal error) now carry the request's correlation ID.
 - Recorded the actual test-project command (StaticWebAssetsEnabled=false) in scorecard executed evidence and added later backend-hardening snapshot to docs/product/FEATURE_INVENTORY.md (147/105) without rewriting historical product-audit 90-test snapshot; linked newer controls to architecture inventory/matrix. Static verifiers pass; no code/test change.
 
 - Added Security regression for AdminTenantIds pinning on scoped roles: approver and auditor tokens from another explicitly allowed onboarding tenant return401, pinned approver lists approvals200. Backend147 tests (105 Security); update counts/evidence/auth/inventory/changelog.
