@@ -54,10 +54,9 @@ Open rows (Partial or Not implemented): 86. Open rows whose only blocker is code
 
 ## Open defects
 
-Only defects confirmed in the code.
+Only defects confirmed in the code. None is currently open.
 
-1. **The visual policy builder weakens rules (AGW-ADM-002).** `apps/admin-console/src/lib/policyBuilder.ts` models schema v1 rules. `ruleFromRecord` reads any effect other than `deny` as `allow`, and `ruleToRecord` writes only the v1 fields. Editing or duplicating a `requireApproval` rule therefore produces an `allow` rule, and `constraints` and `groups` are dropped. Running those two functions on a `requireApproval` rule with constraints and groups returned `"effect":"allow"` with neither field. The gateway accepts the result, because it is a valid document. Until this is fixed, edit schema v2 and v3 policies in the JSON tab only.
-2. **The same builder reports valid v2 and v3 documents as invalid (AGW-ADM-002).** `validatePolicyDraft` adds the error `schemaVersion must be 1.` for any other version.
+Fixed after this re-check (AGW-ADM-002): the visual policy builder turned a `requireApproval` rule into `allow` and dropped its constraints and groups when the rule was edited, and it rejected valid schema v2 and v3 policies.
 
 Checked and not found:
 
@@ -246,7 +245,7 @@ FND-009, FND-010, AUTH-008, AUTH-009, MCP-005, MCP-006, MCP-007, TOOL-002, GRAPH
 
 | ID | Feature | State | Evidence | Missing or note | Blocker |
 |---|---|---|---|---|---|
-| AGW-ADM-002 | Policy Studio structured rule builder with JSON as advanced mode | Partial | apps/admin-console/src/pages/PoliciesPage.tsx (PolicyBuilder); apps/admin-console/src/lib/policyBuilder.ts | The builder handles schema v1 only: no constraints, groups or requireApproval, and editing such a rule damages it (see Open defects). | console |
+| AGW-ADM-002 | Policy Studio structured rule builder with JSON as advanced mode | Partial | apps/admin-console/src/pages/PoliciesPage.tsx (PolicyBuilder); apps/admin-console/src/lib/policyBuilder.ts | The builder keeps constraints and groups unchanged but has no inputs for editing them. | console |
 | AGW-ADM-003 | Connection setup wizard with consent checklist and live test | Partial | apps/admin-console/src/pages/ConnectionsPage.tsx (test configuration, tool readiness, consent notes) | No setup wizard or consent checklist, and no live test for delegated connections. | console, live tenant |
 | AGW-ADM-004 | Authentication troubleshooter (decoded claims, aud/scp/roles checks, no secrets) | Not implemented | apps/admin-console/src/pages/DiagnosticsPage.tsx (settings and validation matrix only) | Claims and audience, scope and role troubleshooter. | code, console |
 | AGW-ADM-005 | Effective-access view per agent (tools × mode × consent × policy) | Partial | src/M365Gateway.Infrastructure/Admin/AgentEffectiveAccessService.cs; tests/M365Gateway.Tests/AgentEffectiveAccessTests.cs; commit 144f475 | Tools, mode and policy are shown. Delegated consent is unknown. | code, decision, live tenant |

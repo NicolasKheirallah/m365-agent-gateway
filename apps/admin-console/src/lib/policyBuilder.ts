@@ -20,7 +20,7 @@ export interface TimeWindowDraft {
 
 export interface RuleDraft {
   id: string;
-  effect: 'allow' | 'deny';
+  effect: 'allow' | 'deny' | 'requireApproval';
   tools: string[];
   operations: string[];
   authModes: string[];
@@ -30,6 +30,8 @@ export interface RuleDraft {
   users: string[];
   resourcePrefixes: string[];
   timeWindowsUtc: TimeWindowDraft[];
+  /** Fields the builder does not edit (for example constraints and groups), kept unchanged on save. */
+  extra?: Record<string, unknown>;
 }
 
 export type PolicyDraftResult =
@@ -72,10 +74,16 @@ export function readPolicyDraft(text: string): PolicyDraftResult {
   return { ok: true, document: parsed as unknown as PolicyDocument };
 }
 
+const EDITED_RULE_FIELDS = new Set([
+  'id', 'effect', 'tools', 'operations', 'authModes', 'riskLevels', 'dataSensitivities',
+  'tenants', 'users', 'resourcePrefixes', 'timeWindowsUtc',
+]);
+
 export function ruleFromRecord(value: Record<string, unknown>): RuleDraft {
   return {
+    extra: Object.fromEntries(Object.entries(value).filter(([key]) => !EDITED_RULE_FIELDS.has(key))),
     id: typeof value.id === 'string' ? value.id : '',
-    effect: value.effect === 'deny' ? 'deny' : 'allow',
+    effect: value.effect === 'allow' || value.effect === 'requireApproval' ? value.effect : 'deny',
     tools: stringArray(value.tools),
     operations: stringArray(value.operations),
     authModes: stringArray(value.authModes),
@@ -95,6 +103,7 @@ export function ruleFromRecord(value: Record<string, unknown>): RuleDraft {
 
 export function ruleToRecord(rule: RuleDraft): Record<string, unknown> {
   return {
+    ...rule.extra,
     id: rule.id.trim(),
     effect: rule.effect,
     tools: rule.tools,
@@ -160,7 +169,19 @@ export function validatePolicyDraft(document: PolicyDocument, tools: readonly To
   const rules = Array.isArray(document.rules) ? document.rules : [];
   const rateLimits = isRecord(document.rateLimits) ? document.rateLimits : {};
 
-  if (document.schemaVersion !== 1) errors.push('schemaVersion must be 1.');
+  const records = rules.filter(isRecord);
+  const requiredVersion = records.some((rule) => stringArray(rule.groups).length > 0)
+    ? 3
+    : records.some((rule) => rule.effect === 'requireApproval' || (Array.isArray(rule.constraints) && rule.constraints.length > 0))
+      ? 2
+      : 1;
+  if (![1, 2, 3].includes(document.schemaVersion)) errors.push('schemaVersion must be 1, 2 or 3.');
+  else if (document.schemaVersion < requiredVersion) errors.push(`schemaVersion must be at least ${requiredVersion} for these rules.`);
+  for (const rule of records) {
+    if (!['allow', 'deny', 'requireApproval'].includes(rule.effect as string)) {
+      errors.push(`Rule “${String(rule.id)}” has an unknown effect “${String(rule.effect)}”.`);
+    }
+  }
   if (hasDuplicates(allowedTools) || hasDuplicates(deniedTools)) {
     errors.push('allowedTools and deniedTools must not contain duplicate entries.');
   }

@@ -1377,8 +1377,8 @@ function RuleEditor({
     <article className={`rule-card rule-${rule.effect}`} aria-label={`Rule ${ruleLabel}`}>
       <header className="rule-card-head">
         <div className="rule-card-title">
-          <Badge appearance="tint" color={rule.effect === 'deny' ? 'danger' : 'success'}>
-            {rule.effect === 'deny' ? 'Deny' : 'Allow'}
+          <Badge appearance="tint" color={rule.effect === 'deny' ? 'danger' : rule.effect === 'allow' ? 'success' : 'warning'}>
+            {rule.effect === 'deny' ? 'Deny' : rule.effect === 'allow' ? 'Allow' : 'Require approval'}
           </Badge>
           <div>
             <strong>{rule.id || 'Unnamed rule'}</strong>
@@ -1412,12 +1412,13 @@ function RuleEditor({
             layout="horizontal"
             value={rule.effect}
             onChange={(_, data) => {
-              if (data.value === 'allow' || data.value === 'deny') update('effect', data.value);
+              update('effect', data.value as RuleDraft['effect']);
             }}
             aria-label={`Effect for rule ${ruleLabel}`}
           >
             <Radio value="allow" label="Allow" />
             <Radio value="deny" label="Deny" />
+            <Radio value="requireApproval" label="Require approval" />
           </RadioGroup>
         </div>
         <div className="form-row form-row-wide">
