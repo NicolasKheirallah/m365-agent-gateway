@@ -354,6 +354,13 @@ public sealed class EntraSettings
     public string[] AdminTenantIds { get; set; } = [];
     public int ClockSkewSeconds { get; set; } = 60;
     public string TokenValidationMode { get; set; } = "Live";
+    public const int MinOboMaxPartitions = 1;
+    public const int MaxOboMaxPartitions = 10000;
+    /// <summary>
+    /// AGW-AUTH-008: the most on-behalf-of MSAL applications kept in memory, one per user assertion. The least recently
+    /// used is evicted and rebuilt on its next use. This bounds the on-behalf-of token cache.
+    /// </summary>
+    public int OboMaxPartitions { get; set; } = 512;
 }
 
 public sealed class PolicySettings

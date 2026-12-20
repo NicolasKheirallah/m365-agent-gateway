@@ -91,6 +91,14 @@ public sealed class GatewayConfigurationValidatorTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(10001)]
+    public void On_behalf_of_partition_bound_must_be_in_range(int value)
+    {
+        AssertSingleError(Validate(s => s.Entra.OboMaxPartitions = value), "Gateway:Entra:OboMaxPartitions");
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("*")]
     [InlineData("localhost;*")]

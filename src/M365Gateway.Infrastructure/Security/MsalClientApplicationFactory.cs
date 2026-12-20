@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.Identity.Client;
@@ -21,6 +23,11 @@ public sealed class MsalClientApplicationFactory(
     IOptions<GatewaySettings> settings)
 {
     private readonly ConcurrentDictionary<string, Lazy<IConfidentialClientApplication>> _apps = new(StringComparer.Ordinal);
+    private readonly object _onBehalfOfGate = new();
+    private readonly Dictionary<string, LinkedListNode<OnBehalfOfPartition>> _onBehalfOfIndex = new(StringComparer.Ordinal);
+    private readonly LinkedList<OnBehalfOfPartition> _onBehalfOfRecency = new();
+
+    private sealed record OnBehalfOfPartition(string Key, Lazy<IConfidentialClientApplication> Application);
 
     public IConfidentialClientApplication GetOrCreate(ConnectionEntity connection)
     {
@@ -39,6 +46,73 @@ public sealed class MsalClientApplicationFactory(
             // so a corrected configuration or file can be retried without disturbing a concurrent winner.
             _apps.TryRemove(new KeyValuePair<string, Lazy<IConfidentialClientApplication>>(connection.Id, lazy));
             throw;
+        }
+    }
+
+    /// <summary>
+    /// AGW-AUTH-008. The MSAL application for one user assertion, used for the on-behalf-of exchange. MSAL keys
+    /// on-behalf-of entries by a hash of the upstream assertion, and its default in-memory cache has no size limit, so
+    /// every distinct assertion would add entries for the life of the process. Each assertion here gets its own
+    /// application, and the applications are held in a least-recently-used set bounded by Gateway:Entra:OboMaxPartitions.
+    /// An evicted application is rebuilt on its next use, which costs one token exchange. Entries never cross
+    /// assertions: each application matches entries only on its own assertion hash.
+    /// </summary>
+    public IConfidentialClientApplication GetOrCreateForOnBehalfOf(ConnectionEntity connection, string incomingUserAssertion)
+    {
+        var key = connection.Id + "\u001f" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(incomingUserAssertion)));
+        Lazy<IConfidentialClientApplication> application;
+        lock (_onBehalfOfGate)
+        {
+            if (_onBehalfOfIndex.TryGetValue(key, out var existing))
+            {
+                _onBehalfOfRecency.Remove(existing);
+                _onBehalfOfRecency.AddFirst(existing);
+                application = existing.Value.Application;
+            }
+            else
+            {
+                application = new Lazy<IConfidentialClientApplication>(
+                    () => Build(connection),
+                    LazyThreadSafetyMode.ExecutionAndPublication);
+                _onBehalfOfIndex[key] = _onBehalfOfRecency.AddFirst(new OnBehalfOfPartition(key, application));
+                var limit = Math.Clamp(settings.Value.Entra.OboMaxPartitions, EntraSettings.MinOboMaxPartitions, EntraSettings.MaxOboMaxPartitions);
+                while (_onBehalfOfIndex.Count > limit)
+                {
+                    var oldest = _onBehalfOfRecency.Last!;
+                    _onBehalfOfRecency.RemoveLast();
+                    _onBehalfOfIndex.Remove(oldest.Value.Key);
+                }
+            }
+        }
+
+        try
+        {
+            return application.Value;
+        }
+        catch
+        {
+            // Same rule as GetOrCreate: a failed build is not kept, so a corrected configuration can be retried.
+            lock (_onBehalfOfGate)
+            {
+                if (_onBehalfOfIndex.TryGetValue(key, out var failed) && ReferenceEquals(failed.Value.Application, application))
+                {
+                    _onBehalfOfRecency.Remove(failed);
+                    _onBehalfOfIndex.Remove(key);
+                }
+            }
+            throw;
+        }
+    }
+
+    /// <summary>The number of on-behalf-of applications currently held. It never exceeds Gateway:Entra:OboMaxPartitions.</summary>
+    public int OnBehalfOfPartitionCount
+    {
+        get
+        {
+            lock (_onBehalfOfGate)
+            {
+                return _onBehalfOfIndex.Count;
+            }
         }
     }
 

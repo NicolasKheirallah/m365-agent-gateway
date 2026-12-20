@@ -276,9 +276,11 @@ sinks remain deployment work.
   delegated-only and never run app-only.
 - Token acquisition requests Microsoft Graph's `/.default` scope (client-credential and managed
   identity flows require it); least privilege is enforced by checking the token's granted app roles
-  against the tool's application-permission contract. Token/application caching is MSAL's
-  in-memory per-connection cache shared process-wide via a singleton MSAL client factory; no
-  persistent distributed token cache.
+  against the tool's application-permission contract. Application (client-credential) tokens use MSAL's
+  in-memory per-connection cache, shared process-wide via a singleton MSAL client factory. On-behalf-of
+  tokens use one MSAL application per user assertion, held in a least-recently-used set bounded by
+  `Gateway:Entra:OboMaxPartitions` (default 512, AGW-AUTH-008); an evicted entry costs one token exchange
+  on its next use. No persistent distributed token cache.
 - The Admin API `POST /connections/{id}/test` for Application connections checks credential
   presence and may acquire a token for `Sites.Read.All`; it **does not call Graph** and does not
   prove tenant app-role consent. OBO test is non-interactive and reports `unverified`.

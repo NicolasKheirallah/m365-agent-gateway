@@ -99,7 +99,7 @@ public sealed class MsalConnectionTokenService(
 
         try
         {
-            var app = msalApplications.GetOrCreate(connection);
+            var app = msalApplications.GetOrCreateForOnBehalfOf(connection, incomingUserAssertion);
             var scopes = ToGraphScopes(graphPermissions);
             var result = await app.AcquireTokenOnBehalfOf(scopes, new UserAssertion(incomingUserAssertion))
                 .ExecuteAsync(cancellationToken);
@@ -148,7 +148,7 @@ public sealed class MsalConnectionTokenService(
 
         try
         {
-            var app = msalApplications.GetOrCreate(connection);
+            var app = msalApplications.GetOrCreateForOnBehalfOf(connection, incomingUserAssertion);
             var result = await app.AcquireTokenOnBehalfOf([WorkIqScope], new UserAssertion(incomingUserAssertion))
                 .ExecuteAsync(cancellationToken);
             return WorkIqSuccess(result);

@@ -22,6 +22,10 @@ public static class GatewayConfigurationValidator
         {
             errors.Add("Gateway:Entra:AuthorityHost must be an absolute HTTPS URL without credentials, query, or fragment, for example https://login.microsoftonline.com.");
         }
+        if (settings.Entra.OboMaxPartitions is < EntraSettings.MinOboMaxPartitions or > EntraSettings.MaxOboMaxPartitions)
+        {
+            errors.Add($"Gateway:Entra:OboMaxPartitions must be between {EntraSettings.MinOboMaxPartitions} and {EntraSettings.MaxOboMaxPartitions}. Set a value in that range.");
+        }
 
         // Production: exact hostnames only (Host-header allowlist).
         if (isProduction &&
