@@ -359,6 +359,54 @@ export interface PolicyMutationResponse {
   scenarioResults: PolicyScenarioResult[];
 }
 
+/** A policy change held for two-person review (AGW-POL-004). Kinds: policy_create, policy_update, agent_update. */
+export interface PolicyChangeView {
+  id: string;
+  kind: string;
+  status: 'pending' | 'applied' | 'rejected' | 'withdrawn' | string;
+  policyId: string | null;
+  agentId: string | null;
+  targetName: string;
+  baseVersion: number | null;
+  appliedVersion: number | null;
+  proposedBy: string;
+  proposedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  decisionComment: string | null;
+  changeNote: string | null;
+}
+
+export interface PolicyChangeListResponse {
+  reviewRequired: boolean;
+  items: PolicyChangeView[];
+}
+
+export interface PolicyChangeDetailView {
+  change: PolicyChangeView;
+  diff: {
+    identical: boolean;
+    truncated: boolean;
+    added: number;
+    removed: number;
+    lines: PolicyDiffLine[];
+  };
+}
+
+/** Returned with 202 when a save is stored for review instead of applied. */
+export interface PolicyChangeAcceptedResponse {
+  pendingChange: PolicyChangeView;
+  warnings: string[];
+  scenarioResults: PolicyScenarioResult[];
+}
+
+export interface PolicyChangeDecisionResponse {
+  success: boolean;
+  reasonCode: string;
+  message: string;
+  change: PolicyChangeView;
+}
+
 export interface PolicySimulationResult {
   allowed: boolean;
   outcome: string;

@@ -195,6 +195,40 @@ public sealed record PolicyHistoryView(
 
 public sealed record PolicyMutationResponse(PolicyView Policy, IReadOnlyList<string> Warnings, IReadOnlyList<PolicyScenarioResult> ScenarioResults);
 
+/// <summary>Body for approve, reject and withdraw. The comment is kept with the decision.</summary>
+public sealed class PolicyChangeDecisionRequest
+{
+    public string? Comment { get; set; }
+}
+
+public sealed record PolicyChangeView(
+    string Id,
+    string Kind,
+    string Status,
+    string? PolicyId,
+    string? AgentId,
+    string TargetName,
+    int? BaseVersion,
+    int? AppliedVersion,
+    string ProposedBy,
+    DateTimeOffset ProposedAt,
+    string? DecidedBy,
+    DateTimeOffset? DecidedAt,
+    string? DecisionComment,
+    string? ChangeNote);
+
+/// <summary>Pending (or filtered) policy changes. ReviewRequired reports whether Gateway:Policy:TwoPersonReview is on.</summary>
+public sealed record PolicyChangeListResponse(bool ReviewRequired, IReadOnlyList<PolicyChangeView> Items);
+
+/// <summary>A save that was stored for review instead of applied. Returned with 202.</summary>
+public sealed record PolicyChangeAcceptedResponse(PolicyChangeView PendingChange, IReadOnlyList<string> Warnings, IReadOnlyList<PolicyScenarioResult> ScenarioResults);
+
+public sealed record PolicyChangeDecisionResponse(bool Success, string ReasonCode, string Message, PolicyChangeView Change);
+
+public sealed record PolicyChangeDiffView(bool Identical, bool Truncated, int Added, int Removed, IReadOnlyList<PolicyDiffLine> Lines);
+
+public sealed record PolicyChangeDetailView(PolicyChangeView Change, PolicyChangeDiffView Diff);
+
 public sealed record PolicyDiffView(
     string PolicyId,
     int From,

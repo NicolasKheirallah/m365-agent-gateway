@@ -193,6 +193,7 @@ Startup also refuses an expired certificate, so plan its renewal.
 
 ### Settings
 
+- **Two-person review of policy changes (AGW-POL-004):** `Gateway__Policy__TwoPersonReview=true` holds policy creates, policy updates and agent moves between policies until a different administrator approves them. Default `false`, read at startup. See [API.md](docs/API.md#two-person-review-of-policy-changes-agw-pol-004).
 - **Data Protection key ring (certificate encryption is required in Production):**
   `Gateway__DataProtection__CertificatePath` (PKCS#12 with private key; absolute or content-root
   relative), `Gateway__DataProtection__CertificatePassword`, and

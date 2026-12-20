@@ -67,6 +67,13 @@ public static class AdminEndpoints
         admin.MapPut("/policies/{id}", UpdatePolicy);
         admin.MapPost("/policies/simulate", SimulatePolicy);
 
+        // Two-person review of policy changes (AGW-POL-004). Pending changes are listed and decided here; only the proposer withdraws.
+        admin.MapGet("/policy-changes", ListPolicyChanges);
+        admin.MapGet("/policy-changes/{id}", GetPolicyChange);
+        admin.MapPost("/policy-changes/{id}/approve", (string id, PolicyChangeDecisionRequest? request, HttpContext http, PolicyChangeService changes, CancellationToken ct) => DecidePolicyChange(id, "approve", request, http, changes, ct));
+        admin.MapPost("/policy-changes/{id}/reject", (string id, PolicyChangeDecisionRequest? request, HttpContext http, PolicyChangeService changes, CancellationToken ct) => DecidePolicyChange(id, "reject", request, http, changes, ct));
+        admin.MapPost("/policy-changes/{id}/withdraw", (string id, PolicyChangeDecisionRequest? request, HttpContext http, PolicyChangeService changes, CancellationToken ct) => DecidePolicyChange(id, "withdraw", request, http, changes, ct));
+
         approvalReaders.MapGet("/approvals", ListApprovals);
         approvers.MapGet("/approvals/{id}", GetApproval);
         approvers.MapPost("/approvals/{id}/approve", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, true, request, http, approvals, db, time, ct));
@@ -326,10 +333,12 @@ public static class AdminEndpoints
         HttpContext http,
         GatewayDbContext db,
         RegistryService registry,
+        PolicyChangeService changes,
+        IOptions<GatewaySettings> settings,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.PolicyId)) return Error("validation_failed", "policyId is required.");
-        var result = await registry.UpdateAgentAsync(id, new AgentUpdateDraft(
+        var draft = new AgentUpdateDraft(
             request.Name ?? string.Empty,
             request.Description,
             request.Owner,
@@ -338,7 +347,20 @@ public static class AdminEndpoints
             request.AllowedTools,
             request.AllowedTenants,
             request.EntraClientId,
-            request.AllowedUserObjectIds), AdminId(http), ct);
+            request.AllowedUserObjectIds);
+        // Moving an agent to another policy changes what it may do, so with review on it waits for a different administrator.
+        // Other agent fields do not change what a policy allows and are still applied at once.
+        if (settings.Value.Policy.TwoPersonReview)
+        {
+            var currentPolicyId = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.PolicyId).FirstOrDefaultAsync(ct);
+            if (currentPolicyId is not null && !string.Equals(currentPolicyId, request.PolicyId, StringComparison.Ordinal))
+            {
+                var proposal = await changes.ProposeAgentUpdateAsync(id, draft, AdminId(http), CorrelationId(http), ct);
+                if (!proposal.Success || proposal.Change is null) return PolicyChangeFailure(proposal);
+                return Results.Json(new PolicyChangeAcceptedResponse(ToPolicyChangeView(proposal.Change), [], []), statusCode: StatusCodes.Status202Accepted);
+            }
+        }
+        var result = await registry.UpdateAgentAsync(id, draft, AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
             var status = result.ErrorCode switch
@@ -783,6 +805,8 @@ public static class AdminEndpoints
         HttpContext http,
         GatewayDbContext db,
         RegistryService registry,
+        PolicyChangeService changes,
+        IOptions<GatewaySettings> settings,
         CancellationToken ct)
     {
         if (request.Document is not { ValueKind: JsonValueKind.Object } document)
@@ -798,7 +822,14 @@ public static class AdminEndpoints
         {
             return Error("invalid_scenarios", "scenarios must be an array of scenario objects.");
         }
-        var result = await registry.CreatePolicyAsync(new PolicyDraft(request.Name ?? string.Empty, request.Description, document.GetRawText(), request.ChangeNote, scenarios), AdminId(http), ct);
+        var draft = new PolicyDraft(request.Name ?? string.Empty, request.Description, document.GetRawText(), request.ChangeNote, scenarios);
+        if (settings.Value.Policy.TwoPersonReview)
+        {
+            var proposal = await changes.ProposePolicyCreateAsync(draft, AdminId(http), CorrelationId(http), ct);
+            if (!proposal.Success || proposal.Change is null) return PolicyChangeFailure(proposal);
+            return Results.Json(new PolicyChangeAcceptedResponse(ToPolicyChangeView(proposal.Change), proposal.Warnings, proposal.ScenarioResults), statusCode: StatusCodes.Status202Accepted);
+        }
+        var result = await registry.CreatePolicyAsync(draft, AdminId(http), ct);
         if (result.ErrorCode == "scenario_blocked") return ScenarioBlocked(result);
         if (!result.Success || result.Policy is null)
         {
@@ -814,6 +845,8 @@ public static class AdminEndpoints
         HttpContext http,
         GatewayDbContext db,
         RegistryService registry,
+        PolicyChangeService changes,
+        IOptions<GatewaySettings> settings,
         CancellationToken ct)
     {
         if (request.Document is not { ValueKind: JsonValueKind.Object } document)
@@ -829,7 +862,14 @@ public static class AdminEndpoints
         {
             return Error("invalid_scenarios", "scenarios must be an array of scenario objects.");
         }
-        var result = await registry.UpdatePolicyAsync(id, new PolicyUpdateDraft(request.ExpectedVersion, request.Description, document.GetRawText(), request.ChangeNote, scenarios), AdminId(http), ct);
+        var draft = new PolicyUpdateDraft(request.ExpectedVersion, request.Description, document.GetRawText(), request.ChangeNote, scenarios);
+        if (settings.Value.Policy.TwoPersonReview)
+        {
+            var proposal = await changes.ProposePolicyUpdateAsync(id, draft, AdminId(http), CorrelationId(http), ct);
+            if (!proposal.Success || proposal.Change is null) return PolicyChangeFailure(proposal);
+            return Results.Json(new PolicyChangeAcceptedResponse(ToPolicyChangeView(proposal.Change), proposal.Warnings, proposal.ScenarioResults), statusCode: StatusCodes.Status202Accepted);
+        }
+        var result = await registry.UpdatePolicyAsync(id, draft, AdminId(http), ct);
         if (result.ErrorCode == "scenario_blocked") return ScenarioBlocked(result);
         if (!result.Success || result.Policy is null)
         {
@@ -874,6 +914,78 @@ public static class AdminEndpoints
         }
         return new PolicyView(policy.Id, policy.Name, policy.Description, policy.Version, policy.IsActive, policy.CreatedAt, policy.CreatedBy, policy.UpdatedAt, policy.UpdatedBy, assignedAgents, document, warnings, ScenariosOf(policy.ScenariosJson));
     }
+
+    // ---------------------------------------------------------------- Policy changes (AGW-POL-004)
+
+    private static async Task<IResult> ListPolicyChanges(
+        string? status, int? limit, int? offset, PolicyChangeService changes, IOptions<GatewaySettings> settings, CancellationToken ct)
+    {
+        var filter = (status ?? PolicyChangeStatuses.Pending).Trim().ToLowerInvariant();
+        if (filter is not ("all" or PolicyChangeStatuses.Pending or PolicyChangeStatuses.Applied or PolicyChangeStatuses.Rejected or PolicyChangeStatuses.Withdrawn))
+        {
+            return Error("invalid_status", "status must be pending, applied, rejected, withdrawn or all.");
+        }
+        var items = await changes.ListAsync(filter, Math.Clamp(limit ?? 100, 1, 200), Math.Max(offset ?? 0, 0), ct);
+        return Results.Ok(new PolicyChangeListResponse(settings.Value.Policy.TwoPersonReview, items.Select(ToPolicyChangeView).ToArray()));
+    }
+
+    private static async Task<IResult> GetPolicyChange(string id, PolicyChangeService changes, CancellationToken ct)
+    {
+        var detail = await changes.GetDetailAsync(id, ct);
+        if (detail is null) return Error("policy_change_not_found", "Policy change not found.", StatusCodes.Status404NotFound);
+        var (change, diff) = detail.Value;
+        return Results.Ok(new PolicyChangeDetailView(
+            ToPolicyChangeView(change),
+            new PolicyChangeDiffView(diff.Identical, diff.Truncated, diff.Added, diff.Removed, diff.Lines)));
+    }
+
+    private static async Task<IResult> DecidePolicyChange(
+        string id, string decision, PolicyChangeDecisionRequest? request, HttpContext http, PolicyChangeService changes, CancellationToken ct)
+    {
+        var actor = AdminId(http);
+        var correlation = CorrelationId(http);
+        var comment = request?.Comment;
+        var result = decision switch
+        {
+            "approve" => await changes.ApproveAsync(id, actor, comment, correlation, ct),
+            "reject" => await changes.RejectAsync(id, actor, comment, correlation, ct),
+            _ => await changes.WithdrawAsync(id, actor, comment, correlation, ct),
+        };
+        if (!result.Success || result.Change is null) return PolicyChangeFailure(result);
+        return Results.Ok(new PolicyChangeDecisionResponse(true, result.ReasonCode, result.Message, ToPolicyChangeView(result.Change)));
+    }
+
+    /// <summary>Refusals of a review step. A blocking scenario failure carries its scenario results, as a direct save does.</summary>
+    private static IResult PolicyChangeFailure(PolicyChangeResult result)
+    {
+        var status = result.ReasonCode switch
+        {
+            "not_found" or "policy_not_found" => StatusCodes.Status404NotFound,
+            "self_approval_forbidden" or "not_proposer" => StatusCodes.Status403Forbidden,
+            "scenario_blocked" => StatusCodes.Status422UnprocessableEntity,
+            "change_not_pending" or "version_conflict" or "agent_changed" or "agent_revoked" or "policy_name_conflict" => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest,
+        };
+        if (result.ReasonCode == "scenario_blocked")
+        {
+            return Results.Json(new
+            {
+                error = "request_rejected",
+                code = "scenario_blocked",
+                message = "A blocking saved scenario failed, so the change was not applied.",
+                errors = result.Errors,
+                warnings = result.Warnings,
+                scenarioResults = result.ScenarioResults,
+            }, statusCode: status);
+        }
+        return Error(result.ReasonCode, result.Message, status, result.Errors, result.Warnings);
+    }
+
+    private static PolicyChangeView ToPolicyChangeView(PolicyChangeEntity c) => new(
+        c.Id, c.Kind, c.Status, c.PolicyId, c.AgentId, c.TargetName, c.BaseVersion, c.AppliedVersion,
+        c.ProposedBy, c.ProposedAt, c.DecidedBy, c.DecidedAt, c.DecisionComment, c.ChangeNote);
+
+    private static string CorrelationId(HttpContext http) => http.Request.Headers["X-Correlation-Id"].FirstOrDefault() ?? string.Empty;
 
     // ---------------------------------------------------------------- Approvals
 
@@ -1427,7 +1539,7 @@ public static class AdminEndpoints
             dataMode = hasMock ? "synthetic-demo-enabled" : "live-only-unverified",
             mcpEndpoint = "/mcp",
             adminConsole = "/admin/",
-            policy = new { engine = settings.Value.Policy.Engine, opaBaseUrl = settings.Value.Policy.OpaBaseUrl, decisionPath = settings.Value.Policy.OpaDecisionPath, timeoutMs = settings.Value.Policy.OpaTimeoutMilliseconds },
+            policy = new { engine = settings.Value.Policy.Engine, opaBaseUrl = settings.Value.Policy.OpaBaseUrl, decisionPath = settings.Value.Policy.OpaDecisionPath, timeoutMs = settings.Value.Policy.OpaTimeoutMilliseconds, twoPersonReview = settings.Value.Policy.TwoPersonReview },
             tokenValidation = new
             {
                 audienceConfigured = !string.IsNullOrWhiteSpace(settings.Value.Entra.GatewayAudience),

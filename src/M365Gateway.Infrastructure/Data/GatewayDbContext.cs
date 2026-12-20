@@ -9,6 +9,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     public DbSet<AgentEntity> Agents => Set<AgentEntity>();
     public DbSet<PolicyEntity> Policies => Set<PolicyEntity>();
     public DbSet<PolicyRevisionEntity> PolicyRevisions => Set<PolicyRevisionEntity>();
+    public DbSet<PolicyChangeEntity> PolicyChanges => Set<PolicyChangeEntity>();
     public DbSet<ApprovalEntity> Approvals => Set<ApprovalEntity>();
     public DbSet<AuditEventEntity> AuditEvents => Set<AuditEventEntity>();
     public DbSet<DelegatedSessionEntity> DelegatedSessions => Set<DelegatedSessionEntity>();
@@ -74,6 +75,19 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.PolicyId, x.Version }).IsUnique();
             e.HasOne<PolicyEntity>().WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PolicyChangeEntity>(e =>
+        {
+            e.ToTable("PolicyChanges");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(64);
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.TargetName).HasMaxLength(200);
+            e.Property(x => x.ProposedBy).HasMaxLength(128);
+            e.Property(x => x.DecidedBy).HasMaxLength(128);
+            e.HasIndex(x => new { x.Status, x.ProposedAt });
         });
 
         modelBuilder.Entity<ApprovalEntity>(e =>

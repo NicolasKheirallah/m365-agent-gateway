@@ -85,6 +85,38 @@ public sealed class PolicyRevisionEntity
     public string ChangeNote { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// A policy or agent-assignment change waiting for a second administrator (AGW-POL-004). Kind is policy_create,
+/// policy_update or agent_update. Status is pending, applied, rejected or withdrawn. Nothing here changes what a
+/// policy allows until the change is applied.
+/// </summary>
+public sealed class PolicyChangeEntity
+{
+    public required string Id { get; set; }
+    public required string Kind { get; set; }
+    public required string Status { get; set; }
+    /// <summary>Target policy for policy_update; the proposed policy for agent_update; set once a policy_create is applied.</summary>
+    public string? PolicyId { get; set; }
+    public string? AgentId { get; set; }
+    public string TargetName { get; set; } = string.Empty;
+    /// <summary>Policy version the update was based on. A different current version at approval refuses the change.</summary>
+    public int? BaseVersion { get; set; }
+    /// <summary>Digest of the agent's assignment fields when an agent_update was proposed.</summary>
+    public string? BaseFingerprint { get; set; }
+    public string? Description { get; set; }
+    public string? DocumentJson { get; set; }
+    public string ScenariosJson { get; set; } = "[]";
+    public string? ChangeNote { get; set; }
+    /// <summary>The proposed agent update request (agent_update only).</summary>
+    public string? PayloadJson { get; set; }
+    public required string ProposedBy { get; set; }
+    public DateTimeOffset ProposedAt { get; set; }
+    public string? DecidedBy { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public string? DecisionComment { get; set; }
+    public int? AppliedVersion { get; set; }
+}
+
 public sealed class ApprovalEntity
 {
     public required string Id { get; set; }

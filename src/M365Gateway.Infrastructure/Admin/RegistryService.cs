@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -79,10 +80,10 @@ public sealed partial class RegistryService(
     {
         return await audit.ExecuteSerializedAsync(async serializedCt =>
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
+            await using var transaction = await GatewayTransactions.BeginUnlessActiveAsync(db, serializedCt);
             var result = await persist();
             await appendAudit();
-            await transaction.CommitAsync(serializedCt);
+            if (transaction is not null) await transaction.CommitAsync(serializedCt);
             return result;
         }, ct);
     }
@@ -208,6 +209,43 @@ public sealed partial class RegistryService(
                     ["entraBindingChanged"] = (previousEntraClientId != nextEntraClientId).ToString(),
                 },
             }, ct), ct);
+    }
+
+    /// <summary>
+    /// Validates an agent update exactly as UpdateAgentAsync does, without writing. The review path uses it to refuse a
+    /// proposal at once. A returned success carries no changes.
+    /// </summary>
+    public async Task<RegistryResult<AgentEntity>> CheckAgentUpdateAsync(string agentId, AgentUpdateDraft draft, CancellationToken ct)
+    {
+        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        if (agent is null) return RegistryResult<AgentEntity>.Fail("not_found", "Agent not found.");
+        if (agent.Status == AgentStatus.Revoked) return RegistryResult<AgentEntity>.Fail("agent_revoked", "A revoked agent cannot be modified.");
+        var errors = new List<string>();
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == draft.PolicyId && p.IsActive, ct);
+        ValidateAgentCommon(draft.Name, draft.Description, draft.Owner, draft.ClientType, draft.EntraClientId, connection, policy, errors);
+        ValidateAgentAssignments(draft.AllowedTools, draft.AllowedTenants, connection, errors);
+        if (draft.AllowedUserObjectIds is not null) NormalizeUserObjectIds(draft.AllowedUserObjectIds, errors);
+        if (connection?.AuthenticationMode == AuthenticationMode.OnBehalfOf && string.IsNullOrWhiteSpace(draft.EntraClientId))
+        {
+            errors.Add("EntraClientId is required for an On-Behalf-Of connection.");
+        }
+        if (await EntraClientIdExistsAsync(draft.EntraClientId, agentId, ct))
+        {
+            errors.Add("EntraClientId is already bound to another agent.");
+        }
+        return errors.Count > 0 ? RegistryResult<AgentEntity>.Fail([.. errors]) : RegistryResult<AgentEntity>.Ok(agent);
+    }
+
+    /// <summary>
+    /// A digest of every agent field a reassignment review depends on. A change proposed against one fingerprint is
+    /// refused at approval when the agent has changed since, so an approval never applies stale values.
+    /// </summary>
+    public static string AgentFingerprint(AgentEntity agent)
+    {
+        var material = string.Join("\n", agent.Name, agent.Description, agent.Owner, agent.ClientType, agent.ConnectionId, agent.PolicyId,
+            agent.Status.ToString(), agent.AllowedToolsJson, agent.AllowedTenantsJson, agent.AllowedUserObjectIdsJson, agent.EntraClientId ?? string.Empty);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
     }
 
     public async Task<RegistryResult<AgentEntity>> SetAgentStatusAsync(string agentId, AgentStatus target, string adminId, CancellationToken ct, string actorType = "Administrator")
@@ -406,35 +444,30 @@ public sealed partial class RegistryService(
             }, ct), ct);
     }
 
+    /// <summary>
+    /// Validates a policy create and runs its blocking-capable saved scenarios without writing anything. The review path
+    /// uses this to refuse a proposal at once; CreatePolicyAsync uses the same checks before it writes.
+    /// </summary>
+    public async Task<PolicyMutation> CheckPolicyCreateAsync(PolicyDraft draft, CancellationToken ct)
+    {
+        var (prepared, failure) = await PrepareCreateAsync(draft, ct);
+        return failure ?? new PolicyMutation(null, prepared!.Warnings, [], null, prepared.Results);
+    }
+
     public async Task<PolicyMutation> CreatePolicyAsync(PolicyDraft draft, string adminId, CancellationToken ct)
     {
-        var nameError = ValidatePolicyName(draft.Name);
-        if (nameError is not null) return new PolicyMutation(null, [], [nameError]);
-        if (draft.Description is { Length: > 1000 }) return new PolicyMutation(null, [], ["Description must be at most 1000 characters."]);
-        var (document, validation, parseError) = ParseAndValidatePolicy(draft.DocumentJson);
-        if (document is null) return new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]);
-        if (!validation!.IsValid) return new PolicyMutation(null, validation.Warnings, validation.Errors);
-
-        var scenarios = PolicyScenarioValidator.Normalize(draft.Scenarios ?? []);
-        var scenarioErrors = PolicyScenarioValidator.Validate(scenarios);
-        if (scenarioErrors.Count > 0) return new PolicyMutation(null, validation.Warnings, scenarioErrors, "invalid_scenarios");
+        var (prepared, failure) = await PrepareCreateAsync(draft, ct);
+        if (failure is not null) return failure;
 
         var now = timeProvider.GetUtcNow();
-        var id = "pol_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
-        var gate = await GateScenariosAsync(scenarios, document, new PolicyIdentity(id, draft.Name, 1), ct);
-        if (gate.Blocking.Count > 0)
-        {
-            return new PolicyMutation(null, [.. validation.Warnings, .. gate.Warnings], gate.Blocking, "scenario_blocked", gate.Results);
-        }
-
         var entity = new PolicyEntity
         {
-            Id = id,
+            Id = prepared!.Id,
             Name = draft.Name,
-            Description = draft.Description?.Trim() ?? document.Description,
+            Description = draft.Description?.Trim() ?? prepared.Document.Description,
             Version = 1,
-            DocumentJson = PolicyJson.Serialize(document),
-            ScenariosJson = PolicyScenarioJson.Serialize(scenarios),
+            DocumentJson = PolicyJson.Serialize(prepared.Document),
+            ScenariosJson = PolicyScenarioJson.Serialize(prepared.Scenarios),
             IsActive = true,
             CreatedAt = now,
             CreatedBy = adminId,
@@ -443,11 +476,11 @@ public sealed partial class RegistryService(
         };
         return await audit.ExecuteSerializedAsync(async serializedCt =>
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
+            await using var transaction = await GatewayTransactions.BeginUnlessActiveAsync(db, serializedCt);
             db.Policies.Add(entity);
             db.PolicyRevisions.Add(new PolicyRevisionEntity
             {
-                PolicyId = id,
+                PolicyId = prepared.Id,
                 Version = 1,
                 DocumentJson = entity.DocumentJson,
                 ScenariosJson = entity.ScenariosJson,
@@ -462,7 +495,7 @@ public sealed partial class RegistryService(
             catch (DbUpdateException)
             {
                 db.ChangeTracker.Clear();
-                await transaction.RollbackAsync(serializedCt);
+                if (transaction is not null) await transaction.RollbackAsync(serializedCt);
                 return new PolicyMutation(null, [], ["A policy with that name already exists."], "policy_name_conflict");
             }
             await audit.AppendAsync(new AuditDraft
@@ -472,25 +505,131 @@ public sealed partial class RegistryService(
                 ActorId = adminId,
                 PolicyId = entity.Id,
                 PolicyVersion = entity.Version,
-                Metadata = WithScenarioCounts(new Dictionary<string, string> { ["policyName"] = entity.Name }, scenarios.Count, gate.Results),
+                Metadata = WithScenarioCounts(new Dictionary<string, string> { ["policyName"] = entity.Name }, prepared.Scenarios.Count, prepared.Results),
             }, ct);
-            await transaction.CommitAsync(serializedCt);
-            return new PolicyMutation(entity, [.. validation.Warnings, .. gate.Warnings], [], null, gate.Results);
+            if (transaction is not null) await transaction.CommitAsync(serializedCt);
+            return new PolicyMutation(entity, prepared.Warnings, [], null, prepared.Results);
         }, ct);
+    }
+
+    /// <summary>Checks a policy update (expected version, document, scenarios) without writing anything.</summary>
+    public async Task<PolicyMutation> CheckPolicyUpdateAsync(string policyId, PolicyUpdateDraft draft, CancellationToken ct)
+    {
+        var (prepared, failure) = await PrepareUpdateAsync(policyId, draft, ct);
+        return failure ?? new PolicyMutation(null, prepared!.Warnings, [], null, prepared.Results);
     }
 
     public async Task<PolicyMutation> UpdatePolicyAsync(string policyId, PolicyUpdateDraft draft, string adminId, CancellationToken ct)
     {
-        if (draft.Description is { Length: > 1000 }) return new PolicyMutation(null, [], ["Description must be at most 1000 characters."]);
+        var (prepared, failure) = await PrepareUpdateAsync(policyId, draft, ct);
+        if (failure is not null) return failure;
+
+        var now = timeProvider.GetUtcNow();
+        var serialized = PolicyJson.Serialize(prepared!.Document);
+        var scenariosJson = PolicyScenarioJson.Serialize(prepared.Scenarios);
+        var existing = prepared.Existing;
+        return await audit.ExecuteSerializedAsync(async serializedCt =>
+        {
+            await using var transaction = await GatewayTransactions.BeginUnlessActiveAsync(db, serializedCt);
+            var updated = await db.Policies
+                .Where(p => p.Id == policyId && p.Version == draft.ExpectedVersion)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.Version, existing.Version + 1)
+                    .SetProperty(p => p.Description, draft.Description?.Trim() ?? prepared.Document.Description)
+                    .SetProperty(p => p.DocumentJson, serialized)
+                    .SetProperty(p => p.ScenariosJson, scenariosJson)
+                    .SetProperty(p => p.UpdatedAt, now)
+                    .SetProperty(p => p.UpdatedBy, adminId), ct);
+            if (updated != 1)
+            {
+                if (transaction is not null) await transaction.RollbackAsync(serializedCt);
+                return new PolicyMutation(null, [], ["Policy was modified concurrently. Reload and retry."], "version_conflict");
+            }
+            db.PolicyRevisions.Add(new PolicyRevisionEntity
+            {
+                PolicyId = policyId,
+                Version = existing.Version + 1,
+                DocumentJson = serialized,
+                ScenariosJson = scenariosJson,
+                CreatedAt = now,
+                CreatedBy = adminId,
+                ChangeNote = draft.ChangeNote?.Trim() ?? string.Empty,
+            });
+            await db.SaveChangesAsync(ct);
+            var current = await db.Policies.AsNoTracking().FirstAsync(p => p.Id == policyId, ct);
+            await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "policy.updated",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                PolicyId = policyId,
+                PolicyVersion = existing.Version + 1,
+                Metadata = WithScenarioCounts(
+                    new Dictionary<string, string>
+                    {
+                        ["policyName"] = current.Name,
+                        ["previousVersion"] = existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    },
+                    prepared.Scenarios.Count,
+                    prepared.Results),
+            }, ct);
+            if (transaction is not null) await transaction.CommitAsync(serializedCt);
+            return new PolicyMutation(current, prepared.Warnings, [], null, prepared.Results);
+        }, ct);
+    }
+
+    private sealed record PreparedPolicy(
+        string Id,
+        PolicyDocument Document,
+        IReadOnlyList<PolicyScenario> Scenarios,
+        IReadOnlyList<string> Warnings,
+        IReadOnlyList<PolicyScenarioResult> Results);
+
+    private sealed record PreparedUpdate(
+        PolicyEntity Existing,
+        PolicyDocument Document,
+        IReadOnlyList<PolicyScenario> Scenarios,
+        IReadOnlyList<string> Warnings,
+        IReadOnlyList<PolicyScenarioResult> Results);
+
+    private async Task<(PreparedPolicy? Prepared, PolicyMutation? Failure)> PrepareCreateAsync(PolicyDraft draft, CancellationToken ct)
+    {
+        var nameError = ValidatePolicyName(draft.Name);
+        if (nameError is not null) return (null, new PolicyMutation(null, [], [nameError]));
+        if (draft.Description is { Length: > 1000 }) return (null, new PolicyMutation(null, [], ["Description must be at most 1000 characters."]));
+        var (document, validation, parseError) = ParseAndValidatePolicy(draft.DocumentJson);
+        if (document is null) return (null, new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]));
+        if (!validation!.IsValid) return (null, new PolicyMutation(null, validation.Warnings, validation.Errors));
+
+        var scenarios = PolicyScenarioValidator.Normalize(draft.Scenarios ?? []);
+        var scenarioErrors = PolicyScenarioValidator.Validate(scenarios);
+        if (scenarioErrors.Count > 0) return (null, new PolicyMutation(null, validation.Warnings, scenarioErrors, "invalid_scenarios"));
+        if (await db.Policies.AsNoTracking().AnyAsync(p => p.Name == draft.Name, ct))
+        {
+            return (null, new PolicyMutation(null, [], ["A policy with that name already exists."], "policy_name_conflict"));
+        }
+
+        var id = "pol_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var gate = await GateScenariosAsync(scenarios, document, new PolicyIdentity(id, draft.Name, 1), ct);
+        if (gate.Blocking.Count > 0)
+        {
+            return (null, new PolicyMutation(null, [.. validation.Warnings, .. gate.Warnings], gate.Blocking, "scenario_blocked", gate.Results));
+        }
+        return (new PreparedPolicy(id, document, scenarios, [.. validation.Warnings, .. gate.Warnings], gate.Results), null);
+    }
+
+    private async Task<(PreparedUpdate? Prepared, PolicyMutation? Failure)> PrepareUpdateAsync(string policyId, PolicyUpdateDraft draft, CancellationToken ct)
+    {
+        if (draft.Description is { Length: > 1000 }) return (null, new PolicyMutation(null, [], ["Description must be at most 1000 characters."]));
         var existing = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == policyId, ct);
-        if (existing is null) return new PolicyMutation(null, [], ["Policy not found."], "not_found");
+        if (existing is null) return (null, new PolicyMutation(null, [], ["Policy not found."], "not_found"));
         if (existing.Version != draft.ExpectedVersion)
         {
-            return new PolicyMutation(existing, [], [$"Version conflict: expected {draft.ExpectedVersion}, current version is {existing.Version}."], "version_conflict");
+            return (null, new PolicyMutation(existing, [], [$"Version conflict: expected {draft.ExpectedVersion}, current version is {existing.Version}."], "version_conflict"));
         }
         var (document, validation, parseError) = ParseAndValidatePolicy(draft.DocumentJson);
-        if (document is null) return new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]);
-        if (!validation!.IsValid) return new PolicyMutation(null, validation.Warnings, validation.Errors);
+        if (document is null) return (null, new PolicyMutation(null, validation?.Warnings ?? [], [parseError ?? "Policy document is invalid."]));
+        if (!validation!.IsValid) return (null, new PolicyMutation(null, validation.Warnings, validation.Errors));
 
         // A save without a scenario list runs the stored scenarios, so an administrator cannot skip a saved check by omission.
         IReadOnlyList<PolicyScenario> scenarios;
@@ -506,70 +645,18 @@ public sealed partial class RegistryService(
             }
             catch (JsonException)
             {
-                return new PolicyMutation(null, [], ["The stored scenarios cannot be read. Send the scenario list with the save."], "invalid_scenarios");
+                return (null, new PolicyMutation(null, [], ["The stored scenarios cannot be read. Send the scenario list with the save."], "invalid_scenarios"));
             }
         }
         var scenarioErrors = PolicyScenarioValidator.Validate(scenarios);
-        if (scenarioErrors.Count > 0) return new PolicyMutation(null, validation.Warnings, scenarioErrors, "invalid_scenarios");
+        if (scenarioErrors.Count > 0) return (null, new PolicyMutation(null, validation.Warnings, scenarioErrors, "invalid_scenarios"));
 
-        var nextVersion = existing.Version + 1;
-        var gate = await GateScenariosAsync(scenarios, document, new PolicyIdentity(policyId, existing.Name, nextVersion), ct);
+        var gate = await GateScenariosAsync(scenarios, document, new PolicyIdentity(policyId, existing.Name, existing.Version + 1), ct);
         if (gate.Blocking.Count > 0)
         {
-            return new PolicyMutation(null, [.. validation.Warnings, .. gate.Warnings], gate.Blocking, "scenario_blocked", gate.Results);
+            return (null, new PolicyMutation(null, [.. validation.Warnings, .. gate.Warnings], gate.Blocking, "scenario_blocked", gate.Results));
         }
-
-        var now = timeProvider.GetUtcNow();
-        var serialized = PolicyJson.Serialize(document);
-        var scenariosJson = PolicyScenarioJson.Serialize(scenarios);
-        return await audit.ExecuteSerializedAsync(async serializedCt =>
-        {
-            await using var transaction = await db.Database.BeginTransactionAsync(serializedCt);
-            var updated = await db.Policies
-                .Where(p => p.Id == policyId && p.Version == draft.ExpectedVersion)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(p => p.Version, nextVersion)
-                    .SetProperty(p => p.Description, draft.Description?.Trim() ?? document.Description)
-                    .SetProperty(p => p.DocumentJson, serialized)
-                    .SetProperty(p => p.ScenariosJson, scenariosJson)
-                    .SetProperty(p => p.UpdatedAt, now)
-                    .SetProperty(p => p.UpdatedBy, adminId), ct);
-            if (updated != 1)
-            {
-                await transaction.RollbackAsync(serializedCt);
-                return new PolicyMutation(null, [], ["Policy was modified concurrently. Reload and retry."], "version_conflict");
-            }
-            db.PolicyRevisions.Add(new PolicyRevisionEntity
-            {
-                PolicyId = policyId,
-                Version = nextVersion,
-                DocumentJson = serialized,
-                ScenariosJson = scenariosJson,
-                CreatedAt = now,
-                CreatedBy = adminId,
-                ChangeNote = draft.ChangeNote?.Trim() ?? string.Empty,
-            });
-            await db.SaveChangesAsync(ct);
-            var current = await db.Policies.AsNoTracking().FirstAsync(p => p.Id == policyId, ct);
-            await audit.AppendAsync(new AuditDraft
-            {
-                EventType = "policy.updated",
-                ActorType = "Administrator",
-                ActorId = adminId,
-                PolicyId = policyId,
-                PolicyVersion = nextVersion,
-                Metadata = WithScenarioCounts(
-                    new Dictionary<string, string>
-                    {
-                        ["policyName"] = current.Name,
-                        ["previousVersion"] = existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    },
-                    scenarios.Count,
-                    gate.Results),
-            }, ct);
-            await transaction.CommitAsync(serializedCt);
-            return new PolicyMutation(current, [.. validation.Warnings, .. gate.Warnings], [], null, gate.Results);
-        }, ct);
+        return (new PreparedUpdate(existing, document, scenarios, [.. validation.Warnings, .. gate.Warnings], gate.Results), null);
     }
 
     /// <summary>

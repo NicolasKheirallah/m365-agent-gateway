@@ -84,6 +84,7 @@ import type {
   AgentKeyLifetimeView,
   AgentSecretResponse,
   AgentView,
+  PolicyChangeAcceptedResponse,
   AuditPageResponse,
   ConnectionView,
   PolicyView,
@@ -413,8 +414,16 @@ export function AgentsPage() {
         ...(userListChanged ? { allowedUserObjectIds: form.allowedUserObjectIds } : {}),
       };
       if (editing) {
-        await apiPut<AgentView>(`/api/admin/agents/${editing.id}`, payload);
+        const updated = await apiPut<AgentView | PolicyChangeAcceptedResponse>(`/api/admin/agents/${editing.id}`, payload);
         setDialogOpen(false);
+        if ('pendingChange' in updated) {
+          // Moving an agent to another policy is held for a different administrator (two-person review). Nothing changed yet.
+          setPageNotice(
+            `The change to ${payload.name} is pending review because it moves the agent to another policy. It takes effect when a different administrator approves it in Policies.`,
+          );
+          agents.reload();
+          return;
+        }
         setPageNotice(
           `Updated ${payload.name}. Policy and tool changes take effect on the next request.${userListWidens ? ' The per-agent user restriction was removed.' : ''}`,
         );

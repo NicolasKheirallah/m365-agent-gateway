@@ -131,6 +131,12 @@ public sealed class PolicySettings
 {
     /// <summary>"BuiltIn" (local default) or "Opa" (remote policy decision point, fail-closed).</summary>
     public string Engine { get; set; } = "BuiltIn";
+    /// <summary>
+    /// Two-person review (AGW-POL-004). When true, a policy create or update, and an agent move to another policy, is stored
+    /// as a pending change until a different administrator approves it. Off by default. Set in configuration, not through
+    /// the API, so an administrator whose session is compromised cannot switch the review off and change a policy in one session.
+    /// </summary>
+    public bool TwoPersonReview { get; set; }
     public string OpaBaseUrl { get; set; } = "http://127.0.0.1:8181";
     public string OpaDecisionPath { get; set; } = "m365/gateway/decision";
     public int OpaTimeoutMilliseconds { get; set; } = 1500;

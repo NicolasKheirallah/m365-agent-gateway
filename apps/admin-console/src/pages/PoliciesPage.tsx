@@ -77,6 +77,11 @@ import type {
   PolicyExplanation,
   PolicyHistoryView,
   PolicyImpactResult,
+  PolicyChangeAcceptedResponse,
+  PolicyChangeDecisionResponse,
+  PolicyChangeDetailView,
+  PolicyChangeListResponse,
+  PolicyChangeView,
   PolicyMutationResponse,
   PolicySimulationResult,
   PolicyView,
@@ -113,6 +118,7 @@ export function PoliciesPage() {
   const [impact, setImpact] = useState<PolicyImpactResult | undefined>(undefined);
   const [impactError, setImpactError] = useState<string | undefined>(undefined);
   const [previewing, setPreviewing] = useState(false);
+  const [reviewRevision, setReviewRevision] = useState(0);
 
   const policyList = policies.data ?? [];
   const toolList = tools.data?.tools ?? EMPTY_TOOL_LIST;
@@ -222,13 +228,23 @@ export function PoliciesPage() {
     }
     setSaving(true);
     try {
-      const result = await apiPut<PolicyMutationResponse>(`/api/admin/policies/${selected.id}`, {
+      const result = await apiPut<PolicyMutationResponse | PolicyChangeAcceptedResponse>(`/api/admin/policies/${selected.id}`, {
         expectedVersion: selected.version,
         description: description.trim(),
         document: parsed.value,
         scenarios: scenarioCheck.value,
         changeNote: changeNote.trim() || undefined,
       });
+      if (isPendingReview(result)) {
+        // Two-person review is on: nothing is applied until a different administrator approves the change.
+        setNotice(
+          `Saved as pending change ${result.pendingChange.id}. Version ${selected.version} stays in effect until a different administrator approves it in Pending policy changes.`,
+        );
+        setSaveWarnings(result.warnings);
+        setChangeNote('');
+        setReviewRevision((value) => value + 1);
+        return;
+      }
       setNotice(`Saved ${result.policy.name} as version ${result.policy.version}. Previous approvals bound to the old policy version cannot be reused.`);
       setSaveWarnings(result.warnings);
       setChangeNote('');
@@ -320,12 +336,20 @@ export function PoliciesPage() {
           : readOnlyPolicyTemplate(readTools);
     setCreating(true);
     try {
-      const result = await apiPost<PolicyMutationResponse>('/api/admin/policies', {
+      const result = await apiPost<PolicyMutationResponse | PolicyChangeAcceptedResponse>('/api/admin/policies', {
         name: newName.trim(),
         description: newDescription.trim(),
         document,
         changeNote: 'Initial version created from a policy template.',
       });
+      if (isPendingReview(result)) {
+        setNewOpen(false);
+        setNotice(
+          `Proposed ${result.pendingChange.targetName} for review. It is not created until a different administrator approves it in Pending policy changes.`,
+        );
+        setReviewRevision((value) => value + 1);
+        return;
+      }
       setNewOpen(false);
       setTab('builder');
       setSelectedId(result.policy.id);
@@ -396,6 +420,16 @@ export function PoliciesPage() {
       {pageHeader}
       {policies.error && policies.data && <ErrorPanel title="Policy refresh failed — showing last loaded data" message={policies.error} onRetry={reloadAll} />}
       {tools.error && tools.data && <ErrorPanel title="Catalog refresh failed — validation and tool pickers may be incomplete" message={tools.error} onRetry={tools.reload} />}
+
+      <PolicyReviewQueue
+        revision={reviewRevision}
+        onChanged={(message) => {
+          setNotice(message);
+          setReviewRevision((value) => value + 1);
+          policies.reload();
+          agents.reload();
+        }}
+      />
 
       <div className="workspace policy-layout">
         <section className="panel master-panel policy-list-panel" aria-labelledby="policy-list-heading">
@@ -2014,6 +2048,153 @@ function PolicyHistory({ policyId, version }: { policyId: string; version: numbe
             </li>
           ))}
         </ol>
+      )}
+    </>
+  );
+}
+
+function isPendingReview(value: PolicyMutationResponse | PolicyChangeAcceptedResponse): value is PolicyChangeAcceptedResponse {
+  return 'pendingChange' in value;
+}
+
+const CHANGE_KIND_LABEL: Record<string, string> = {
+  policy_create: 'New policy',
+  policy_update: 'Policy update',
+  agent_update: 'Agent moved to another policy',
+};
+
+function decisionNotice(action: 'approve' | 'reject' | 'withdraw', change: PolicyChangeView): string {
+  if (action === 'approve') {
+    return change.appliedVersion !== null
+      ? `Approved policy change ${change.id} and applied it as version ${change.appliedVersion}.`
+      : `Approved policy change ${change.id} and applied it.`;
+  }
+  return action === 'reject'
+    ? `Rejected policy change ${change.id}. Nothing was applied.`
+    : `Withdrew policy change ${change.id}. Nothing was applied.`;
+}
+
+/**
+ * Pending policy changes held by two-person review (AGW-POL-004). The gateway enforces every rule: a proposer cannot
+ * approve their own change, only the proposer can withdraw it, and a stale or blocked change is refused with a reason.
+ */
+export function PolicyReviewQueue({ revision, onChanged }: { revision: number; onChanged: (message: string) => void }) {
+  const queue = useAsync<PolicyChangeListResponse>(
+    (signal) => apiGet<PolicyChangeListResponse>('/api/admin/policy-changes?status=pending', signal),
+    [revision],
+  );
+  const items = queue.data?.items ?? [];
+
+  return (
+    <section className="panel" aria-labelledby="policy-review-heading">
+      <div className="detail-head">
+        <h2 id="policy-review-heading">Pending policy changes</h2>
+        {queue.data && <Badge appearance="filled">{items.length}</Badge>}
+      </div>
+      {queue.loading && !queue.data && <LoadingPanel label="Loading pending policy changes" />}
+      {queue.error && !queue.data && (
+        <ErrorPanel title="Could not load pending policy changes" message={queue.error} onRetry={queue.reload} />
+      )}
+      {queue.error && queue.data && <p className="field-help" role="alert">{queue.error}</p>}
+      {queue.data && items.length === 0 && (
+        <p className="field-help">
+          {queue.data.reviewRequired
+            ? 'Two-person review is on. Saves are held here until a different administrator approves them. Nothing is waiting.'
+            : 'Two-person review is off, so policy saves take effect immediately. Set Gateway:Policy:TwoPersonReview to true to hold saves here for review.'}
+        </p>
+      )}
+      {items.map((item) => (
+        <PendingChangeCard key={item.id} item={item} onChanged={onChanged} />
+      ))}
+    </section>
+  );
+}
+
+function PendingChangeCard({ item, onChanged }: { item: PolicyChangeView; onChanged: (message: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  const decide = async (action: 'approve' | 'reject' | 'withdraw') => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await apiPost<PolicyChangeDecisionResponse>(
+        `/api/admin/policy-changes/${encodeURIComponent(item.id)}/${action}`,
+        { comment: comment.trim() || undefined },
+      );
+      onChanged(decisionNotice(action, result.change));
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="history-card">
+      <div className="detail-head">
+        <strong>{item.targetName}</strong>
+        <Badge appearance="outline">{CHANGE_KIND_LABEL[item.kind] ?? item.kind}</Badge>
+      </div>
+      <p className="field-help">
+        Proposed by {item.proposedBy} at {formatDateTime(item.proposedAt)}
+        {item.baseVersion !== null ? `. Based on version ${item.baseVersion}.` : '.'}
+      </p>
+      {item.changeNote && <p className="field-help">Note: {item.changeNote}</p>}
+      <div className="button-row">
+        <Button appearance="subtle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          {open ? 'Hide diff' : 'Show diff'}
+        </Button>
+      </div>
+      {open && <PendingChangeDiff id={item.id} />}
+      <Input
+        aria-label={`Decision comment for ${item.id}`}
+        placeholder="Comment (optional)"
+        value={comment}
+        disabled={busy}
+        onChange={(_, data) => setComment(data.value)}
+      />
+      {error && (
+        <MessageBar intent="error" layout="multiline">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      <div className="button-row">
+        <Button appearance="primary" disabled={busy} onClick={() => void decide('approve')}>Approve</Button>
+        <Button disabled={busy} onClick={() => void decide('reject')}>Reject</Button>
+        <Button appearance="subtle" disabled={busy} onClick={() => void decide('withdraw')}>Withdraw</Button>
+      </div>
+    </div>
+  );
+}
+
+function PendingChangeDiff({ id }: { id: string }) {
+  const detail = useAsync<PolicyChangeDetailView>(
+    (signal) => apiGet<PolicyChangeDetailView>(`/api/admin/policy-changes/${encodeURIComponent(id)}`, signal),
+    [id],
+  );
+  if (detail.loading && !detail.data) return <p className="field-help">Loading the proposed change…</p>;
+  if (detail.error && !detail.data) return <p className="field-help" role="alert">{detail.error}</p>;
+  const diff = detail.data?.diff;
+  if (!diff) return null;
+  return (
+    <>
+      <p className="field-help">
+        {diff.identical
+          ? 'The proposed document matches the current version.'
+          : `The proposal adds ${diff.added} line${diff.added === 1 ? '' : 's'} and removes ${diff.removed} compared with the current version.`}
+      </p>
+      {diff.truncated && <p className="field-help">This document is too large for a line comparison.</p>}
+      {!diff.identical && diff.lines.length > 0 && (
+        <pre className="code-block" tabIndex={0} aria-label={`Proposed change ${id}`}>
+          <code>
+            {diff.lines.map((line, index) => (
+              <span key={index}>{`${DIFF_PREFIX[line.kind]}${line.text}\n`}</span>
+            ))}
+          </code>
+        </pre>
       )}
     </>
   );

@@ -62,7 +62,7 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Equal(7, applied.Length);
+                Assert.Equal(8, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
                 Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
                 Assert.EndsWith("_M1EmergencyControlsAndAgentCredentials", applied[2]);
@@ -70,6 +70,7 @@ public sealed class ReadinessAndMigrationTests
                 Assert.EndsWith("_AddAgentKeyExpiry", applied[4]);
                 Assert.EndsWith("_AddConnectionSitesSelected", applied[5]);
                 Assert.EndsWith("_AddPolicyScenarios", applied[6]);
+                Assert.EndsWith("_AddPolicyChangeReview", applied[7]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -80,7 +81,7 @@ public sealed class ReadinessAndMigrationTests
                     {
                         while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
                     }
-                    foreach (var table in new[] { "AuditEvents", "Connections", "DelegatedSessions", "DelegatedOAuthRequests", "Policies", "Agents", "PolicyRevisions", "Approvals", "GatewayControlState", "__EFMigrationsHistory" })
+                    foreach (var table in new[] { "AuditEvents", "Connections", "DelegatedSessions", "DelegatedOAuthRequests", "Policies", "Agents", "PolicyRevisions", "Approvals", "GatewayControlState", "PolicyChanges", "__EFMigrationsHistory" })
                     {
                         Assert.Contains(table, tables);
                     }
@@ -284,9 +285,10 @@ public sealed class ReadinessAndMigrationTests
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.EndsWith("_AddAgentKeyExpiry", applied[^3]);
-                Assert.EndsWith("_AddConnectionSitesSelected", applied[^2]);
-                Assert.EndsWith("_AddPolicyScenarios", applied[^1]);
+                Assert.EndsWith("_AddAgentKeyExpiry", applied[^4]);
+                Assert.EndsWith("_AddConnectionSitesSelected", applied[^3]);
+                Assert.EndsWith("_AddPolicyScenarios", applied[^2]);
+                Assert.EndsWith("_AddPolicyChangeReview", applied[^1]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())

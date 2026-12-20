@@ -223,6 +223,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /audit`, `/audit/export`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /controls` (emergency control state) | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
+| `GET /policy-changes`, `GET /policy-changes/{id}`, `POST /policy-changes/{id}/approve`, `/reject`, `/withdraw` (AGW-POL-004) | Yes | No (`403`) | No (`403`) |
 | All other `/api/admin/*` reads and all mutations (policies, agent create/update/revoke/rotate-key, connections, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) | No (`403`) |
 
 Decisions made by a dedicated approver token are audited with `actorType=Approver` and the token
@@ -259,6 +260,9 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `POST /policies/simulate` | Read-only decision for an agent's saved active policy; no token/approval/execution/audit. Adds `explanation` for administrators (see [Decision explanations](#decision-explanations-agw-pol-009)) |
 | `GET /policies/{id}/diff?from=&to=` | Line diff between two stored versions of one policy (AGW-POL-006). Reads only |
 | `POST /policies/{id}/impact` | What saving a draft would change (AGW-INNO-002). Body `{ document, scenarios? }`. Reads only: no provider call, no write, no audit event |
+| `GET /policy-changes?status=` | Policy changes held for two-person review (AGW-POL-004). `status` is `pending` (default), `applied`, `rejected`, `withdrawn` or `all`. Reads only |
+| `GET /policy-changes/{id}` | One change with its line diff against the current policy document, or against the agent's current assignment. Reads only |
+| `POST /policy-changes/{id}/approve`, `/reject`, `/withdraw` | Decide a pending change. Optional body `{ "comment": "..." }`. See [Two-person review](#two-person-review-of-policy-changes-agw-pol-004) |
 | `GET /approvals?status=pending\|history\|decided\|all` | Pending (unexpired), decided history, approved-unconsumed, or all |
 | `GET /approvals/{id}` | Approval view plus decrypted exact arguments for review (admin only) |
 | `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment |
@@ -354,6 +358,39 @@ Fields: `name` (unique within the policy, 1 to 100 characters), `agentId`, `tool
 The preview calls no provider, writes nothing and appends no audit event. A draft that is not valid returns `400` without any evaluation.
 
 `GET /policies/{id}/diff?from=N&to=M` returns a line diff of two stored versions: `identical`, `added`, `removed`, `truncated` and `lines`, where each line has `kind` (`same`, `added` or `removed`) and `text`. The lines are the canonical, indented JSON of each document. `from` and `to` must be positive integers (`400` otherwise), and both versions must exist (`404` otherwise). A pair too large for a line comparison returns `truncated: true` with no lines.
+
+### Two-person review of policy changes (AGW-POL-004)
+
+Set `Gateway:Policy:TwoPersonReview` to `true` to hold policy changes until a different administrator approves them. The setting is configuration only, defaults to `false` and is read at startup (see [DEPLOYMENT.md](../DEPLOYMENT.md#settings)). `GET /settings` reports it as `policy.twoPersonReview`. With review on:
+
+- `POST /policies` and `PUT /policies/{id}` return `202 Accepted` with `pendingChange`, `warnings` and `scenarioResults` instead of the saved policy. Nothing is written to the policy tables and the policy keeps its current version until the change is approved. The proposal runs the same checks as a direct save (document and scenario validation, the `expectedVersion` check, the name check and the blocking-scenario gate). An invalid proposal is refused at once with the same error as a direct save, and nothing is stored.
+- `PUT /agents/{id}` with a `policyId` different from the agent's current policy returns `202`. The whole update waits for review, including its allowed tools, tenants and users. An update that keeps the agent on its current policy is applied at once.
+- Policy creates are not visible to the engine, and no agent is bound to them, until approval.
+
+Each pending change records its kind (`policy_create`, `policy_update` or `agent_update`), the target, the base version it was proposed against, the proposer and an optional change note. Multiple pending changes to one policy are allowed; each is checked against the state at approval.
+
+`POST /policy-changes/{id}/approve` applies the change through the same code path as a direct save, inside one transaction. Approval re-checks the change against current state, and a refusal leaves it pending:
+
+| Reason code | Status | Meaning |
+|---|---|---|
+| `self_approval_forbidden` | `403` | The proposer cannot approve or reject their own change. |
+| `not_proposer` | `403` | Only the proposer can withdraw a change. |
+| `version_conflict` | `409` | The policy changed after the change was proposed. |
+| `agent_changed` / `agent_revoked` | `409` | The agent changed, or was revoked, after the reassignment was proposed. |
+| `policy_name_conflict` | `409` | A policy with the proposed name now exists. |
+| `change_not_pending` | `409` | The change was already applied, rejected or withdrawn. |
+| `scenario_blocked` | `422` | A blocking saved scenario fails against the state the change would create. The response includes `scenarioResults`. |
+| `not_found` | `404` | No change has this ID. |
+
+`POST /policy-changes/{id}/reject` closes a pending change without applying it. `POST /policy-changes/{id}/withdraw` lets the proposer close their own pending change. Each decision returns `{ success, reasonCode, message, change }`, and a comment, if given, is stored with the change.
+
+Review is an administrator control. A single administrator cannot approve their own change. The bootstrap admin key is one identity (`bootstrap-admin`), so two people who share it count as one. To use review with one person in charge of policy, add a second administrator with an Entra account, whose identity is the token object ID. Otherwise keep review off and rely on the audit trail.
+
+Every step is audited: `policy.change_proposed` (outcome `pending`), `policy.change_approved` (`applied`), `policy.change_rejected` (`rejected`), `policy.change_withdrawn` (`withdrawn`) and `policy.change_refused` (`refused`, with the reason code). The metadata carries the change ID, kind, proposer and base version, and an approval adds the applied version.
+
+Not covered by review: policy delete and disable (the gateway has no such endpoints), `POST /agents` (a new agent is bound to its policy at creation), agent updates that keep the current policy (including allowed tools, tenants and users), agent disable, enable and key rotation, and emergency controls. Turning the setting off does not discard pending changes; they stay listed and can still be approved, rejected or withdrawn.
+
+`GET /policy-changes/{id}` returns the change and a `diff`. For a policy update the diff compares the current document with the proposed one. For a create it compares `{}` with the proposed document. For an agent move it compares the agent's current assignment with the proposed assignment.
 
 ### Decision explanations (AGW-POL-009)
 

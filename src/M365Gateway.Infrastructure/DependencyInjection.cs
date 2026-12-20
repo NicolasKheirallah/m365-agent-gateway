@@ -157,6 +157,7 @@ public static class DependencyInjection
         services.AddSingleton<IProviderRegistry, ProviderRegistry>();
         services.AddScoped<IToolExecutionPipeline, ToolExecutionPipeline>();
         services.AddScoped<RegistryService>();
+        services.AddScoped<PolicyChangeService>();
         services.AddSingleton<GatewayControlStateService>();
         services.AddScoped<PolicySimulationService>();
         services.AddSingleton<PolicyDocumentCache>();
