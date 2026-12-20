@@ -22,6 +22,10 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Release workflow for version tags: image smoke test, SBOM, keyless signing and GitHub release, with a dry run
+  by default on manual dispatch. It has not run on GitHub yet. See docs/RELEASING.md.
+- Fixed two CI action pins (pnpm/action-setup, CodeQL) that did not exist upstream.
+
 - Operator audit export API: `GET /api/admin/audit/export` (admin bearer) returns a bounded JSON
   attachment of audit metadata (max 5,000 newest matching events; same `agentId`/`tool`/
   `decision`/`outcome`/`since` filters as audit query) with `formatVersion`, `exportedAt`,

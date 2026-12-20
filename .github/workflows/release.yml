@@ -1,0 +1,394 @@
+name: Release
+
+# Release automation for AGW-OSS-001 (tags, notes, artifacts), AGW-SEC-006 (signed image with
+# provenance attestation) and AGW-SEC-007 (SBOM published with the release).
+#
+# Triggers: version tags (vX.Y.Z or vX.Y.Z-prerelease) and manual dispatch.
+# Manual dispatch is a DRY RUN unless dry_run is set to false. A real release (push image, sign,
+# attest, create GitHub release) runs only for a version tag whose commit is reachable from origin/main.
+# See docs/RELEASING.md for the operator procedure and the settings a maintainer must configure.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: build, smoke-test and generate the SBOM. Nothing is pushed, signed, attested or published. Set to false only to release an existing version tag."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate version and release mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      image: ${{ steps.plan.outputs.image }}
+    steps:
+      - name: Check out repository with full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve version and check release preconditions
+        id: plan
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          props_version="$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' Directory.Build.props | head -n 1)"
+          [[ -n "$props_version" ]] || fail "Directory.Build.props has no <Version> element."
+
+          if [[ "$DRY_RUN" == "true" ]]; then publish=false; else publish=true; fi
+
+          if [[ "$publish" == "true" ]]; then
+            [[ "$REF_TYPE" == "tag" && "$REF_NAME" == v* ]] || fail "A real release must run from a version tag (vX.Y.Z). Run with dry_run enabled from a branch."
+            tag="$REF_NAME"
+            version="${tag#v}"
+          elif [[ "$REF_TYPE" == "tag" && "$REF_NAME" == v* ]]; then
+            tag="$REF_NAME"
+            version="${tag#v}"
+          else
+            version="$props_version"
+            tag="v${version}"
+          fi
+
+          [[ "$version" =~ $semver ]] || fail "Version '${version}' is not X.Y.Z or X.Y.Z-prerelease."
+          [[ "$props_version" == "$version" ]] || fail "Directory.Build.props <Version> is '${props_version}' but the release version is '${version}'."
+          grep -qF "## [${version}]" CHANGELOG.md || fail "CHANGELOG.md has no '## [${version}]' section."
+          chart=deploy/helm/m365-agent-gateway/Chart.yaml
+          grep -qxF "version: ${version}" "$chart" || fail "${chart} version does not match ${version}."
+          grep -qxF "appVersion: \"${version}\"" "$chart" || fail "${chart} appVersion does not match ${version}."
+          grep -qF "tag: \"${version}\"" deploy/helm/m365-agent-gateway/values.yaml || fail "values.yaml image.tag does not match ${version}."
+
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            on_main=true
+          else
+            on_main=false
+          fi
+
+          if [[ "$publish" == "true" ]]; then
+            [[ "$on_main" == "true" ]] || fail "Tag ${tag} does not point to a commit reachable from origin/main."
+            if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+              fail "GitHub release ${tag} already exists."
+            fi
+          elif [[ "$on_main" != "true" ]]; then
+            echo "::warning::Dry run from a commit that is not reachable from origin/main."
+          fi
+
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "publish=${publish}"
+            if [[ "$version" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi
+            echo "image=ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release plan"
+            echo "- Version: \`${version}\` (tag \`${tag}\`)"
+            if [[ "$publish" == "true" ]]; then
+              echo "- Mode: **publish** (push image, sign, attest, create GitHub release)"
+            else
+              echo "- Mode: **dry run** (build, smoke test and SBOM only; nothing is pushed or published)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sbom:
+    name: Generate CycloneDX SBOM
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+
+      # Resolved against the upstream repository: v4 -> v4.3.0. The pin already in ci.yml and
+      # security.yml (f40ffcd9...) returned "No commit found" from the GitHub API; see docs/RELEASING.md.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12.29.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            apps/admin-console/pnpm-lock.yaml
+            apps/mcp-stdio-bridge/pnpm-lock.yaml
+
+      - name: Restore .NET packages
+        run: dotnet restore M365AgentGateway.sln
+
+      - name: Install locked admin console dependencies
+        run: pnpm --dir apps/admin-console install --frozen-lockfile
+
+      - name: Install locked stdio bridge dependencies
+        run: pnpm --dir apps/mcp-stdio-bridge install --frozen-lockfile
+
+      - name: Generate SBOM with the repository verifier
+        run: node scripts/verify-sbom.mjs
+
+      - name: Check SBOM identity and name it for the release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          sbom=artifacts/sbom.cdx.json
+          test -s "$sbom"
+          # scripts/verify-sbom.mjs hard-codes metadata.component.version; this fails on a version bump until it is updated.
+          jq -e --arg v "$VERSION" '.bomFormat == "CycloneDX" and .specVersion == "1.5" and .metadata.component.version == $v' "$sbom" >/dev/null
+          mkdir -p release
+          cp "$sbom" "release/m365-agent-gateway-${VERSION}.cdx.json"
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sbom
+          path: release/m365-agent-gateway-${{ needs.prepare.outputs.version }}.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+  image:
+    name: Build and smoke-test container image
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build image from Dockerfile (loaded locally, not pushed)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: m365-agent-gateway:release-candidate
+          labels: |
+            org.opencontainers.image.title=m365-agent-gateway
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=Apache-2.0
+
+      - name: Smoke test (Development mock mode, GET /health/ready, 60 second limit)
+        run: |
+          set -euo pipefail
+          docker run --detach --name gateway-smoke \
+            --publish 127.0.0.1:8080:8080 \
+            --env ASPNETCORE_ENVIRONMENT=Development \
+            --env Gateway__DeploymentMode=LocalDeveloper \
+            --env Gateway__Policy__Engine=BuiltIn \
+            m365-agent-gateway:release-candidate
+          body="$RUNNER_TEMP/ready-body.json"
+          deadline=$((SECONDS + 60))
+          status=000
+          while (( SECONDS < deadline )); do
+            running="$(docker inspect --format '{{.State.Running}}' gateway-smoke 2>/dev/null || echo false)"
+            if [[ "$running" != "true" ]]; then
+              echo "::error::Gateway container exited before becoming ready."
+              docker logs gateway-smoke || true
+              exit 1
+            fi
+            status="$(curl --silent --max-time 3 --output "$body" --write-out '%{http_code}' http://127.0.0.1:8080/health/ready || true)"
+            if [[ "$status" == "200" ]]; then
+              echo "Gateway ready: $(cat "$body")"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::GET /health/ready did not return 200 within 60 seconds (last status: $status)."
+          docker logs gateway-smoke || true
+          exit 1
+
+      - name: Remove smoke container
+        if: always()
+        run: docker rm --force gateway-smoke || true
+
+      - name: Save tested image as an archive
+        run: |
+          set -euo pipefail
+          docker save m365-agent-gateway:release-candidate | gzip -1 > "$RUNNER_TEMP/release-image.tar.gz"
+
+      - name: Upload tested image archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/release-image.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-image:
+    name: Push, sign and attest container image
+    needs: [prepare, sbom, image]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Required reviewers and a tag-only deployment rule are configured on the "release" environment (docs/RELEASING.md).
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Download tested image archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/image
+
+      - name: Download SBOM
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom
+
+      - name: Load the image that passed the smoke test
+        run: gunzip -c "$RUNNER_TEMP/image/release-image.tar.gz" | docker load
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image by tag and record its digest
+        id: push
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker tag m365-agent-gateway:release-candidate "${IMAGE}:${VERSION}"
+          docker push "${IMAGE}:${VERSION}"
+          digest="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE}:${VERSION}" | grep -F "${IMAGE}@" | head -n 1 | sed 's/.*@//')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Could not read the pushed image digest."; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "Pushed \`${IMAGE}@${digest}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # Keyless signing with the workflow's GitHub OIDC token; no signing key is stored in the repository or secrets.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign image digest (keyless, GitHub OIDC)
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Attest build provenance (SLSA, signed through GitHub OIDC)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.prepare.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest CycloneDX SBOM to the image digest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.prepare.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom/m365-agent-gateway-${{ needs.prepare.outputs.version }}.cdx.json
+          push-to-registry: true
+
+  release:
+    name: Create GitHub release with notes and SBOM
+    needs: [prepare, sbom, publish-image]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository at the release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download SBOM
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom
+
+      - name: Build release notes from the CHANGELOG section
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          DIGEST: ${{ needs.publish-image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## [${VERSION}]" 'index($0, heading) == 1 { capture = 1; next } /^## \[/ { capture = 0 } capture' CHANGELOG.md > "$notes"
+          [[ -s "$notes" ]] || { echo "::error::CHANGELOG.md has no notes for ${VERSION}."; exit 1; }
+          {
+            echo
+            echo "## Artifacts"
+            echo
+            echo "- Container image: \`${IMAGE}:${VERSION}\`"
+            echo "- Image digest: \`${DIGEST}\`"
+            echo "- SBOM: \`m365-agent-gateway-${VERSION}.cdx.json\` (CycloneDX 1.5, also attested to the image digest)"
+            echo "- Verification steps: docs/RELEASING.md"
+          } >> "$notes"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=(--verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md")
+          if [[ "$PRERELEASE" == "true" ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" "${args[@]}" "$RUNNER_TEMP/sbom/m365-agent-gateway-${VERSION}.cdx.json"
