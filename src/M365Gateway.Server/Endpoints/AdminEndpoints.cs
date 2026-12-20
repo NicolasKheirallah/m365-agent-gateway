@@ -1020,10 +1020,29 @@ public static class AdminEndpoints
         if (environment.IsProduction() && settings.Value.DelegatedOAuth.Enabled &&
             !settings.Value.DelegatedOAuth.AllowedUserObjectIds.Any(id => !string.IsNullOrWhiteSpace(id)))
         {
+            // AGW-AUTH-007: this finding also reports active Mode A agents whose per-agent list is empty. Those agents
+            // inherit the open global list, so they are counted here rather than in a second finding.
+            var unassignedDelegatedAgents = agents.Count(a =>
+                a.Status == AgentStatus.Active &&
+                connectionsById.TryGetValue(a.ConnectionId, out var agentConnection) &&
+                agentConnection.Status == ConnectionStatus.Active &&
+                agentConnection.Provider == "graph" &&
+                agentConnection.AuthenticationMode == AuthenticationMode.Delegated &&
+                AgentUserAssignments.IsUnassigned(a.AllowedUserObjectIdsJson));
+            var description = "Interactive delegated OAuth is enabled without Gateway:DelegatedOAuth:AllowedUserObjectIds. Any validated user in the connected tenant who completes consent can obtain a delegated session for any eligible delegated agent.";
+            var remediation = "Configure AllowedUserObjectIds with approved Entra user object IDs where a limited user population is intended, or document an explicit risk acceptance; per-agent user assignments (AllowedUserObjectIds on each agent) narrow access further but do not replace this global list.";
+            if (unassignedDelegatedAgents > 0)
+            {
+                var count = unassignedDelegatedAgents.ToString(CultureInfo.InvariantCulture);
+                description += settings.Value.DelegatedOAuth.RequireAgentUserAssignment
+                    ? $" {count} active Mode A agent(s) have no per-agent user assignment; Gateway:DelegatedOAuth:RequireAgentUserAssignment refuses sign-in and existing sessions for them."
+                    : $" {count} active Mode A agent(s) have no per-agent user assignment, so any validated user who completes consent can start a session for them.";
+                remediation += " Assign each Mode A agent an approved user list, or set Gateway:DelegatedOAuth:RequireAgentUserAssignment to refuse agents without one.";
+            }
             findings.Add(new FindingView("medium", "delegated_user_allowlist_disabled",
                 "Mode A delegated sign-in accepts any validated tenant user",
-                "Interactive delegated OAuth is enabled without Gateway:DelegatedOAuth:AllowedUserObjectIds. Any validated user in the connected tenant who completes consent can obtain a delegated session for any eligible delegated agent.",
-                "Configure AllowedUserObjectIds with approved Entra user object IDs where a limited user population is intended, or document an explicit risk acceptance; per-agent user assignments (AllowedUserObjectIds on each agent) narrow access further but do not replace this global list."));
+                description,
+                remediation));
         }
 
         foreach (var connection in connections.Where(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active))

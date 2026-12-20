@@ -25,10 +25,12 @@ Authorization: Bearer <credential>
 | Admin Entra token | JWT with `Gateway.Administrator` role | `/api/admin/*` | Tenant must have an active Graph connection and `azp` must be an allowed client ID. |
 
 Authentication failures return generic `401`/`403` JSON with `Cache-Control: no-store`; token
-material and upstream validation details are never echoed. A `WWW-Authenticate: Bearer` header is
-sent on 401. When opt-in protected-resource metadata is enabled, unauthenticated `/mcp` challenges
-add `resource_metadata="<PublicBaseUrl>/.well-known/oauth-protected-resource/mcp"`; admin and other
-401 challenges remain plain `Bearer`.
+material and upstream validation details are never echoed. A `WWW-Authenticate: Bearer` header is sent on 401. On `/mcp`, a caller that is authenticated but lacks the agent
+role or the gateway scope gets `403` with `WWW-Authenticate: Bearer error="insufficient_scope"` (RFC 6750). A validly
+signed Entra token without the gateway scope gets this `403` instead of `401`. When opt-in protected-resource metadata
+is enabled, `/mcp` challenges (401 and insufficient-scope 403) also add
+`resource_metadata="<PublicBaseUrl>/.well-known/oauth-protected-resource/mcp"`. Admin and other 401 challenges
+remain plain `Bearer`, and other 403 responses carry no challenge header.
 
 ## Optional MCP OAuth protected-resource metadata
 
@@ -308,6 +310,11 @@ pass both this list and the global `Gateway:DelegatedOAuth:AllowedUserObjectIds`
 non-empty. A user outside the agent list is refused with reason `user_not_assigned` (sign-in audit event
 `delegated.authorization_failed`; existing sessions fail with `auth.failure`). An unreadable stored list
 denies all users.
+
+With `Gateway:DelegatedOAuth:RequireAgentUserAssignment=true` (opt-in, default `false`), an empty list also denies every
+user. Sign-in does not start for that agent: the anonymous start page returns the same generic unavailable message as an
+unknown agent. A callback is refused with `user_not_assigned`, and an existing session returns `401`. Entra group
+assignment is not implemented.
 
 The agent list also applies to Entra on-behalf-of user tokens. It has no effect on agents that use an API
 key (application-only and mock), because those calls carry no user identity.

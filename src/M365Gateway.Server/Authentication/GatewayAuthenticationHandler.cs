@@ -49,6 +49,7 @@ public sealed class GatewayAuthenticationHandler(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan LastUsedWriteInterval = TimeSpan.FromMinutes(5);
+    private const string InsufficientScopeItemKey = "gateway.insufficient_scope";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -158,7 +159,8 @@ public sealed class GatewayAuthenticationHandler(
         }
 
         // Per-agent Mode A assignment, rechecked on every use of an existing session (after the global list).
-        if (!AgentUserAssignments.Permits(agent.AllowedUserObjectIdsJson, session.UserObjectId))
+        if (!AgentUserAssignments.Permits(agent.AllowedUserObjectIdsJson, session.UserObjectId,
+                settings.Value.DelegatedOAuth.RequireAgentUserAssignment))
         {
             return await RejectAsync("user_not_assigned", "delegated-session", "delegated-session");
         }
@@ -297,6 +299,12 @@ public sealed class GatewayAuthenticationHandler(
         var validation = await entraValidator.ValidateAsync(token, allowedTenants, allowedClients, requireAdministratorRole: false, Context.RequestAborted);
         if (!validation.Success || validation.Token is null)
         {
+            if (validation.ErrorCode == "scope_not_granted" && IsMcpRequest())
+            {
+                // The signature and identity checks passed but the token lacks the gateway scope: RFC 6750
+                // insufficient_scope is a 403 with a challenge, not an invalid-token 401.
+                Context.Items[InsufficientScopeItemKey] = true;
+            }
             return await RejectAsync(validation.ErrorCode, "entra-token", "entra-jwt");
         }
 
@@ -484,24 +492,41 @@ public sealed class GatewayAuthenticationHandler(
         Guid.TryParse(value, out var id) ? id.ToString() : null;
 
     protected override Task HandleChallengeAsync(AuthenticationProperties properties) =>
-        WriteErrorAsync(StatusCodes.Status401Unauthorized, "unauthorized", "Authentication is required.");
+        Context.Items.ContainsKey(InsufficientScopeItemKey)
+            ? WriteErrorAsync(StatusCodes.Status403Forbidden, "forbidden", "The authenticated caller does not have the required scope.", "insufficient_scope")
+            : WriteErrorAsync(StatusCodes.Status401Unauthorized, "unauthorized", "Authentication is required.");
 
+    // Only the MCP endpoint's agent policy is a scope/role refusal for an authenticated caller, so only that
+    // refusal carries the insufficient_scope challenge. Other forbidden responses keep the plain 403.
     protected override Task HandleForbiddenAsync(AuthenticationProperties properties) =>
-        WriteErrorAsync(StatusCodes.Status403Forbidden, "forbidden", "The authenticated caller does not have the required role.");
+        IsMcpRequest() && Context.User.Identity?.IsAuthenticated == true
+            ? WriteErrorAsync(StatusCodes.Status403Forbidden, "forbidden", "The authenticated caller does not have the required role.", "insufficient_scope")
+            : WriteErrorAsync(StatusCodes.Status403Forbidden, "forbidden", "The authenticated caller does not have the required role.");
 
-    private Task WriteErrorAsync(int statusCode, string error, string message)
+    private bool IsMcpRequest() => Context.Request.Path.StartsWithSegments(OAuthProtectedResourceMetadata.McpResourcePath);
+
+    private Task WriteErrorAsync(int statusCode, string error, string message, string? challengeError = null)
     {
         Response.StatusCode = statusCode;
         Response.ContentType = "application/json; charset=utf-8";
         Response.Headers.CacheControl = "no-store";
-        if (statusCode == StatusCodes.Status401Unauthorized)
+        if (statusCode == StatusCodes.Status401Unauthorized || challengeError is not null)
         {
+            // resource_metadata is advertised only on MCP responses and only when metadata is configured.
             var metadata = OAuthProtectedResourceMetadata.TryCreate(
                 settings.Value, hostEnvironment.IsDevelopment(), out var metadataUrl);
-            Response.Headers.WWWAuthenticate =
-                metadata is not null && Context.Request.Path.StartsWithSegments(OAuthProtectedResourceMetadata.McpResourcePath)
-                    ? $"Bearer resource_metadata=\"{metadataUrl!.AbsoluteUri}\""
-                    : "Bearer";
+            var parameters = new List<string>(2);
+            if (challengeError is not null)
+            {
+                parameters.Add($"error=\"{challengeError}\"");
+            }
+            if (metadata is not null && IsMcpRequest())
+            {
+                parameters.Add($"resource_metadata=\"{metadataUrl!.AbsoluteUri}\"");
+            }
+            Response.Headers.WWWAuthenticate = parameters.Count == 0
+                ? "Bearer"
+                : "Bearer " + string.Join(", ", parameters);
         }
         return Response.WriteAsync(JsonSerializer.Serialize(new { error, message }, JsonOptions), Context.RequestAborted);
     }

@@ -177,8 +177,8 @@ do not imply live Microsoft verification.
 ## Security summary
 
 - **Agent keys** are high-entropy, gateway-issued, shown once, and stored as SHA-256 hashes. They
-  cannot access `/api/admin`, OBO connections, or delegated interactive sessions. Operators may enable a global maximum key age (expiry audited as `agent_key_expired`, rotation resets the clock) and an IPv4/IPv6 source CIDR allowlist (`agent_source_not_allowed`). These are optional global policies, not per-agent lifetimes or per-agent CIDRs.
-- **Mode A delegated users:** optional global `Gateway:DelegatedOAuth:AllowedUserObjectIds` GUID allowlist can reject nonmatching interactive delegated callbacks before any session is issued; it is not per-agent user assignment.
+  cannot access `/api/admin`, OBO connections, or delegated interactive sessions. Each key has its own expiry (`keyLifetimeDays`, audited as `agent_key_expired`; rotation resets it). Operators may also enable a global maximum key age and an IPv4/IPv6 source CIDR allowlist (`agent_source_not_allowed`). The source CIDR allowlist is global; per-agent CIDRs are not implemented.
+- **Mode A delegated users:** optional global `Gateway:DelegatedOAuth:AllowedUserObjectIds` GUID allowlist can reject nonmatching interactive delegated callbacks before any session is issued; each agent can also carry a per-agent user list (`allowedUserObjectIds`). The opt-in `Gateway:DelegatedOAuth:RequireAgentUserAssignment` refuses Mode A agents that have none. Entra group assignment is not implemented.
 - **Entra user tokens** are validated locally (RS256 only, signature against tenant metadata,
   issuer, audience, lifetime, tenant registration, allowed client, scope, and optional admin role)
   and bound to an agent/connection before use. Raw assertions stay in memory for server-side OBO

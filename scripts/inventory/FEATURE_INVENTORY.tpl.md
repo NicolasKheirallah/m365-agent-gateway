@@ -145,7 +145,11 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **User problem:** MCP clients that implement the 2026-07-28 authorization profile cannot discover
   how to obtain a token, so Mode B requires manual client configuration and most clients fall back
   to static agent keys.
-- **Current status:** Planned (PL); `HandleChallengeAsync` writes a bare `Bearer` challenge.
+- **Current status:** Partial (P). Metadata is served when `Gateway:McpOAuthMetadata:Enabled` is set.
+  `/mcp` 401 challenges carry `resource_metadata`; an authenticated caller refused for scope or role on
+  `/mcp` gets `403` with `error="insufficient_scope"`, and a validly signed Entra token that lacks the
+  gateway scope gets the same 403. Challenges carry no `scope` parameter, and no live MCP client has
+  been validated.
 - **Proposed improvement:** metadata from configuration (authority, audience, scopes); challenge
   helper used by the handler. Do **not** implement an authorization server, DCR or token issuance.
 - **Microsoft APIs:** Entra v2 endpoints (as the advertised authorization server).
@@ -161,7 +165,9 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Complexity:** 5 · **Effort:** M · **Scores:** 8 / 8 / 9 / 7 / 5 / 6 · **Confidence:** Medium
   (client support for Entra as AS varies; Entra does not support RFC 8707 `resource` in the same way)
 - **MoSCoW:** Must · **Target:** M1
-- **Evidence:** `docs/research/MCP_SECURITY.md` §3, `FEATURES.md` interface table.
+- **Evidence:** `docs/research/MCP_SECURITY.md` §3, `FEATURES.md` interface table,
+  `src/M365Gateway.Server/Authentication/GatewayAuthenticationHandler.cs`,
+  `tests/M365Gateway.Tests/McpOAuthMetadataTests.cs`.
 
 ### AGW-AUTH-007: Mode A agent assignment
 
@@ -172,17 +178,22 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **User problem:** `/oauth/delegated/authorize?agentId=…` is anonymous. Agent IDs are not secrets
   (they appear in links, audit and the console), so any tenant user can create a session for any
   Mode A agent and choose the one with the broadest policy.
-- **Current status:** Missing (M).
-- **Technical implementation:** `AgentEntity.AllowedPrincipalsJson`; check after token redemption
-  using `oid` and the `groups` claim of the ID token returned at redemption (requires
-  `groupMembershipClaims` on the app registration). On group overage, fail closed unless a
-  membership-check permission has been consented; the least-privilege Graph permission for that
-  check must be confirmed during Phase 2 live validation (not verified in this audit).
+- **Current status:** Partial (P). Per-agent user object IDs (`AgentEntity.AllowedUserObjectIdsJson`)
+  are enforced at the callback and on every use of an existing session. The opt-in
+  `Gateway:DelegatedOAuth:RequireAgentUserAssignment` refuses sign-in, callbacks and existing sessions
+  for agents with an empty list. Entra group assignment is not implemented; it needs a product decision
+  and a live tenant.
+- **Technical implementation (group assignment, not implemented):** check after token redemption
+  using the `groups` claim of the ID token (requires `groupMembershipClaims` on the app
+  registration). On group overage, fail closed unless a membership-check permission has been
+  consented; the least-privilege Graph permission for that check must be confirmed during Phase 2
+  live validation (not verified in this audit).
 - **Authentication model:** delegated (Mode A).
 - **Security considerations:** group overage (more than 200 groups) needs a Graph call; fail closed
   when membership cannot be resolved.
 - **Acceptance criteria:** non-assigned user completes Entra sign-in but receives "not assigned to
-  this agent"; no session row is created; audit `delegated.session_denied`.
+  this agent"; no session row is created; audit `delegated.authorization_failed` with reason
+  `user_not_assigned`.
 - **Complexity:** 4 · **Effort:** S · **Scores:** 9 / 5 / 7 / 9 / 4 / 4 · **Confidence:** High
 - **MoSCoW:** Must · **Target:** M1
 - **Evidence:** `src/M365Gateway.Server/Endpoints/DelegatedOAuthEndpoints.cs`,

@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
 using M365Gateway.Tests.TestSupport;
 using Xunit;
 
@@ -67,6 +70,120 @@ public sealed class McpOAuthMetadataTests
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
         Assert.Equal("Bearer", denied.Headers.WwwAuthenticate.ToString());
     }
+
+    [Fact]
+    public async Task Authenticated_admin_credential_on_mcp_is_refused_with_403_and_an_insufficient_scope_challenge()
+    {
+        await using var factory = new TestGatewayFactory();
+        using var admin = factory.CreateAdminClient();
+
+        using var response = await admin.SendAsync(McpPost());
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("Bearer error=\"insufficient_scope\"", response.Headers.WwwAuthenticate.ToString());
+        Assert.DoesNotContain("resource_metadata", response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Insufficient_scope_challenge_on_mcp_advertises_resource_metadata_exactly_as_the_401_does()
+    {
+        await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:McpOAuthMetadata:Enabled"] = "true",
+            ["Gateway:PublicBaseUrl"] = "https://gateway.example.test/",
+        });
+        using var admin = factory.CreateAdminClient();
+
+        using var forbidden = await admin.SendAsync(McpPost());
+        using var anonymous = await factory.CreateClient().SendAsync(McpPost());
+
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Equal(
+            "Bearer error=\"insufficient_scope\", resource_metadata=\"https://gateway.example.test/.well-known/oauth-protected-resource/mcp\"",
+            forbidden.Headers.WwwAuthenticate.ToString());
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal(
+            "Bearer resource_metadata=\"https://gateway.example.test/.well-known/oauth-protected-resource/mcp\"",
+            anonymous.Headers.WwwAuthenticate.ToString());
+    }
+
+    [Fact]
+    public async Task Valid_entra_token_without_the_gateway_scope_is_refused_on_mcp_with_insufficient_scope()
+    {
+        using var authority = new TestSigningAuthority();
+        var configSource = new TestEntraConfigurationSource(authority);
+        await using var factory = CreateEntraFactory(authority, configSource);
+        factory.Clock.Set(DateTimeOffset.UtcNow);
+        using var client = factory.CreateClient();
+        var token = authority.CreateToken(ToolCatalog.MockTenantId, TestGatewayFactory.TestAudience, TestGatewayFactory.TestClientId,
+            scope: "some_other_scope");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        using var response = await client.SendAsync(McpPost());
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var challenge = response.Headers.WwwAuthenticate.ToString();
+        Assert.StartsWith("Bearer error=\"insufficient_scope\"", challenge, StringComparison.Ordinal);
+        Assert.Contains("resource_metadata=\"https://gateway.example.test/.well-known/oauth-protected-resource/mcp\"", challenge, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Valid_entra_token_with_the_scope_but_no_gateway_role_stays_a_plain_401_challenge_on_mcp()
+    {
+        using var authority = new TestSigningAuthority();
+        var configSource = new TestEntraConfigurationSource(authority);
+        await using var factory = CreateEntraFactory(authority, configSource);
+        factory.Clock.Set(DateTimeOffset.UtcNow);
+        using var client = factory.CreateClient();
+        var token = authority.CreateToken(ToolCatalog.MockTenantId, TestGatewayFactory.TestAudience, TestGatewayFactory.TestClientId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        using var response = await client.SendAsync(McpPost());
+
+        // Roleless tokens are not authenticated by the gateway, so they keep the 401 challenge.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var challenge = response.Headers.WwwAuthenticate.ToString();
+        Assert.DoesNotContain("insufficient_scope", challenge, StringComparison.Ordinal);
+        Assert.Contains("resource_metadata=", challenge, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refusals_outside_the_mcp_endpoint_do_not_gain_the_mcp_challenge()
+    {
+        await using var factory = new TestGatewayFactory(extraConfig: new Dictionary<string, string?>
+        {
+            ["Gateway:McpOAuthMetadata:Enabled"] = "true",
+            ["Gateway:PublicBaseUrl"] = "https://gateway.example.test/",
+        });
+        using var agent = factory.CreateAgentClient();
+
+        using var response = await agent.GetAsync("/api/admin/agents");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(response.Headers.WwwAuthenticate);
+    }
+
+    private static HttpRequestMessage McpPost()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        return request;
+    }
+
+    private static TestGatewayFactory CreateEntraFactory(TestSigningAuthority authority, TestEntraConfigurationSource configSource) =>
+        new(services =>
+        {
+            services.RemoveAll<IEntraConfigurationSource>();
+            services.AddSingleton<IEntraConfigurationSource>(configSource);
+        }, new Dictionary<string, string?>
+        {
+            ["Gateway:McpOAuthMetadata:Enabled"] = "true",
+            ["Gateway:PublicBaseUrl"] = "https://gateway.example.test/",
+            ["Gateway:Entra:AllowedTenants:0"] = ToolCatalog.MockTenantId,
+        });
 
     [Fact]
     public void Metadata_rejects_insecure_or_noncanonical_origins_and_builds_guid_audience_scope()

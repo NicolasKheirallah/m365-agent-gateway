@@ -100,7 +100,7 @@ and defers the rest.
 |---:|---|---|---|
 | 1 | [AGW-AUTH-002](FEATURE_INVENTORY.md#agw-auth-002) | Protect the key ring that encrypts approvals and Mode A caches | Encryption at rest is currently ineffective on Linux |
 | 2 | [AGW-APR-002](FEATURE_INVENTORY.md#agw-apr-002) | Refuse self-approval | One-line authorization gap in the best feature |
-| 3 | [AGW-AUTH-005](FEATURE_INVENTORY.md#agw-auth-005) | Agent key expiry and network binding | Keys currently live forever |
+| 3 | [AGW-AUTH-005](FEATURE_INVENTORY.md#agw-auth-005) | Agent key expiry and network binding | Per-key expiry shipped; per-agent network binding and rotation reminders missing |
 | 4 | [AGW-SEC-002](FEATURE_INVENTORY.md#agw-sec-002) | Retire the bootstrap key after first Entra admin | Removes the most valuable static secret |
 | 5 | [AGW-POL-003](FEATURE_INVENTORY.md#agw-pol-003) | Make `RequireApproval` a real policy outcome | Dead enum today |
 | 6 | [AGW-MCP-003](FEATURE_INVENTORY.md#agw-mcp-003) | Protocol conformance suite incl. negative cases | Protects every client at once |

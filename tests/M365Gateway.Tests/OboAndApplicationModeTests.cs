@@ -319,7 +319,14 @@ public sealed class OboAndApplicationModeTests
             foreach (var (name, token) in tokens)
             {
                 using var response = await PostMcpRawAsync(f.Factory, token);
-                Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{name} expected 401 but got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+                // AGW-AUTH-003: a validly signed token that lacks the gateway scope is an insufficient-scope refusal (403),
+                // not an invalid token. Every other case stays a 401.
+                var expected = name == "wrong_scope" ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized;
+                Assert.True(response.StatusCode == expected, $"{name} expected {(int)expected} but got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+                if (name == "wrong_scope")
+                {
+                    Assert.StartsWith("Bearer error=\"insufficient_scope\"", response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+                }
                 var body = await response.Content.ReadAsStringAsync();
                 Assert.DoesNotContain(token, body, StringComparison.Ordinal);
             }

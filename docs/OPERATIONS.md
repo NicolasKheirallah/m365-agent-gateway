@@ -280,8 +280,10 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    invalid GUIDs fail startup. Existing sessions are re-checked against the list on every MCP
    authentication after restart; tightening it rejects removed users' unexpired sessions with `401`
    and `delegated_session_user_not_allowed` audit. Production overview reports medium
-   `delegated_user_allowlist_disabled` while Mode A is enabled with an empty list. This is global,
-   not per-agent assignment, and does not affect Mode B/OBO.
+   `delegated_user_allowlist_disabled` while Mode A is enabled with an empty list; the same finding names active
+   Mode A agents with no per-agent list. The global list and per-agent lists both apply. Setting
+   `Gateway__DelegatedOAuth__RequireAgentUserAssignment=true` refuses agents with no per-agent list. Mode B/OBO is
+   not affected.
 8. **Use least-privilege Entra roles.** Keep `Gateway.Administrator` limited to dedicated operator
    identities. For approval decisions, assign fixed `Gateway.Approver` only to dedicated approver
    identities: they can list approvals, open decrypted detail and approve/reject, but receive `403`

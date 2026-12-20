@@ -213,7 +213,10 @@ Startup also refuses an expired certificate, so plan its renewal.
   permitted to complete Mode A authorization. Empty allows any validated user in the connected
   tenant. Invalid GUIDs fail startup. A disallowed callback returns `400`, issues no session/token
   and audits `delegated.authorization_failed` / `delegated_user_not_allowed`. This is a global
-  allowlist, not per-agent user assignment; Mode B/OBO is unaffected. Existing sessions are
+  allowlist. Per-agent lists are set on each agent (`allowedUserObjectIds`). Optional
+  `Gateway__DelegatedOAuth__RequireAgentUserAssignment=true` (default `false`, so existing deployments keep working)
+  refuses every Mode A agent with an empty per-agent list: sign-in, callbacks and existing sessions are refused.
+  Mode B/OBO is unaffected. Existing sessions are
   re-checked on MCP authentication after configuration restart, so tightening the list immediately
   makes removed users' unexpired sessions return `401`. Production security
   overview reports medium `delegated_user_allowlist_disabled` while Mode A is enabled and this
@@ -249,7 +252,8 @@ Startup also refuses an expired certificate, so plan its renewal.
   creation, rotation resets the clock, and `0..3650` is accepted. Entra/OBO/delegated tokens are
   governed by their own lifetimes. Optional `Gateway__AgentKeys__AllowedSourceCidrs__0...` restricts
   local agent keys by IPv4/IPv6 address or CIDR through the trusted-proxy-aware source resolver;
-  invalid entries fail startup. Per-agent CIDR and per-agent lifetimes are not implemented.
+  invalid entries fail startup. Each agent key also has its own expiry (`keyLifetimeDays` when created or rotated, default 90, capped by
+  `MaxAgeDays`); per-agent CIDRs are not implemented.
 - **Host filtering:** `AllowedHosts` defaults to `localhost;127.0.0.1;[::1]`; unlisted `Host`
   headers receive `400`. Compose forwards an `AllowedHosts` override from `.env` (default loopback).
   The Helm chart appends configured `ingress.hosts` to the loopback list and sets probe Host headers

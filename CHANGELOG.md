@@ -31,6 +31,10 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Changed
 
+- `/mcp` refusals for an authenticated caller that lacks the agent role, and for a validly signed Entra token that lacks the
+  gateway scope, now answer `403` with `WWW-Authenticate: Bearer error="insufficient_scope"` (AGW-AUTH-003). The scope case
+  used to answer `401`. `resource_metadata` is included when metadata is enabled, as on 401. Which requests are allowed or
+  refused does not change, and admin and other 403 responses carry no challenge header.
 - The bootstrap administrator is disabled by default in code (`Gateway:Admin:AllowBootstrapKey` defaults to `false`, SR-10). The Development configuration enables it for local work. Automatic retirement after an Entra administrator exists is not implemented; see DEPLOYMENT.md.
 - Approver, auditor and operator users can now sign in to the admin console. `GET /api/admin/session` is the only endpoint whose authorization changed: it admits all four admin roles and returns the caller's own effective role, so the identity line shows it. Agent keys, delegated sessions and valid tokens without an admin role are still refused, and every other `/api/admin` route is unchanged.
 - The console shows each role only the views and actions its endpoints allow, and lands each role on a view it can read. Roles never request an endpoint they are refused, including the overview, catalog, and audit reads from the shell and from pages. Direct URLs to other views show the existing not-found state. Administrator views and appearance are unchanged.
@@ -38,6 +42,11 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Opt-in `Gateway:DelegatedOAuth:RequireAgentUserAssignment` (default `false`, AGW-AUTH-007). When `true`, a Mode A agent
+  with an empty per-agent user list cannot start sign-in, complete a callback or use an existing delegated session.
+  Entra group assignment is not implemented; it needs a product decision and a live tenant.
+- The Production `delegated_user_allowlist_disabled` finding also reports active Mode A agents with no per-agent user list,
+  and states the requirement when it is on. It remains one finding.
 - Per-key expiry for local agent API keys (AGW-AUTH-005). Each agent stores its own `KeyExpiresAt`, set at create and at rotate from `keyLifetimeDays` (1 to 3650, default 90, capped by `Gateway:AgentKeys:MaxAgeDays` when set). The API returns `keyExpiresAt` on every agent view, and rotate accepts an optional body. The security overview lists keys expiring within 14 days (`agent_key_expiring_soon`) and expired keys (`agent_key_expired`). The admin console shows each key's expiry with a badge inside 14 days, offers the lifetime on create and rotate, and reads the limits from `GET /api/admin/settings` (`agentKeyLifetime`). EF migration `AddAgentKeyExpiry` adds a nullable `Agents.KeyExpiresAt`; existing rows stay NULL, so their keys get no per-key expiry and only the global limit applies. Backend: 453 tests pass in `M365AgentGateway.sln` (9 added: 8 in `AgentKeyLifetimeTests`, 1 upgrade test in `ReadinessAndMigrationTests`). Console: 77 Vitest tests (14 added).
 - Startup configuration validation (AGW-FND-001): one validator reports every configuration problem in a single startup error, naming each setting and its fix. Messages never include configured secrets. Production also refuses a plain HTTP public origin, a development or demo deployment mode, and a plain HTTP delegated OAuth callback.
 - `scripts/backup.mjs` and `scripts/restore.mjs` for the database and key ring, with upgrade and rollback notes in

@@ -31,7 +31,17 @@ public sealed class DelegatedAgentAssignmentTests
 
     private sealed record Fixture(TestGatewayFactory Factory, RecordingDelegatedOAuthClient OAuth, CapturingLoggerProvider Logs);
 
-    private static Fixture CreateFixture(params string[] globalUserObjectIds)
+    private sealed record FixtureOptions
+    {
+        public bool RequireAgentUserAssignment { get; init; }
+        public string EnvironmentName { get; init; } = "Development";
+        public string RedirectUri { get; init; } = "http://127.0.0.1:5080/oauth/delegated/callback";
+    }
+
+    private static Fixture CreateFixture(params string[] globalUserObjectIds) =>
+        CreateFixture(new FixtureOptions(), globalUserObjectIds);
+
+    private static Fixture CreateFixture(FixtureOptions options, params string[] globalUserObjectIds)
     {
         var logs = new CapturingLoggerProvider();
         RecordingDelegatedOAuthClient? oauth = null;
@@ -39,10 +49,14 @@ public sealed class DelegatedAgentAssignmentTests
         {
             ["Gateway:Admin:AllowBootstrapKey"] = "true",
             ["Gateway:DelegatedOAuth:Enabled"] = "true",
-            ["Gateway:DelegatedOAuth:RedirectUri"] = "http://127.0.0.1:5080/oauth/delegated/callback",
+            ["Gateway:DelegatedOAuth:RedirectUri"] = options.RedirectUri,
             ["Gateway:DelegatedOAuth:SessionTtlMinutes"] = "15",
             ["Gateway:DelegatedOAuth:AuthorizationRequestTtlMinutes"] = "10",
         };
+        if (options.RequireAgentUserAssignment)
+        {
+            config["Gateway:DelegatedOAuth:RequireAgentUserAssignment"] = "true";
+        }
         for (var i = 0; i < globalUserObjectIds.Length; i++)
         {
             config[$"Gateway:DelegatedOAuth:AllowedUserObjectIds:{i}"] = globalUserObjectIds[i];
@@ -52,9 +66,16 @@ public sealed class DelegatedAgentAssignmentTests
             services.AddSingleton<ILoggerProvider>(logs);
             services.RemoveAll<IDelegatedOAuthClient>();
             services.AddSingleton<IDelegatedOAuthClient>(_ => oauth!);
-        }, config);
+        }, config, options.EnvironmentName);
         oauth = new RecordingDelegatedOAuthClient(factory.Clock);
         return new Fixture(factory, oauth, logs);
+    }
+
+    private static async Task<int> PendingAuthorizationCountAsync(TestGatewayFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        return await db.DelegatedOAuthRequests.AsNoTracking().CountAsync();
     }
 
     private static async Task<string> CreateDelegatedAgentAsync(TestGatewayFactory factory, string[]? allowedUserObjectIds = null)
@@ -357,6 +378,174 @@ public sealed class DelegatedAgentAssignmentTests
         using var plainView = await admin.GetAsync($"/api/admin/agents/{plainAgentId}");
         using var plainDoc = JsonDocument.Parse(await plainView.Content.ReadAsStringAsync());
         Assert.Empty(plainDoc.RootElement.GetProperty("allowedUserObjectIds").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Required_assignment_refuses_sign_in_start_for_an_agent_without_a_list_before_any_redirect()
+    {
+        var f = CreateFixture(new FixtureOptions { RequireAgentUserAssignment = true });
+        using var _ = f.Factory;
+        var agentId = await CreateDelegatedAgentAsync(f.Factory);
+
+        using var noRedirect = f.Factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var started = await noRedirect.GetAsync($"/oauth/delegated/authorize?agentId={Uri.EscapeDataString(agentId)}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, started.StatusCode);
+        Assert.Null(started.Headers.Location);
+        Assert.Equal(0, await PendingAuthorizationCountAsync(f.Factory));
+        // The anonymous start page must not reveal why the agent is unavailable.
+        Assert.DoesNotContain("assign", await started.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Required_assignment_still_lets_a_listed_user_create_a_delegated_session()
+    {
+        var f = CreateFixture(new FixtureOptions { RequireAgentUserAssignment = true });
+        using var _ = f.Factory;
+        var agentId = await CreateDelegatedAgentAsync(f.Factory, allowedUserObjectIds: [RecordingDelegatedOAuthClient.DefaultUserId]);
+        f.OAuth.ExchangeResponder = (connection, permissions) => Exchange(connection, permissions, RecordingDelegatedOAuthClient.DefaultUserId);
+
+        using var callback = await StartAndCallbackAsync(f.Factory, agentId);
+
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        Assert.Equal(1, await SessionCountAsync(f.Factory));
+    }
+
+    [Fact]
+    public async Task Required_assignment_refuses_the_callback_when_the_list_is_cleared_after_sign_in_started()
+    {
+        var f = CreateFixture(new FixtureOptions { RequireAgentUserAssignment = true });
+        using var _ = f.Factory;
+        var agentId = await CreateDelegatedAgentAsync(f.Factory, allowedUserObjectIds: [RecordingDelegatedOAuthClient.DefaultUserId]);
+        f.OAuth.ExchangeResponder = (connection, permissions) => Exchange(connection, permissions, RecordingDelegatedOAuthClient.DefaultUserId);
+        using var noRedirect = f.Factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var started = await noRedirect.GetAsync($"/oauth/delegated/authorize?agentId={Uri.EscapeDataString(agentId)}");
+        Assert.Equal(HttpStatusCode.Redirect, started.StatusCode);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(started.Headers.Location!.Query);
+
+        using (var update = await UpdateAgentAsync(f.Factory, agentId, Array.Empty<string>()))
+        {
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        }
+        using var callback = await f.Factory.CreateClient().PostAsync("/oauth/delegated/callback", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["state"] = query["state"].ToString(),
+            ["code"] = "fixture-auth-code",
+        }));
+        var html = await callback.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.BadRequest, callback.StatusCode);
+        Assert.DoesNotContain("m365dlg_", html);
+        Assert.Equal(0, await SessionCountAsync(f.Factory));
+        Assert.True(HasAuditEvent(await AuditItemsAsync(f.Factory), "delegated.authorization_failed", "user_not_assigned"));
+    }
+
+    [Fact]
+    public async Task Required_assignment_refuses_an_existing_session_once_the_agent_list_is_cleared()
+    {
+        var f = CreateFixture(new FixtureOptions { RequireAgentUserAssignment = true });
+        using var _ = f.Factory;
+        var agentId = await CreateDelegatedAgentAsync(f.Factory, allowedUserObjectIds: [RecordingDelegatedOAuthClient.DefaultUserId]);
+        f.OAuth.ExchangeResponder = (connection, permissions) => Exchange(connection, permissions, RecordingDelegatedOAuthClient.DefaultUserId);
+        using var callback = await StartAndCallbackAsync(f.Factory, agentId);
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        var sessionToken = Regex.Match(await callback.Content.ReadAsStringAsync(), "m365dlg_[A-Za-z0-9_\\-]+").Value;
+        Assert.NotEmpty(sessionToken);
+
+        using (var before = await AuthenticatedRequestAsync(f.Factory, sessionToken))
+        {
+            Assert.NotEqual(HttpStatusCode.Unauthorized, before.StatusCode);
+        }
+
+        using (var update = await UpdateAgentAsync(f.Factory, agentId, Array.Empty<string>()))
+        {
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        }
+
+        using var after = await AuthenticatedRequestAsync(f.Factory, sessionToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+        Assert.True(HasAuditEvent(await AuditItemsAsync(f.Factory), "auth.failure", "user_not_assigned"));
+    }
+
+    [Fact]
+    public async Task Production_user_allowlist_finding_names_active_mode_a_agents_without_a_per_agent_list()
+    {
+        var f = CreateFixture(new FixtureOptions
+        {
+            EnvironmentName = "Production",
+            RedirectUri = "https://gateway.example.test/oauth/delegated/callback",
+        });
+        using var _ = f.Factory;
+        await CreateDelegatedAgentAsync(f.Factory);
+
+        using var admin = f.Factory.CreateAdminClient();
+        using var response = await admin.GetAsync("/api/admin/security");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var finding = json.RootElement.GetProperty("findings").EnumerateArray()
+            .Single(item => item.GetProperty("code").GetString() == "delegated_user_allowlist_disabled");
+        var description = finding.GetProperty("description").GetString()!;
+
+        Assert.Equal("medium", finding.GetProperty("severity").GetString());
+        Assert.Contains("no per-agent user assignment", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("RequireAgentUserAssignment", description, StringComparison.Ordinal);
+        Assert.Equal(1, json.RootElement.GetProperty("findings").EnumerateArray()
+            .Count(item => item.GetProperty("code").GetString() == "delegated_user_allowlist_disabled"));
+    }
+
+    [Fact]
+    public async Task Production_user_allowlist_finding_reports_the_requirement_when_it_refuses_unassigned_agents()
+    {
+        var f = CreateFixture(new FixtureOptions
+        {
+            EnvironmentName = "Production",
+            RedirectUri = "https://gateway.example.test/oauth/delegated/callback",
+            RequireAgentUserAssignment = true,
+        });
+        using var _ = f.Factory;
+        await CreateDelegatedAgentAsync(f.Factory);
+
+        using var admin = f.Factory.CreateAdminClient();
+        using var response = await admin.GetAsync("/api/admin/security");
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var description = json.RootElement.GetProperty("findings").EnumerateArray()
+            .Single(item => item.GetProperty("code").GetString() == "delegated_user_allowlist_disabled")
+            .GetProperty("description").GetString()!;
+
+        Assert.Contains("no per-agent user assignment", description, StringComparison.Ordinal);
+        Assert.Contains("Gateway:DelegatedOAuth:RequireAgentUserAssignment refuses", description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Production_user_allowlist_finding_stays_silent_about_agents_once_every_agent_has_a_list()
+    {
+        var f = CreateFixture(new FixtureOptions
+        {
+            EnvironmentName = "Production",
+            RedirectUri = "https://gateway.example.test/oauth/delegated/callback",
+        });
+        using var _ = f.Factory;
+        await CreateDelegatedAgentAsync(f.Factory, allowedUserObjectIds: [UnassignedUser]);
+
+        using var admin = f.Factory.CreateAdminClient();
+        using var response = await admin.GetAsync("/api/admin/security");
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var finding = json.RootElement.GetProperty("findings").EnumerateArray()
+            .Single(item => item.GetProperty("code").GetString() == "delegated_user_allowlist_disabled");
+
+        // The global list is still empty, so the finding remains; only the agent-level gap is absent.
+        Assert.DoesNotContain("no per-agent user assignment", finding.GetProperty("description").GetString()!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Required_assignment_denies_empty_and_unreadable_lists_for_every_user()
+    {
+        Assert.False(AgentUserAssignments.Permits("[]", UnassignedUser, requireAssignment: true));
+        Assert.False(AgentUserAssignments.Permits(null, UnassignedUser, requireAssignment: true));
+        Assert.False(AgentUserAssignments.Permits("not json", UnassignedUser, requireAssignment: true));
+        Assert.True(AgentUserAssignments.Permits($"[\"{UnassignedUser}\"]", UnassignedUser, requireAssignment: true));
+        Assert.False(AgentUserAssignments.Permits($"[\"{UnassignedUser}\"]", OtherUser, requireAssignment: true));
+        Assert.True(AgentUserAssignments.Permits("[]", UnassignedUser, requireAssignment: false));
     }
 
     [Fact]

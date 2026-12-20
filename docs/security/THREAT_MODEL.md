@@ -82,8 +82,8 @@ Status: **M** mitigated, **P** partially, **O** open.
 |---|---|---|---|---:|---:|---|---|---|---|
 | THR-01 | S/E | TB2 | Foreign-tenant admin token gains global admin | 3 | 5 | High (15) | P | AGW-AUTH-001, AGW-SEC-001; onboarding allowlist expires after first active connection; optional `AdminTenantIds` pins role-bearing admins across multiple active tenants (unset remains shared) | TT-01 |
 | THR-02 | S | TB1 | Forged or tampered Entra token | 2 | 5 | Medium (10→M) | M | EntraTokenValidator | TT-05 |
-| THR-03 | S | TB1 | Stolen agent key replayed | 3 | 4 | High (12) | P | AGW-AUTH-005, AGW-AUTH-006, AGW-SPO-003; optional global `AgentKeys:MaxAgeDays` rejects expired keys/audits `agent_key_expired` and rotation resets; optional global `AllowedSourceCidrs` enforces trusted source IP/CIDR, audits denial, validates startup and Production overview flags empty list low; per-agent lifetimes/CIDR pending | TT-06 |
-| THR-04 | S | TB10 | User mints Mode A session for an agent not meant for them | 3 | 3 | Medium (9) | P | AGW-AUTH-007; optional global Gateway:DelegatedOAuth:AllowedUserObjectIds GUID allowlist denies nonmatching callback with no session/token and failure audit; existing unexpired sessions for users removed from list are rejected 401 with auth-failure audit on MCP authentication; Production overview flags enabled Mode A with empty list medium; per-agent user assignment remains absent | TT-07 |
+| THR-03 | S | TB1 | Stolen agent key replayed | 3 | 4 | High (12) | P | AGW-AUTH-005, AGW-AUTH-006, AGW-SPO-003; optional global `AgentKeys:MaxAgeDays` rejects expired keys/audits `agent_key_expired` and rotation resets; optional global `AllowedSourceCidrs` enforces trusted source IP/CIDR, audits denial, validates startup and Production overview flags empty list low; per-key expiry shipped (`keyLifetimeDays`, `KeyExpiresAt`); per-agent CIDR pending | TT-06 |
+| THR-04 | S | TB10 | User mints Mode A session for an agent not meant for them | 3 | 3 | Medium (9) | P | AGW-AUTH-007; optional global Gateway:DelegatedOAuth:AllowedUserObjectIds GUID allowlist denies nonmatching callback with no session/token and failure audit; existing unexpired sessions for users removed from list are rejected 401 with auth-failure audit on MCP authentication; Production overview flags enabled Mode A with empty list medium; per-agent user lists are enforced at sign-in and on every session use, with an opt-in requirement (`RequireAgentUserAssignment`) that refuses agents without one; Entra group assignment remains absent | TT-07 |
 | THR-05 | E | TB2 | Self-approval or single-admin policy+approve chain | 3 | 4 | High (12) | P | AGW-SEC-001, AGW-APR-002, AGW-POL-004; dedicated Gateway.Approver role can decide approvals without admin policy/config access, auditor cannot approve, initiator self-approval denied; an administrator can still hold both policy and approval roles AGW-SEC-001, AGW-APR-002, AGW-POL-004; matching initiating-user identity denied for approval with HTTP 403, unchanged state and persisted denial audit (service + endpoint integration verified); single-admin policy+approve chain still open | TT-03, TT-04 |
 | THR-06 | T | TB1 | Approval argument substitution | 3 | 5 | Medium (M) | M | Canonical hash binding | TT-08 |
 | THR-07 | T | TB1 | Approval replay | 3 | 5 | Medium (M) | M | Conditional Approved→Consumed, sibling supersede | TT-09 |
@@ -130,8 +130,9 @@ Status: **M** mitigated, **P** partially, **O** open.
 - **Attack:** key copied from an agent host’s environment, shell history or logs; attacker calls
   application-mode tools from anywhere.
 - **Impact:** tenant-wide read of SharePoint/OneDrive metadata (app mode) or mock data.
-- **Existing:** 256-bit keys, hashed at rest, rotate and revoke, per-minute rate limits, audit.
-- **Missing:** expiry, network binding, anomaly alerting, proof-of-possession, resource-scoped app
+- **Existing:** 256-bit keys, hashed at rest, per-key expiry (`keyLifetimeDays`), rotate and revoke, optional global
+  max age and source CIDRs, per-minute rate limits, audit.
+- **Missing:** per-agent network binding, anomaly alerting, proof-of-possession, resource-scoped app
   permissions.
 - **Verification:** expired key rejected; request from a non-allowed CIDR rejected and audited.
 
@@ -175,7 +176,7 @@ Status: **M** mitigated, **P** partially, **O** open.
 | Tool output manipulation | THR-14, THR-24 | Outputs schema-validated; text not marked untrusted |
 | Policy bypass | THR-04, THR-23 | Structural invariants hold; Mode A agent choice is user-asserted |
 | Approval replay | THR-06, THR-07, THR-30 | Mitigated and tested |
-| Credential theft | THR-03, THR-11 | Partial for optional controls (key-ring certificate protection, global key lifetime/source CIDRs); unencrypted key-ring and disabled defaults remain unless operators enable them |
+| Credential theft | THR-03, THR-11 | Partial for optional controls (key-ring certificate protection, per-key and global key lifetime, global source CIDRs); unencrypted key-ring and disabled defaults remain unless operators enable them |
 | SSRF | THR-16 | Mitigated |
 | Data exfiltration | THR-13 | Partially mitigated |
 | Administrative privilege escalation | THR-01, THR-05, THR-09 | Open |

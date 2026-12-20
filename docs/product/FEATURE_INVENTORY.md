@@ -58,7 +58,7 @@ Scores rank work **within** a MoSCoW class. They never move a security Must down
 | Domain | Items | V | I | P | B | PL | M | D | R |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. Gateway foundation | 10 | 2 | 0 | 6 | 0 | 1 | 1 | 0 | 0 |
-| B. Authentication and identity | 19 | 2 | 2 | 1 | 1 | 3 | 10 | 0 | 0 |
+| B. Authentication and identity | 19 | 2 | 2 | 3 | 1 | 2 | 9 | 0 | 0 |
 | C. Agent identity and registration | 10 | 2 | 0 | 3 | 1 | 0 | 4 | 0 | 0 |
 | D. MCP gateway | 11 | 4 | 0 | 2 | 0 | 0 | 5 | 0 | 0 |
 | E. Tool registry and routing | 10 | 1 | 1 | 3 | 0 | 0 | 5 | 0 | 0 |
@@ -78,7 +78,7 @@ Scores rank work **within** a MoSCoW class. They never move a security Must down
 | S. Open source and maintainability | 6 | 0 | 2 | 0 | 0 | 0 | 4 | 0 | 0 |
 | T. Differentiating features | 10 | 0 | 0 | 4 | 0 | 0 | 6 | 0 | 0 |
 | U. Explicitly out of scope | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 0 | 0 |
-| **Total** | **197** | **26** | **10** | **43** | **4** | **12** | **102** | **0** | **0** |
+| **Total** | **197** | **26** | **10** | **45** | **4** | **11** | **101** | **0** | **0** |
 
 
 ## Inventory by domain
@@ -104,11 +104,11 @@ Scores rank work **within** a MoSCoW class. They never move a security Must down
 |---|---|---|---|---|---:|---|---|---|---|
 | <a id="agw-auth-001"></a>AGW-AUTH-001 | Pin administrator tokens to a home tenant; tenant-scope the admin plane | M | Must | S | 77 | M1 | — | src/M365Gateway.Server/Authentication/GatewayAuthenticationHandler.cs grants Administrator for the configured role from any tenant in (active connection tenants ∪ AllowedTenants); src/M365Gateway.Server/Endpoints/AdminEndpoints.cs has no tenant filter | If the gateway API app is multi-tenant, a customer tenant admin can assign themselves Gateway.Administrator and administer every tenant. Critical for any multi-tenant deployment. |
 | <a id="agw-auth-002"></a>AGW-AUTH-002 | Encrypt the Data Protection key ring at rest; external key store option | M | Must | M | 70 | M1 | — | src/M365Gateway.Infrastructure/DependencyInjection.cs PersistKeysToFileSystem(data/keys) with no ProtectKeysWith*; keys share the volume with gateway.db | Approval arguments and Mode A refresh-token caches are only as safe as an unencrypted XML key next to the database. A copied volume or backup exposes them. |
-| <a id="agw-auth-003"></a>AGW-AUTH-003 | MCP Protected Resource Metadata (RFC 9728) and WWW-Authenticate challenges | PL | Must | M | 74 | M1 | — | FEATURES.md lists it Not implemented; HandleChallengeAsync writes bare "Bearer"; docs/research/MCP_SECURITY.md §3 | MCP 2026-07-28 requires PRM for servers that use the OAuth profile. Without it, standards-compliant clients cannot discover Entra and Mode B stays a manual setup. |
+| <a id="agw-auth-003"></a>AGW-AUTH-003 | MCP Protected Resource Metadata (RFC 9728) and WWW-Authenticate challenges | P | Must | M | 74 | M1 | — | src/M365Gateway.Server/Authentication/GatewayAuthenticationHandler.cs WriteErrorAsync (401 resource_metadata; 403 insufficient_scope on /mcp); src/M365Gateway.Infrastructure/Security/OAuthProtectedResourceMetadata.cs (opt-in McpOAuthMetadata); tests/M365Gateway.Tests/McpOAuthMetadataTests.cs. No live MCP client validation; challenges carry no scope parameter | MCP 2026-07-28 requires PRM for servers that use the OAuth profile. Without it, standards-compliant clients cannot discover Entra and Mode B stays a manual setup. Remaining: live client validation and a scope parameter in challenges. |
 | <a id="agw-auth-004"></a>AGW-AUTH-004 | Continuous Access Evaluation (cp1) and claims-challenge propagation | M | Should | M | 64 | M2 | AGW-AUTH-003 | No WithClientCapabilities in src/M365Gateway.Infrastructure/Security/MsalClientApplicationFactory.cs; Graph 401 mapped to downstream_authentication_failed in GraphMicrosoft365Provider.cs | Without CAE, user disablement or location changes take up to token lifetime to take effect, and claims challenges surface as opaque failures. |
-| <a id="agw-auth-005"></a>AGW-AUTH-005 | Agent key expiry, rotation reminders and optional source-network binding | P | Must | S | 71 | M1 | — | src/M365Gateway.Infrastructure/Security/AgentKeyService.cs; AgentEntity has KeyRotatedAt but no ExpiresAt or allowed CIDRs | A static non-expiring bearer key unlocks application-permission connections (tenant-wide Sites.Read.All). Expiry limits the damage of a leaked key. |
+| <a id="agw-auth-005"></a>AGW-AUTH-005 | Agent key expiry, rotation reminders and optional source-network binding | P | Must | S | 71 | M1 | — | src/M365Gateway.Infrastructure/Security/AgentKeyService.cs; src/M365Gateway.Infrastructure/Security/AgentKeyLifetime.cs; per-key expiry shipped (Agents.KeyExpiresAt, keyLifetimeDays, expired keys refused with agent_key_expired); no per-agent allowed CIDRs; rotation reminders are the expiring-soon finding only | A static non-expiring bearer key unlocks application-permission connections (tenant-wide Sites.Read.All). Expiry limits the damage of a leaked key. |
 | <a id="agw-auth-006"></a>AGW-AUTH-006 | Agent client authentication with private_key_jwt or mTLS | M | Should | L | 64 | M6 | AGW-AUTH-005 | Only bearer keys and Entra user tokens exist | Proof-of-possession removes the replayable shared secret for headless agents. |
-| <a id="agw-auth-007"></a>AGW-AUTH-007 | Mode A: per-agent allowed users/groups and assignment-required check | M | Must | S | 69 | M1 | — | src/M365Gateway.Server/Endpoints/DelegatedOAuthEndpoints.cs /oauth/delegated/authorize is anonymous and takes agentId; src/M365Gateway.Infrastructure/Security/DelegatedOAuthService.cs StartAsync checks only agent/connection state | Any user who can consent in the tenant can mint a session for any Mode A agent whose ID they know and pick the most permissive policy. |
+| <a id="agw-auth-007"></a>AGW-AUTH-007 | Mode A: per-agent allowed users/groups and assignment-required check | P | Must | S | 69 | M1 | — | src/M365Gateway.Infrastructure/Security/AgentUserAssignments.cs; src/M365Gateway.Infrastructure/Security/DelegatedOAuthService.cs (StartAsync, CompleteAsync); src/M365Gateway.Server/Authentication/GatewayAuthenticationHandler.cs (every session use); opt-in Gateway:DelegatedOAuth:RequireAgentUserAssignment; per-agent user object IDs only; Entra group assignment not implemented | Before per-agent lists, any user who can consent in the tenant could mint a session for any Mode A agent whose ID they know. Per-agent user lists are enforced; the opt-in requirement refuses agents with no list. Group assignment needs a product decision and a live tenant. |
 | <a id="agw-auth-008"></a>AGW-AUTH-008 | Bounded, partitioned OBO token cache | M | Should | S | 52 | M2 | — | MsalClientApplicationFactory builds one ConfidentialClientApplication per connection with the default unbounded in-memory cache | OBO cache entries grow with every distinct user; long-running gateways leak memory. |
 | <a id="agw-auth-009"></a>AGW-AUTH-009 | Credential hot reload (secret/cert rotation without restart) | M | Should | S | 61 | M2 | — | MsalClientApplicationFactory caches by connection.Id forever; certificate loaded once | Credential rotation currently requires a restart, which discourages rotation. |
 | <a id="agw-auth-010"></a>AGW-AUTH-010 | Secret references to Key Vault and external secret stores | PL | Should | M | 67 | M7 | AGW-AUTH-009 | ROADMAP.md Phase 5; credentials read from IConfiguration Gateway:ConnectionCredentials:{id} | Client secrets in environment variables are the weakest supported option. |
@@ -471,7 +471,11 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **User problem:** MCP clients that implement the 2026-07-28 authorization profile cannot discover
   how to obtain a token, so Mode B requires manual client configuration and most clients fall back
   to static agent keys.
-- **Current status:** Planned (PL); `HandleChallengeAsync` writes a bare `Bearer` challenge.
+- **Current status:** Partial (P). Metadata is served when `Gateway:McpOAuthMetadata:Enabled` is set.
+  `/mcp` 401 challenges carry `resource_metadata`; an authenticated caller refused for scope or role on
+  `/mcp` gets `403` with `error="insufficient_scope"`, and a validly signed Entra token that lacks the
+  gateway scope gets the same 403. Challenges carry no `scope` parameter, and no live MCP client has
+  been validated.
 - **Proposed improvement:** metadata from configuration (authority, audience, scopes); challenge
   helper used by the handler. Do **not** implement an authorization server, DCR or token issuance.
 - **Microsoft APIs:** Entra v2 endpoints (as the advertised authorization server).
@@ -487,7 +491,9 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **Complexity:** 5 · **Effort:** M · **Scores:** 8 / 8 / 9 / 7 / 5 / 6 · **Confidence:** Medium
   (client support for Entra as AS varies; Entra does not support RFC 8707 `resource` in the same way)
 - **MoSCoW:** Must · **Target:** M1
-- **Evidence:** `docs/research/MCP_SECURITY.md` §3, `FEATURES.md` interface table.
+- **Evidence:** `docs/research/MCP_SECURITY.md` §3, `FEATURES.md` interface table,
+  `src/M365Gateway.Server/Authentication/GatewayAuthenticationHandler.cs`,
+  `tests/M365Gateway.Tests/McpOAuthMetadataTests.cs`.
 
 ### AGW-AUTH-007: Mode A agent assignment
 
@@ -498,17 +504,22 @@ The records below carry the full evaluation model. Scores restate the inputs use
 - **User problem:** `/oauth/delegated/authorize?agentId=…` is anonymous. Agent IDs are not secrets
   (they appear in links, audit and the console), so any tenant user can create a session for any
   Mode A agent and choose the one with the broadest policy.
-- **Current status:** Missing (M).
-- **Technical implementation:** `AgentEntity.AllowedPrincipalsJson`; check after token redemption
-  using `oid` and the `groups` claim of the ID token returned at redemption (requires
-  `groupMembershipClaims` on the app registration). On group overage, fail closed unless a
-  membership-check permission has been consented; the least-privilege Graph permission for that
-  check must be confirmed during Phase 2 live validation (not verified in this audit).
+- **Current status:** Partial (P). Per-agent user object IDs (`AgentEntity.AllowedUserObjectIdsJson`)
+  are enforced at the callback and on every use of an existing session. The opt-in
+  `Gateway:DelegatedOAuth:RequireAgentUserAssignment` refuses sign-in, callbacks and existing sessions
+  for agents with an empty list. Entra group assignment is not implemented; it needs a product decision
+  and a live tenant.
+- **Technical implementation (group assignment, not implemented):** check after token redemption
+  using the `groups` claim of the ID token (requires `groupMembershipClaims` on the app
+  registration). On group overage, fail closed unless a membership-check permission has been
+  consented; the least-privilege Graph permission for that check must be confirmed during Phase 2
+  live validation (not verified in this audit).
 - **Authentication model:** delegated (Mode A).
 - **Security considerations:** group overage (more than 200 groups) needs a Graph call; fail closed
   when membership cannot be resolved.
 - **Acceptance criteria:** non-assigned user completes Entra sign-in but receives "not assigned to
-  this agent"; no session row is created; audit `delegated.session_denied`.
+  this agent"; no session row is created; audit `delegated.authorization_failed` with reason
+  `user_not_assigned`.
 - **Complexity:** 4 · **Effort:** S · **Scores:** 9 / 5 / 7 / 9 / 4 / 4 · **Confidence:** High
 - **MoSCoW:** Must · **Target:** M1
 - **Evidence:** `src/M365Gateway.Server/Endpoints/DelegatedOAuthEndpoints.cs`,

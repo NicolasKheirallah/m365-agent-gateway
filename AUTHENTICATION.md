@@ -104,7 +104,10 @@ a new lifetime. Optional source restriction: `Gateway__AgentKeys__AllowedSourceC
 CIDR prefixes (IPv4 or IPv6) allowed to use local agent keys. Empty disables the filter; invalid
 entries fail startup; resolved source IP comes from the trusted-proxy-aware resolver and matching
 is fail-closed. An unmatched source returns generic `401` with audit reason
-`agent_source_not_allowed`. These are global policies, not per-agent expiry or per-agent CIDR.
+`agent_source_not_allowed`. Each agent key also has its own expiry (`keyLifetimeDays`, 1 to 3650 days, default 90,
+never beyond `MaxAgeDays` when that is set; expiry is refused with reason `agent_key_expired`). Keys issued before
+per-key expiry existed have none, so only `MaxAgeDays` applies to them. The source CIDR allowlist is global;
+per-agent CIDRs are not implemented.
 In Production, `/api/admin/security` reports low
 `agent_key_source_restriction_disabled` while `AllowedSourceCidrs` is empty.
 
@@ -186,10 +189,14 @@ connected tenant who completes consent. When nonempty, the callback compares the
 nonmatching user receives `400` HTML with no gateway
 session token or persisted session row and a `delegated.authorization_failed` audit with reason
 `delegated_user_not_allowed`. Invalid GUID entries fail startup. Matching is GUID-normalized and
-case-insensitive. This does not assign users to specific agents; all allowed users can start a
-delegated session for any eligible delegated agent in the connected tenant. In Production,
+case-insensitive. Per-agent user lists are set on each agent (`allowedUserObjectIds`, see
+[docs/API.md](docs/API.md#per-agent-user-assignment)). Sign-in and every use of an existing delegated session must pass
+both lists when each is non-empty. Setting `Gateway:DelegatedOAuth:RequireAgentUserAssignment=true` (default `false`)
+also refuses every Mode A agent whose per-agent list is empty: sign-in does not start, a callback is refused, and an
+existing session returns a generic `401` with `user_not_assigned`. Entra group assignment is not implemented; it needs
+a product decision and a live tenant. In Production,
 `/api/admin/security` reports medium `delegated_user_allowlist_disabled` while Mode A is enabled
-with an empty allowlist, and omits it once a valid GUID allowlist is configured. Existing Mode A sessions are re-checked against the allowlist on
+with an empty allowlist, and omits it once a valid GUID allowlist is configured. The same finding also names active Mode A agents whose per-agent list is empty. Existing Mode A sessions are re-checked against the allowlist on
 every MCP authentication after restart; a session belonging to a now-disallowed user returns
 generic `401` (`delegated_session_user_not_allowed` auth-failure audit) even before its own expiry,
 so operators can revoke access by tightening the list. Mode B OBO agent mapping and admin role

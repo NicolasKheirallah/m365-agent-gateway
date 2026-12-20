@@ -95,6 +95,11 @@ public sealed class DelegatedOAuthService(
         var agent = binding.Agent!;
         var connection = binding.Connection!;
         var permissions = binding.Permissions!;
+        if (options.Value.DelegatedOAuth.RequireAgentUserAssignment && !AgentUserAssignments.HasAssignments(agent.AllowedUserObjectIdsJson))
+        {
+            // Same generic answer as an unknown agent: the anonymous start page must not reveal assignment state.
+            return StartFail("delegated_agent_unavailable", "No active delegated agent is available for this sign-in.");
+        }
 
         var state = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
         var verifier = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
@@ -325,7 +330,8 @@ public sealed class DelegatedOAuthService(
             await AuditFailureAsync(request, "delegated_user_not_allowed", cancellationToken);
             return IssuedFail("delegated_user_not_allowed", "This Microsoft Entra user is not allowed to start a delegated session through this gateway.");
         }
-        if (!AgentUserAssignments.Permits(binding.Agent!.AllowedUserObjectIdsJson, actualUser))
+        if (!AgentUserAssignments.Permits(binding.Agent!.AllowedUserObjectIdsJson, actualUser,
+                options.Value.DelegatedOAuth.RequireAgentUserAssignment))
         {
             await AuditFailureAsync(request, "user_not_assigned", cancellationToken);
             return IssuedFail("user_not_assigned", "This Microsoft Entra user is not assigned to this agent. No delegated session was issued.");

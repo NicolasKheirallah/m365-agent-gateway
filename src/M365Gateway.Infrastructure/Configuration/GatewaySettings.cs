@@ -82,6 +82,12 @@ public sealed class DelegatedOAuthSettings
     public int AuthorizationRequestTtlMinutes { get; set; } = 10;
     /// <summary>Optional global allowlist of Entra user object IDs permitted to obtain Mode A delegated sessions. Empty allows any validated tenant user.</summary>
     public string[] AllowedUserObjectIds { get; set; } = [];
+    /// <summary>
+    /// Opt-in (AGW-AUTH-007): every Mode A agent must have a non-empty per-agent user list. When true, an agent with an
+    /// empty or unreadable list cannot start sign-in, complete a callback, or use an existing delegated session. Default
+    /// false keeps the tenant-wide behaviour for agents without a list. Entra group assignment is not implemented.
+    /// </summary>
+    public bool RequireAgentUserAssignment { get; set; }
 }
 
 public sealed class AdminSettings
