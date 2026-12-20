@@ -85,73 +85,12 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 var earlySettings = builder.Configuration.GetSection(GatewaySettings.SectionName).Get<GatewaySettings>() ?? new GatewaySettings();
-if (!EntraAuthorityValidation.IsValidHttpsAuthority(earlySettings.Entra.AuthorityHost))
-{
-    throw new InvalidOperationException("Gateway:Entra:AuthorityHost must be an absolute HTTPS URL without credentials, query, or fragment.");
-}
-var configuredAllowedHosts = builder.Configuration["AllowedHosts"];
-if (builder.Environment.IsProduction() &&
-    (string.IsNullOrWhiteSpace(configuredAllowedHosts) ||
-     configuredAllowedHosts.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-         .Contains("*", StringComparer.Ordinal)))
-{
-    throw new InvalidOperationException("AllowedHosts must list exact hostnames in Production; wildcard or empty values are refused.");
-}
-if (earlySettings.AgentKeys.MaxAgeDays is < 0 or > 3650)
-{
-    throw new InvalidOperationException("Gateway:AgentKeys:MaxAgeDays must be between 0 (disabled) and 3650.");
-}
-if (builder.Environment.IsProduction() && ProductionRequirements.FindMissing(earlySettings) is { Count: > 0 } missingProtections)
+var configurationErrors = GatewayConfigurationValidator.Validate(earlySettings, builder.Environment, builder.Configuration["AllowedHosts"]);
+if (configurationErrors.Count > 0)
 {
     throw new InvalidOperationException(
-        "The gateway refuses to start in Production until these protections are configured (see DEPLOYMENT.md):" +
-        string.Concat(missingProtections.Select(item => $"{Environment.NewLine}- {item}")));
-}
-if (earlySettings.AgentKeys.AllowedSourceCidrs.Any(entry => !ClientIpResolver.IsValidNetworkOrAddress(entry)))
-{
-    throw new InvalidOperationException("Gateway:AgentKeys:AllowedSourceCidrs must contain valid IP addresses or CIDR prefixes.");
-}
-if (earlySettings.Concurrency.MaxInFlightPerAgent is < 0 or > 1000)
-{
-    throw new InvalidOperationException("Gateway:Concurrency:MaxInFlightPerAgent must be between 0 (disabled) and 1000.");
-}
-if (earlySettings.Http.PreAuthRequestsPerMinute is < 0 or > 100000)
-{
-    throw new InvalidOperationException("Gateway:Http:PreAuthRequestsPerMinute must be between 0 (disabled) and 100000.");
-}
-if (earlySettings.Approvals.MaxPendingPerUser is < 1 or > 1000)
-{
-    throw new InvalidOperationException("Gateway:Approvals:MaxPendingPerUser must be between 1 and 1000.");
-}
-if (earlySettings.DelegatedOAuth.AllowedUserObjectIds.Any(id => !Guid.TryParse(id?.Trim(), out _)))
-{
-    throw new InvalidOperationException("Gateway:DelegatedOAuth:AllowedUserObjectIds must contain only GUID user object IDs.");
-}
-if (earlySettings.Email.AllowedRecipientDomains.Any(domain =>
-        string.IsNullOrWhiteSpace(domain) ||
-        domain.Any(char.IsWhiteSpace) ||
-        domain.Any(c => c is >= 'A' and <= 'Z') ||
-        domain.StartsWith('.') || domain.EndsWith('.') ||
-        !domain.Contains('.') ||
-        domain.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-' || c == '.')) ||
-        domain.Split('.').Any(label => label.Length == 0 || label.Length > 63 || label.StartsWith('-') || label.EndsWith('-'))))
-{
-    throw new InvalidOperationException("Gateway:Email:AllowedRecipientDomains must contain exact valid domain names without whitespace or leading dots.");
-}
-var configuredAdminRole = earlySettings.Admin.AdministratorRole;
-if (string.IsNullOrWhiteSpace(configuredAdminRole) ||
-    !string.Equals(configuredAdminRole, configuredAdminRole.Trim(), StringComparison.Ordinal) ||
-    string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Agent, StringComparison.OrdinalIgnoreCase) ||
-    string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Auditor, StringComparison.OrdinalIgnoreCase) ||
-    string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Approver, StringComparison.OrdinalIgnoreCase) ||
-    string.Equals(configuredAdminRole, M365Gateway.Core.Auth.GatewayRoles.Operator, StringComparison.OrdinalIgnoreCase))
-{
-    throw new InvalidOperationException("Gateway:Admin:AdministratorRole must be a non-empty role name without surrounding whitespace and distinct (case-insensitively) from Gateway.Agent, Gateway.Auditor, Gateway.Approver and Gateway.Operator.");
-}
-if (earlySettings.McpOAuthMetadata.Enabled &&
-    OAuthProtectedResourceMetadata.TryCreate(earlySettings, builder.Environment.IsDevelopment(), out _) is null)
-{
-    throw new InvalidOperationException("Gateway:McpOAuthMetadata requires a canonical HTTPS Gateway:PublicBaseUrl (loopback HTTP only in Development), Gateway:Entra:GatewayAudience and Gateway:Entra:ApiScope.");
+        $"The gateway refuses to start: {configurationErrors.Count} configuration problem(s) found. Fix every setting listed below and start again (see DEPLOYMENT.md):" +
+        string.Concat(configurationErrors.Select(error => $"{Environment.NewLine}- {error}")));
 }
 var otlpEndpoint = earlySettings.Telemetry.OtlpEndpoint;
 var otlpUri = !string.IsNullOrWhiteSpace(otlpEndpoint) && Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var parsedOtlp) ? parsedOtlp : null;

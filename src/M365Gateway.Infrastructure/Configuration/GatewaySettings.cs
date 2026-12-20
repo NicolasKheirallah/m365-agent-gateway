@@ -91,7 +91,12 @@ public sealed class AdminSettings
     /// explicitly approved self-hosted bootstrap. Never written to source control.
     /// </summary>
     public string? BootstrapKey { get; set; }
-    public bool AllowBootstrapKey { get; set; } = true;
+    /// <summary>
+    /// Enables the bootstrap administrator in every environment. Disabled by default in code. The
+    /// Development configuration enables it for local work; Production must set it explicitly.
+    /// A configured <see cref="BootstrapKey"/> with this flag false is refused at startup.
+    /// </summary>
+    public bool AllowBootstrapKey { get; set; }
     public string AdministratorRole { get; set; } = "Gateway.Administrator";
 }
 

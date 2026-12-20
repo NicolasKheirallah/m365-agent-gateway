@@ -69,6 +69,7 @@ public sealed class TestGatewayFactory : WebApplicationFactory<Program>
             ["Gateway:DataDirectory"] = DataDirectory,
             ["ConnectionStrings:Gateway"] = $"Data Source={Path.Combine(DataDirectory, "gateway.db")};Pooling=False",
             ["Gateway:Admin:BootstrapKey"] = AdminKey,
+            ["Gateway:Admin:AllowBootstrapKey"] = "true",
             ["Gateway:DevSeedAgentKey"] = AgentKey,
             ["Gateway:DevSeedReadOnlyAgentKey"] = ReadOnlyKey,
             ["Gateway:Policy:Engine"] = "BuiltIn",
@@ -80,8 +81,12 @@ public sealed class TestGatewayFactory : WebApplicationFactory<Program>
         };
         if (_environmentName == "Production")
         {
-            // Production refuses to start without these three protections (ProductionRequirements).
+            // A valid production baseline. Production refuses to start without these protections
+            // (ProductionRequirements) and without the other rules in GatewayConfigurationValidator.
             settings["Gateway:Admin:BootstrapKey"] = string.Empty;
+            settings["Gateway:Admin:AllowBootstrapKey"] = "false";
+            settings["Gateway:DeploymentMode"] = "SingleNode";
+            settings["Gateway:PublicBaseUrl"] = "https://gateway.test.invalid";
             settings["Gateway:Entra:AdminTenantIds:0"] = ToolCatalog.MockTenantId;
             settings["Gateway:AgentKeys:MaxAgeDays"] = "90";
             settings["Gateway:DataProtection:CertificatePath"] = KeyRingCertificate.Value;

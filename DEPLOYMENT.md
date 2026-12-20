@@ -104,6 +104,12 @@ Supply tenant-specific settings without committing them:
 
 ## First administrator access (important)
 
+The bootstrap administrator is **off by default** in every environment (`Gateway:Admin:AllowBootstrapKey`
+defaults to `false`). The Development configuration (`src/M365Gateway.Server/appsettings.Development.json`)
+enables it for local work, which generates `data/dev-admin-key`. A configured bootstrap key is refused at
+startup unless `AllowBootstrapKey=true`. Automatic retirement once an Entra administrator exists is not
+implemented: after onboarding, remove the key, set `AllowBootstrapKey=false` and restart.
+
 A fresh Production database is empty and **no Production seeding runs**. Initial onboarding paths:
 
 1. **Entra administrator onboarding (preferred):** configure `Gateway__Entra__AllowedTenants__0`
@@ -121,8 +127,9 @@ A fresh Production database is empty and **no Production seeding runs**. Initial
    findings flag an active bootstrap admin in Production as high severity; do not leave it on.
 
 Never use the Development generated key file in a shared/production deployment. `appsettings.json`
-defaults `AllowBootstrapKey=false` in Production, so an accidentally configured bootstrap key
-without the explicit flag fails startup closed.
+defaults `AllowBootstrapKey=false`, so an accidentally configured bootstrap key without the explicit
+flag fails startup closed. A Production bootstrap admin that is enabled is reported as a high-severity
+security finding until it is removed.
 
 ## Required configuration
 
@@ -132,14 +139,26 @@ Environment variables use double underscores for configuration sections. See
 
 ### Required in Production
 
-With `ASPNETCORE_ENVIRONMENT=Production` the gateway refuses to start until all three are set. The
-error lists everything that is missing.
+With `ASPNETCORE_ENVIRONMENT=Production` the gateway refuses to start until all three are set and the
+other Production rules below pass. Startup validates all configuration at once (`GatewayConfigurationValidator`)
+and the error lists every problem, naming each setting and its fix. Messages never include secret values.
 
 | Protection | Setting | Helm value |
 |---|---|---|
 | Pinned administrator tenant (GUIDs only) | `Gateway__Entra__AdminTenantIds__0` | `production.adminTenantIds` |
 | Encrypted key ring | `Gateway__DataProtection__CertificatePath`, `Gateway__DataProtection__CertificatePassword` | `production.keyRingCertificate.secretName` |
 | Agent key expiry | `Gateway__AgentKeys__MaxAgeDays` (1-3650) | `production.agentKeyMaxAgeDays` |
+
+Startup also checks these Production rules:
+
+- `Gateway__PublicBaseUrl` is an absolute HTTPS origin, for example `https://gateway.example.com`. It is
+  not set by the shipped Dockerfile, Compose file or Helm chart, so set it yourself (Helm: `extraEnv` or
+  `existingSecret`).
+- `Gateway__DeploymentMode` is not `LocalDeveloper` or `Demo`. Those modes seed synthetic tenant data and
+  a mock connection. Use `SingleNode`, `DockerSingleNode` or `KubernetesSingleNode`.
+- When `Gateway__DelegatedOAuth__Enabled=true`, `Gateway__DelegatedOAuth__RedirectUri` is an HTTPS URL.
+- A configured `Gateway__Admin__BootstrapKey` needs `Gateway__Admin__AllowBootstrapKey=true`. An enabled
+  bootstrap key stays reported as a high-severity finding.
 
 Before upgrading an existing Production deployment:
 
@@ -149,6 +168,9 @@ Before upgrading an existing Production deployment:
    restarts. Rotate them first, or start with a limit longer than the oldest key.
 3. **Create and back up the certificate.** Without it, the encrypted key ring cannot be read and
    pending approvals and Mode A sessions are lost. Existing keys are not re-encrypted.
+4. **Set the public origin and deployment mode.** A Production run that leaves `Gateway__PublicBaseUrl`
+   as `http://localhost:5080`, or `Gateway__DeploymentMode` at its `LocalDeveloper` default, now refuses
+   to start. Set both as described above before restarting.
 
 For evaluation you can create a self-signed certificate. Compose reads it from
 `secrets/keyring/keyring.pfx` (git-ignored), which must be readable by UID 1654:

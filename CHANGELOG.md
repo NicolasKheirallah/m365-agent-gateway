@@ -19,15 +19,25 @@ schemas, and behavior may change. This is **not** a production release.
   property is ignored and the request succeeds, so only a client that reads the field from a response
   is affected. The admin console control is removed. The migration `RemoveAgentEnhancedAudit` drops
   `Agents.EnhancedAudit`; existing agent rows and other data are kept. See docs/API.md.
+- Startup configuration validation (AGW-FND-001) refuses these existing deployments. Each one must change the setting listed before it starts:
+  - Production with `Gateway:PublicBaseUrl` unset or not HTTPS (the default is `http://localhost:5080`). Set `Gateway__PublicBaseUrl` to the public HTTPS origin. The Dockerfile, `deploy/docker-compose.yml` and the Helm chart do not set it, so they are affected until it is set.
+  - Production with `Gateway:DeploymentMode` left at its default `LocalDeveloper`, or set to `Demo`. Set a production mode such as `SingleNode`, `DockerSingleNode` or `KubernetesSingleNode`. The shipped Dockerfile, Compose and Helm files already set one.
+  - Production with `Gateway:DelegatedOAuth:Enabled=true` and a `RedirectUri` that is not HTTPS. These previously failed on each sign-in.
+  - Any environment with `Gateway:Policy:Engine` set to a value other than `BuiltIn` or `Opa`. These previously denied every tool call.
+  - Any environment with `Gateway:DelegatedOAuth:Enabled=true` and `SessionTtlMinutes` outside 5 to 1440, or `AuthorizationRequestTtlMinutes` outside 1 to 30. These previously failed on each sign-in.
+  - Any environment with a `Gateway:Admin:BootstrapKey` while `Gateway:Admin:AllowBootstrapKey` is not `true`. Outside Production this key was previously accepted; set the flag to `true` or remove the key.
+  - Any non-Development environment, for example Staging, that relied on the generated local bootstrap key. The bootstrap administrator is now off unless `Gateway:Admin:AllowBootstrapKey=true`. Development is covered by `appsettings.Development.json`.
 
 ### Changed
 
+- The bootstrap administrator is disabled by default in code (`Gateway:Admin:AllowBootstrapKey` defaults to `false`, SR-10). The Development configuration enables it for local work. Automatic retirement after an Entra administrator exists is not implemented; see DEPLOYMENT.md.
 - Approver, auditor and operator users can now sign in to the admin console. `GET /api/admin/session` is the only endpoint whose authorization changed: it admits all four admin roles and returns the caller's own effective role, so the identity line shows it. Agent keys, delegated sessions and valid tokens without an admin role are still refused, and every other `/api/admin` route is unchanged.
 - The console shows each role only the views and actions its endpoints allow, and lands each role on a view it can read. Roles never request an endpoint they are refused, including the overview, catalog, and audit reads from the shell and from pages. Direct URLs to other views show the existing not-found state. Administrator views and appearance are unchanged.
 - Raised the admin console total JavaScript budget from 950 KiB to 1,000 KiB to fit the emergency controls and allowed-users screens. The other budgets are unchanged.
 
 ### Added
 
+- Startup configuration validation (AGW-FND-001): one validator reports every configuration problem in a single startup error, naming each setting and its fix. Messages never include configured secrets. Production also refuses a plain HTTP public origin, a development or demo deployment mode, and a plain HTTP delegated OAuth callback.
 - `scripts/backup.mjs` and `scripts/restore.mjs` for the database and key ring, with upgrade and rollback notes in
   docs/OPERATIONS.md. Tested with synthetic data only, not against a running gateway.
 - MCP conformance tests for `/mcp`.

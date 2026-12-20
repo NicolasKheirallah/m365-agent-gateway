@@ -822,8 +822,10 @@ public sealed class DelegatedOAuthModeATests
             Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().DelegatedSessions.CountAsync());
         }
 
-        // Production refuses plain HTTP callback even for loopback; HTTPS is accepted.
-        var plainHttp = CreateFixture(redirectUri: "http://127.0.0.1:5080/oauth/delegated/callback", environmentName: "Production");
+        // Outside Development, a plain HTTP callback is refused at sign-in even for loopback. Production
+        // refuses it at startup (ProductionRequirementsTests), so this runtime check runs in Staging.
+        // HTTPS is accepted in Production.
+        var plainHttp = CreateFixture(redirectUri: "http://127.0.0.1:5080/oauth/delegated/callback", environmentName: "Staging");
         using (plainHttp.Factory)
         {
             var reg = await CreateDelegatedRegistrationAsync(plainHttp.Factory);

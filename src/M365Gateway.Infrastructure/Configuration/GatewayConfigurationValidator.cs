@@ -1,0 +1,172 @@
+using Microsoft.Extensions.Hosting;
+using M365Gateway.Infrastructure.Security;
+
+namespace M365Gateway.Infrastructure.Configuration;
+
+/// <summary>
+/// Startup configuration rules. Every failing rule is collected, so an operator fixes all of them in one
+/// pass. Messages name the setting and the fix. They never include configured values, because the bootstrap
+/// key is a secret. Rules marked Production apply only when the environment is Production.
+/// </summary>
+public static class GatewayConfigurationValidator
+{
+    public static IReadOnlyList<string> Validate(GatewaySettings settings, IHostEnvironment environment, string? allowedHosts)
+    {
+        var errors = new List<string>();
+        var isProduction = environment.IsProduction();
+        var isDevelopment = environment.IsDevelopment();
+
+        if (!EntraAuthorityValidation.IsValidHttpsAuthority(settings.Entra.AuthorityHost))
+        {
+            errors.Add("Gateway:Entra:AuthorityHost must be an absolute HTTPS URL without credentials, query, or fragment, for example https://login.microsoftonline.com.");
+        }
+
+        // Production: exact hostnames only (Host-header allowlist).
+        if (isProduction &&
+            (string.IsNullOrWhiteSpace(allowedHosts) ||
+             allowedHosts.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                 .Contains("*", StringComparer.Ordinal)))
+        {
+            errors.Add("AllowedHosts must list exact hostnames in Production; wildcard or empty values are refused. Set AllowedHosts to the exact public hostname, for example gateway.example.com.");
+        }
+
+        if (settings.AgentKeys.MaxAgeDays is < 0 or > 3650)
+        {
+            errors.Add("Gateway:AgentKeys:MaxAgeDays must be between 0 (disabled) and 3650. Set a value in that range.");
+        }
+
+        // Production: administrator tenant pin, encrypted key ring and agent key expiry.
+        if (isProduction)
+        {
+            errors.AddRange(ProductionRequirements.FindMissing(settings));
+        }
+
+        if (settings.AgentKeys.AllowedSourceCidrs.Any(entry => !ClientIpResolver.IsValidNetworkOrAddress(entry)))
+        {
+            errors.Add("Gateway:AgentKeys:AllowedSourceCidrs must contain valid IP addresses or CIDR prefixes. Correct or remove the invalid entry.");
+        }
+
+        if (settings.Concurrency.MaxInFlightPerAgent is < 0 or > 1000)
+        {
+            errors.Add("Gateway:Concurrency:MaxInFlightPerAgent must be between 0 (disabled) and 1000. Set a value in that range.");
+        }
+
+        if (settings.Http.PreAuthRequestsPerMinute is < 0 or > 100000)
+        {
+            errors.Add("Gateway:Http:PreAuthRequestsPerMinute must be between 0 (disabled) and 100000. Set a value in that range.");
+        }
+
+        if (settings.Approvals.MaxPendingPerUser is < 1 or > 1000)
+        {
+            errors.Add("Gateway:Approvals:MaxPendingPerUser must be between 1 and 1000. Set a value in that range.");
+        }
+
+        if (settings.DelegatedOAuth.AllowedUserObjectIds.Any(id => !Guid.TryParse(id?.Trim(), out _)))
+        {
+            errors.Add("Gateway:DelegatedOAuth:AllowedUserObjectIds must contain only GUID user object IDs. Correct or remove the invalid entry.");
+        }
+
+        if (settings.Email.AllowedRecipientDomains.Any(domain =>
+                string.IsNullOrWhiteSpace(domain) ||
+                domain.Any(char.IsWhiteSpace) ||
+                domain.Any(c => c is >= 'A' and <= 'Z') ||
+                domain.StartsWith('.') || domain.EndsWith('.') ||
+                !domain.Contains('.') ||
+                domain.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-' || c == '.')) ||
+                domain.Split('.').Any(label => label.Length == 0 || label.Length > 63 || label.StartsWith('-') || label.EndsWith('-'))))
+        {
+            errors.Add("Gateway:Email:AllowedRecipientDomains must contain exact valid domain names in lower case, without whitespace or leading dots. Correct the invalid entry.");
+        }
+
+        var administratorRole = settings.Admin.AdministratorRole;
+        if (string.IsNullOrWhiteSpace(administratorRole) ||
+            !string.Equals(administratorRole, administratorRole.Trim(), StringComparison.Ordinal) ||
+            string.Equals(administratorRole, M365Gateway.Core.Auth.GatewayRoles.Agent, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(administratorRole, M365Gateway.Core.Auth.GatewayRoles.Auditor, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(administratorRole, M365Gateway.Core.Auth.GatewayRoles.Approver, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(administratorRole, M365Gateway.Core.Auth.GatewayRoles.Operator, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add("Gateway:Admin:AdministratorRole must be a non-empty role name without surrounding whitespace and distinct (case-insensitively) from Gateway.Agent, Gateway.Auditor, Gateway.Approver and Gateway.Operator. Set a different role name.");
+        }
+
+        if (settings.McpOAuthMetadata.Enabled &&
+            OAuthProtectedResourceMetadata.TryCreate(settings, isDevelopment, out _) is null)
+        {
+            errors.Add("Gateway:McpOAuthMetadata requires a canonical HTTPS Gateway:PublicBaseUrl (loopback HTTP only in Development), Gateway:Entra:GatewayAudience and Gateway:Entra:ApiScope. Set those values or disable McpOAuthMetadata.");
+        }
+
+        // Bootstrap administrator: the key is a secret, so messages never echo it.
+        var bootstrapKey = settings.Admin.BootstrapKey;
+        if (!string.IsNullOrWhiteSpace(bootstrapKey))
+        {
+            if (!AgentKeyService.IsPlausibleAdminKey(bootstrapKey))
+            {
+                errors.Add("Gateway:Admin:BootstrapKey is invalid. Use the 'm365adm_' prefix followed by at least 32 high-entropy characters, or remove the key.");
+            }
+            if (!settings.Admin.AllowBootstrapKey)
+            {
+                errors.Add("Gateway:Admin:BootstrapKey is set but Gateway:Admin:AllowBootstrapKey is false, so the key would be ignored. Set Gateway:Admin:AllowBootstrapKey to true to enable the bootstrap administrator, or remove the key and use Entra administrator roles.");
+            }
+        }
+
+        if (isProduction)
+        {
+            if (!IsHttpsOrigin(settings.PublicBaseUrl))
+            {
+                errors.Add("Gateway:PublicBaseUrl must be an absolute HTTPS URL in Production, for example https://gateway.example.com. Set it to the public origin that clients reach behind your TLS terminator.");
+            }
+
+            if (IsDevelopmentOrDemoMode(settings.DeploymentMode))
+            {
+                errors.Add($"Gateway:DeploymentMode is '{settings.DeploymentMode}', a development or demo mode that seeds synthetic tenant data and a mock connection. Set it to a production deployment mode, for example SingleNode, DockerSingleNode or KubernetesSingleNode.");
+            }
+
+            if (settings.DelegatedOAuth.Enabled && !IsHttpsCallback(settings.DelegatedOAuth.RedirectUri))
+            {
+                errors.Add("Gateway:DelegatedOAuth:RedirectUri must be an absolute HTTPS URL without credentials, query, or fragment in Production while Gateway:DelegatedOAuth:Enabled is true. Register the HTTPS callback on the gateway API app and set it here, or disable delegated OAuth.");
+            }
+        }
+
+        // Unknown engine names make every policy decision fail closed, so the gateway would start but refuse all tool calls.
+        var policyEngine = settings.Policy.Engine?.Trim() ?? "BuiltIn";
+        if (!string.Equals(policyEngine, "BuiltIn", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(policyEngine, "built-in", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(policyEngine, "Opa", StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add("Gateway:Policy:Engine must be BuiltIn or Opa. Any other value denies every tool call; correct the value.");
+        }
+
+        if (settings.DelegatedOAuth.Enabled && settings.DelegatedOAuth.SessionTtlMinutes is < 5 or > 1440)
+        {
+            errors.Add("Gateway:DelegatedOAuth:SessionTtlMinutes must be between 5 and 1440 while delegated OAuth is enabled. Set a value in that range.");
+        }
+
+        if (settings.DelegatedOAuth.Enabled && settings.DelegatedOAuth.AuthorizationRequestTtlMinutes is < 1 or > 30)
+        {
+            errors.Add("Gateway:DelegatedOAuth:AuthorizationRequestTtlMinutes must be between 1 and 30 while delegated OAuth is enabled. Set a value in that range.");
+        }
+
+        return errors;
+    }
+
+    private static bool IsHttpsOrigin(string? value) =>
+        value is not null &&
+        Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps &&
+        !string.IsNullOrEmpty(uri.Host) &&
+        string.IsNullOrEmpty(uri.UserInfo);
+
+    private static bool IsHttpsCallback(string? value)
+    {
+        var raw = value?.Trim() ?? string.Empty;
+        return Uri.TryCreate(raw, UriKind.Absolute, out var uri) &&
+               uri.Scheme == Uri.UriSchemeHttps &&
+               string.IsNullOrEmpty(uri.UserInfo) &&
+               string.IsNullOrEmpty(uri.Query) &&
+               string.IsNullOrEmpty(uri.Fragment);
+    }
+
+    private static bool IsDevelopmentOrDemoMode(string? mode) =>
+        string.Equals(mode, "LocalDeveloper", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "Demo", StringComparison.OrdinalIgnoreCase);
+}

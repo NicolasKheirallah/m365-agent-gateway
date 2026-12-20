@@ -48,6 +48,29 @@ public sealed class ProductionRequirementsTests
     }
 
     [Fact]
+    public async Task Production_startup_reports_every_configuration_error_together()
+    {
+        await using var factory = Create("Production",
+            ("Gateway:DeploymentMode", "LocalDeveloper"),
+            ("Gateway:PublicBaseUrl", "http://gateway.example.test"),
+            (Tenant, ""));
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("Gateway:DeploymentMode", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Gateway:PublicBaseUrl", error.Message, StringComparison.Ordinal);
+        Assert.Contains("AdminTenantIds", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Production_refuses_a_plain_http_delegated_callback_at_startup()
+    {
+        await using var factory = Create("Production",
+            ("Gateway:DelegatedOAuth:Enabled", "true"),
+            ("Gateway:DelegatedOAuth:RedirectUri", "http://127.0.0.1:5080/oauth/delegated/callback"));
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("Gateway:DelegatedOAuth:RedirectUri", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Production_starts_when_all_three_are_configured()
     {
         await using var factory = Create("Production");

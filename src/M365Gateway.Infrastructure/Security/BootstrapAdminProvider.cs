@@ -5,8 +5,9 @@ using M365Gateway.Infrastructure.Configuration;
 namespace M365Gateway.Infrastructure.Security;
 
 /// <summary>
-/// Resolves the optional bootstrap administrator credential. A generated local key is written
-/// only in Development/LocalDeveloper outside Production. Production requires an explicit
+/// Resolves the optional bootstrap administrator credential. Disabled unless
+/// Gateway:Admin:AllowBootstrapKey is true, in every environment. When enabled, a generated local key
+/// is written only in Development/LocalDeveloper outside Production. Production requires an explicit
 /// high-entropy environment secret plus AllowBootstrapKey=true; no fallback key is generated.
 /// </summary>
 public sealed class BootstrapAdminProvider
@@ -22,18 +23,26 @@ public sealed class BootstrapAdminProvider
 
         if (!string.IsNullOrWhiteSpace(configured))
         {
+            // GatewayConfigurationValidator refuses these at startup; this guards direct callers.
             if (!AgentKeyService.IsPlausibleAdminKey(configured))
             {
                 throw new InvalidOperationException(
                     "Gateway:Admin:BootstrapKey is invalid. Use the 'm365adm_' prefix followed by at least 32 high-entropy characters.");
             }
-            if (environment.IsProduction() && !settings.Admin.AllowBootstrapKey)
+            if (!settings.Admin.AllowBootstrapKey)
             {
                 throw new InvalidOperationException(
-                    "A bootstrap admin key was configured in Production but Gateway:Admin:AllowBootstrapKey is false. Enable it explicitly or configure Entra administrator roles instead.");
+                    "Gateway:Admin:BootstrapKey is set but Gateway:Admin:AllowBootstrapKey is false. Enable it explicitly or remove the key.");
             }
             _keyHash = AgentKeyService.HashKey(configured);
             Source = "configured-secret";
+            return;
+        }
+
+        if (!settings.Admin.AllowBootstrapKey)
+        {
+            _keyHash = null;
+            Source = "disabled";
             return;
         }
 
