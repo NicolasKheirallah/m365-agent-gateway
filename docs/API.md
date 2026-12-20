@@ -927,6 +927,22 @@ startup.
 `http_status`, `timeout`, `transport_error`, `address_refused` and `unexpected_error`. Each failed attempt writes a warning
 log with the delivery id and category, never the URL or secret. Notifications are not written to the audit chain.
 
+### Tenant capability report (AGW-INNO-004)
+
+`GET /api/admin/capability-report` needs an administrator credential. Anonymous callers get `401` and agent keys get `403`.
+It reports what the gateway can know without a Microsoft Graph call. No Graph request is made, and the response holds no
+token or connection data.
+
+- `gates`: the three feature gates (`Gateway:FileText:Enabled`, `Gateway:FileWrite:Enabled`, `Gateway:MailBody:Enabled`),
+  each with `enabled` and the tools it covers.
+- `tools`: every catalog tool with `operation`, `risk`, `requiresApproval`, `delegatedPermissions`,
+  `applicationPermissions`, `gateSetting` and `available`. `available` is false while the tool's gate is closed.
+- `notChecked`: areas the gateway does not check, each with `status` `not_checked` and a reason: user consent, licences,
+  Work IQ enablement, Sites.Selected grants, and connection readiness.
+
+The report does not confirm consent, licences or Work IQ enablement. Connection readiness is shown by the connection test
+below, which uses a live token; the gateway does not store its result.
+
 ### Connection test and tool readiness
 
 `POST /api/admin/connections/{id}/test` checks configuration and, for application connections, the app roles in

@@ -122,6 +122,7 @@ public static class AdminEndpoints
         admin.MapGet("/delegated-sessions", ListDelegatedSessions);
         admin.MapPost("/delegated-sessions/{id}/revoke", RevokeDelegatedSession);
         admin.MapGet("/diagnostics", GetDiagnostics);
+        admin.MapGet("/capability-report", GetCapabilityReport);
         admin.MapGet("/settings", GetSettings);
 
         // Emergency controls (AGW-AGT-009, AGW-POL-007): auditors may read the state, only administrators change it.
@@ -1670,6 +1671,19 @@ public static class AdminEndpoints
 
         var counts = findings.GroupBy(f => f.Severity).ToDictionary(g => g.Key, g => g.Count());
         return Results.Ok(new SecurityOverviewView(now, chain.Valid, chain.EventsVerified, chain.Summary, counts, findings, exposure, credentialHealth));
+    }
+
+    // AGW-INNO-004: feature gates, catalog permissions and the areas the gateway does not check. No Graph call is made.
+    private static IResult GetCapabilityReport(IOptions<GatewaySettings> settings, TimeProvider timeProvider)
+    {
+        var report = M365Gateway.Infrastructure.Admin.TenantCapabilityReport.Build(settings.Value);
+        return Results.Json(new
+        {
+            generatedAt = timeProvider.GetUtcNow(),
+            gates = report.Gates,
+            tools = report.Tools,
+            notChecked = report.NotChecked,
+        });
     }
 
     private static async Task<IResult> GetDiagnostics(

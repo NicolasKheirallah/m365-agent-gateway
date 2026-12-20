@@ -92,6 +92,7 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
         ["GET /api/admin/delegated-sessions"] = AdministratorOnly,
         ["POST /api/admin/delegated-sessions/{id}/revoke"] = AdministratorOnly,
         ["GET /api/admin/diagnostics"] = AdministratorOnly,
+        ["GET /api/admin/capability-report"] = AdministratorOnly,
         ["GET /api/admin/settings"] = AdministratorOnly,
     };
 
