@@ -32,6 +32,7 @@ import {
   TableSkeleton,
 } from '../components/Primitives';
 import { apiGet, apiPost, ApiError, errorMessage } from '../lib/api';
+import { useAccess } from '../lib/access';
 import {
   authModeLabel,
   formatDateTime,
@@ -55,6 +56,9 @@ const HISTORY_PAGE_SIZE = 50;
 const HISTORY_MAX_LIMIT = 200;
 
 export function ApprovalsPage() {
+  const { can } = useAccess();
+  // Approver and administrator read decrypted arguments and decide. An auditor reads the request list only.
+  const canReadDetail = can('approvalDetail');
   const [pendingLimit, setPendingLimit] = useState(HISTORY_PAGE_SIZE);
   const pending = useAsync<ApprovalView[]>(
     (signal) => apiGet(`/api/admin/approvals?status=pending&limit=${pendingLimit}`, signal),
@@ -65,9 +69,11 @@ export function ApprovalsPage() {
     (signal) => apiGet(`/api/admin/approvals?status=processed&limit=${historyLimit}`, signal),
     [historyLimit],
   );
-  const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), []);
-  const policies = useAsync<PolicyView[]>((signal) => apiGet('/api/admin/policies', signal), []);
-  const connections = useAsync<ConnectionView[]>((signal) => apiGet('/api/admin/connections', signal), []);
+  // Friendly names for tools, policies, and connections are administrator catalogs. Without them the list shows the
+  // tool name and the stored policy and connection identifiers, which the approval record already carries.
+  const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), [], { enabled: can('tools') });
+  const policies = useAsync<PolicyView[]>((signal) => apiGet('/api/admin/policies', signal), [], { enabled: can('policies') });
+  const connections = useAsync<ConnectionView[]>((signal) => apiGet('/api/admin/connections', signal), [], { enabled: can('connections') });
   const [selectedId, setSelectedId] = useState('');
   const [notice, setNotice] = useState<{ intent: 'success' | 'warning' | 'info'; text: string } | undefined>(undefined);
 
@@ -219,7 +225,15 @@ export function ApprovalsPage() {
             </section>
 
             <div className="approval-detail-wrap">
-              {selectedId ? (
+              {selectedId && !canReadDetail ? (
+                <section className="panel approval-empty" aria-label="Approval detail">
+                  <EmptyPanel
+                    compact
+                    title="Request details are limited to approvers"
+                    description="Exact arguments and decision controls are available to approvers and administrators. The list shows each request's status."
+                  />
+                </section>
+              ) : selectedId ? (
                 <ApprovalDetailPanel
                   key={selectedId}
                   approvalId={selectedId}

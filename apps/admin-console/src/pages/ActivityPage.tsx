@@ -34,6 +34,7 @@ import {
   TableSkeleton,
 } from '../components/Primitives';
 import { apiDownload, apiGet, errorMessage } from '../lib/api';
+import { useAccess } from '../lib/access';
 import {
   formatDateTime,
   formatDuration,
@@ -90,8 +91,12 @@ export function buildAuditQuery(filters: Filters, offset: number, nowMs: number)
 }
 
 export function ActivityPage() {
-  const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
-  const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), []);
+  const { can } = useAccess();
+  // The agent and tool filters need registry and catalog reads. An auditor reads the audit trail without them.
+  const canReadAgents = can('agentsRead');
+  const canReadTools = can('tools');
+  const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), [], { enabled: canReadAgents });
+  const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), [], { enabled: canReadTools });
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [offset, setOffset] = useState(0);
   const [timeAnchor, setTimeAnchor] = useState(() => Date.now());
@@ -227,42 +232,46 @@ export function ActivityPage() {
 
       <section className="panel filter-panel" aria-label="Audit filters">
         <div className="filter-grid" role="group" aria-label="Audit filters">
-          <div className="filter-field">
-            <label className="field-label" htmlFor="filter-agent">
-              Agent
-            </label>
-            <Dropdown
-              id="filter-agent"
-              value={filters.agentId === 'all' ? 'All agents' : agents.data?.find((agent) => agent.id === filters.agentId)?.name ?? filters.agentId}
-              selectedOptions={[filters.agentId]}
-              onOptionSelect={(_, data) => updateFilter('agentId', data.optionValue ?? 'all')}
-            >
-              <Option value="all">All agents</Option>
-              {(agents.data ?? []).map((agent) => (
-                <Option key={agent.id} value={agent.id} text={agent.name}>
-                  {agent.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </div>
-          <div className="filter-field">
-            <label className="field-label" htmlFor="filter-tool">
-              Tool
-            </label>
-            <Dropdown
-              id="filter-tool"
-              value={filters.tool === 'all' ? 'All tools' : filters.tool}
-              selectedOptions={[filters.tool]}
-              onOptionSelect={(_, data) => updateFilter('tool', data.optionValue ?? 'all')}
-            >
-              <Option value="all">All tools</Option>
-              {(tools.data?.tools ?? []).map((tool) => (
-                <Option key={tool.name} value={tool.name} text={tool.name}>
-                  {tool.title} · {tool.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </div>
+          {canReadAgents && (
+            <div className="filter-field">
+              <label className="field-label" htmlFor="filter-agent">
+                Agent
+              </label>
+              <Dropdown
+                id="filter-agent"
+                value={filters.agentId === 'all' ? 'All agents' : agents.data?.find((agent) => agent.id === filters.agentId)?.name ?? filters.agentId}
+                selectedOptions={[filters.agentId]}
+                onOptionSelect={(_, data) => updateFilter('agentId', data.optionValue ?? 'all')}
+              >
+                <Option value="all">All agents</Option>
+                {(agents.data ?? []).map((agent) => (
+                  <Option key={agent.id} value={agent.id} text={agent.name}>
+                    {agent.name}
+                  </Option>
+                ))}
+              </Dropdown>
+            </div>
+          )}
+          {canReadTools && (
+            <div className="filter-field">
+              <label className="field-label" htmlFor="filter-tool">
+                Tool
+              </label>
+              <Dropdown
+                id="filter-tool"
+                value={filters.tool === 'all' ? 'All tools' : filters.tool}
+                selectedOptions={[filters.tool]}
+                onOptionSelect={(_, data) => updateFilter('tool', data.optionValue ?? 'all')}
+              >
+                <Option value="all">All tools</Option>
+                {(tools.data?.tools ?? []).map((tool) => (
+                  <Option key={tool.name} value={tool.name} text={tool.name}>
+                    {tool.title} · {tool.name}
+                  </Option>
+                ))}
+              </Dropdown>
+            </div>
+          )}
           <div className="filter-field">
             <label className="field-label" htmlFor="filter-decision">
               Policy decision

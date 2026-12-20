@@ -102,9 +102,117 @@ describe('AppShell emergency controls access', () => {
     renderShell('Gateway.Approver', '/controls');
 
     expect(await screen.findByText('Page not found')).toBeTruthy();
-    await waitFor(() => expect(requests).toContain('/api/admin/overview'));
+    expect(requests).not.toContain('/api/admin/overview');
     expect(requests).not.toContain('/api/admin/controls');
     expect(screen.queryByRole('link', { name: 'Emergency controls' })).toBeNull();
     expect(screen.queryByRole('note', { name: 'Emergency controls are active' })).toBeNull();
+  });
+});
+
+/** Endpoints a role may never receive from the shell or its landing page. Checked against every recorded request. */
+const ADMIN_ONLY_REQUESTS = [
+  '/api/admin/overview',
+  '/api/admin/connections',
+  '/api/admin/tools',
+  '/api/admin/policies',
+  '/api/admin/security',
+  '/api/admin/diagnostics',
+  '/api/admin/settings',
+];
+
+function requestsTo(requests: string[], path: string): string[] {
+  return requests.filter((request) => request === path || request.startsWith(`${path}?`));
+}
+
+describe('AppShell role-scoped console', () => {
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    vi.unstubAllGlobals();
+  });
+
+  it('shows an operator only the Agents navigation and lands it on Agents', async () => {
+    const requests: string[] = [];
+    stubConsoleFetch(requests);
+    renderShell('Gateway.Operator', '/');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Agents' })).toBeTruthy();
+    for (const label of ['Overview', 'Connections', 'Tools', 'Policies', 'Approvals', 'Activity', 'Security', 'Emergency controls', 'Diagnostics', 'Settings']) {
+      expect(screen.queryByRole('link', { name: label }), label).toBeNull();
+    }
+    await waitFor(() => expect(requestsTo(requests, '/api/admin/agents')).not.toHaveLength(0));
+    for (const path of [...ADMIN_ONLY_REQUESTS, '/api/admin/controls', '/api/admin/audit', '/api/admin/approvals']) {
+      expect(requestsTo(requests, path), path).toHaveLength(0);
+    }
+  });
+
+  it('refuses an operator the forbidden page by direct URL without requesting its data', async () => {
+    const requests: string[] = [];
+    stubConsoleFetch(requests);
+    renderShell('Gateway.Operator', '/connections');
+
+    expect(await screen.findByText('Page not found')).toBeTruthy();
+    expect(requestsTo(requests, '/api/admin/connections')).toHaveLength(0);
+    expect(requests.filter((request) => ADMIN_ONLY_REQUESTS.includes(request))).toHaveLength(0);
+  });
+
+  it('lands an approver on Approvals without requesting overview, agents, or the catalogs', async () => {
+    const requests: string[] = [];
+    stubConsoleFetch(requests);
+    renderShell('Gateway.Approver', '/');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Approvals' })).toBeTruthy();
+    await waitFor(() => expect(requestsTo(requests, '/api/admin/approvals')).not.toHaveLength(0));
+    for (const path of [...ADMIN_ONLY_REQUESTS, '/api/admin/controls', '/api/admin/agents', '/api/admin/audit']) {
+      expect(requestsTo(requests, path), path).toHaveLength(0);
+    }
+    expect(screen.queryByRole('link', { name: 'Overview' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Agents' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Approvals' })).toBeTruthy();
+  });
+
+  it('lands an auditor on Activity and never requests the agent or tool catalogs', async () => {
+    const requests: string[] = [];
+    stubConsoleFetch(requests);
+    renderShell('Gateway.Auditor', '/');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Activity' })).toBeTruthy();
+    await waitFor(() => expect(requestsTo(requests, '/api/admin/audit')).not.toHaveLength(0));
+    for (const path of [...ADMIN_ONLY_REQUESTS, '/api/admin/agents']) {
+      expect(requestsTo(requests, path), path).toHaveLength(0);
+    }
+    expect(screen.getByRole('link', { name: 'Emergency controls' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Agents' })).toBeNull();
+  });
+
+  it('shows the real role in the identity menu for each non-administrator role', async () => {
+    stubConsoleFetch([]);
+    renderShell('Gateway.Approver', '/approvals');
+
+    expect(await screen.findByText('Entra approver')).toBeTruthy();
+    expect(screen.queryByText('Entra administrator')).toBeNull();
+  });
+
+  it('keeps the administrator identity and every administrator page', async () => {
+    stubConsoleFetch([]);
+    renderShell('Gateway.Administrator');
+
+    expect(await screen.findByText('Entra administrator')).toBeTruthy();
+    for (const label of ['Overview', 'Agents', 'Connections', 'Tools', 'Policies', 'Approvals', 'Activity', 'Security', 'Emergency controls', 'Diagnostics', 'Settings']) {
+      expect(screen.getByRole('link', { name: label }), label).toBeTruthy();
+    }
   });
 });

@@ -32,8 +32,10 @@ public static class AdminEndpoints
         var approvalReaders = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApprovalMetadataReadPolicy);
         var approvers = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApproverPolicy);
         var operators = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.OperatorPolicy);
+        var sessionReaders = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.SessionReadPolicy);
 
-        admin.MapGet("/session", GetSession);
+        // Every admin role reads its own identity. The response reports only the caller's highest role.
+        sessionReaders.MapGet("/session", GetSession);
         admin.MapGet("/overview", GetOverview);
 
         // Operators may read agents and disable or enable them. Create, update, revoke and rotate-key (which returns a usable credential) stay administrator-only.
@@ -139,17 +141,20 @@ public static class AdminEndpoints
         await Task.CompletedTask;
         var principal = http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal;
         if (principal is null) return Results.Unauthorized();
+        // The session policy admits the four admin roles only, so a principal without one of them is refused here too.
+        var role = EffectiveAdminRole(principal);
+        if (role is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var authType = principal.CredentialKind switch
         {
             CredentialKind.AdminBootstrapKey => "bootstrap-key",
-            CredentialKind.EntraAdminToken => "entra-access-token",
+            CredentialKind.EntraAdminToken or CredentialKind.EntraApproverToken or CredentialKind.EntraAuditorToken or CredentialKind.EntraOperatorToken => "entra-access-token",
             _ => "other",
         };
         return Results.Json(new
         {
             adminId = principal.AdminId,
             authType,
-            role = GatewayRoles.Administrator,
+            role,
             tenantId = principal.TenantId,
             environmentName = environment.EnvironmentName,
             isDevelopment = environment.IsDevelopment(),
@@ -157,6 +162,14 @@ public static class AdminEndpoints
             version = Version,
         });
     }
+
+    /// <summary>The caller's admin role in administrator &gt; approver &gt; auditor &gt; operator priority, or null when it holds none.</summary>
+    private static string? EffectiveAdminRole(GatewayPrincipal principal) =>
+        principal.IsAdministrator ? GatewayRoles.Administrator
+        : principal.IsApprover ? GatewayRoles.Approver
+        : principal.IsAuditor ? GatewayRoles.Auditor
+        : principal.IsOperator ? GatewayRoles.Operator
+        : null;
 
     // ---------------------------------------------------------------- Overview
 

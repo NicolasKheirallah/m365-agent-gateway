@@ -159,6 +159,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 
 | Endpoint group | Gateway.Administrator | Gateway.Approver | Gateway.Auditor | Gateway.Operator |
 |---|---|---|---|---|
+| `GET /session` (caller identity and effective role) | Yes | Yes | Yes | Yes |
 | `GET /approvals` (metadata list) | Yes | Yes | Yes | No (`403`) |
 | `GET /approvals/{id}` (decrypted arguments) | Yes | Yes | No (`403`) | No (`403`) |
 | `POST /approvals/{id}/approve` and `/reject` | Yes | Yes | No (`403`) | No (`403`) |
@@ -174,11 +175,11 @@ with `actorType=Operator`. Self-approval denial follows the same actor attributi
 capabilities, so deployments may still grant both policy and approval access to one administrator
 identity. A token carrying several scoped roles uses administrator > approver > auditor > operator
 priority and receives only its highest role claim. The console stores its credential in
-`sessionStorage` only (cleared when the tab closes).
+`sessionStorage` only (cleared when the tab closes). The console shows each role only the views and actions its endpoints allow, and lands it on a view it can read. That is convenience only: the server enforces every row in the table.
 
 | Method & path | Purpose |
 |---|---|
-| `GET /session` | Current admin identity, role, environment, version |
+| `GET /session` | Caller identity and its effective admin role (`Gateway.Administrator`, `Gateway.Approver`, `Gateway.Auditor` or `Gateway.Operator`), environment, version. Every admin role may read it; agent keys, delegated sessions and tokens without an admin role are refused. |
 | `GET /overview` | Metrics, providers, recent activity/denials, cost disclosure, pending approvals |
 | `GET /agents` | Agent views (no raw keys) |
 | `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide behaviour) |

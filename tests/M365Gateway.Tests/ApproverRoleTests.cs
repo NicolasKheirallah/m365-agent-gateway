@@ -100,9 +100,17 @@ public sealed class ApproverRoleTests : IDisposable
             Assert.Equal("human_approved", audit.ReasonCode);
         }
 
+        // GET /session is readable by every admin role and reports the approver's own role.
+        using (var session = await approver.GetAsync("/api/admin/session"))
+        {
+            Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+            using var identity = JsonDocument.Parse(await session.Content.ReadAsStringAsync());
+            Assert.Equal(GatewayRoles.Approver, identity.RootElement.GetProperty("role").GetString());
+        }
+
         foreach (var path in new[]
         {
-            "/api/admin/session", "/api/admin/security", "/api/admin/settings", "/api/admin/diagnostics",
+            "/api/admin/security", "/api/admin/settings", "/api/admin/diagnostics",
             "/api/admin/agents", "/api/admin/policies", "/api/admin/audit", "/api/admin/overview",
         })
         {

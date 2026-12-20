@@ -4,6 +4,7 @@ import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentsPage } from './AgentsPage';
+import { AccessContext, OPERATOR_ROLE } from '../lib/access';
 import type { AgentView, ConnectionView, PolicyView, ToolView } from '../lib/types';
 
 const TENANT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -315,5 +316,35 @@ describe('AgentsPage allowed user object IDs', () => {
     expect(within(wizard).getByRole('button', { name: 'Save changes' })).toBeEnabled();
     expect(requests.filter((request) => request.method === 'PUT')).toHaveLength(1);
     expect(screen.queryByText(/Updated Mail reader/)).toBeNull();
+  }, PAGE_TEST_TIMEOUT);
+});
+
+describe('AgentsPage role access', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lets an operator disable an agent but offers no create, edit, rotate, or revoke action', async () => {
+    const user = userEvent.setup();
+    const requests = stubAdminApi(agentView({ status: 'active' }));
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <MemoryRouter>
+          <AccessContext.Provider value={OPERATOR_ROLE}>
+            <AgentsPage />
+          </AccessContext.Provider>
+        </MemoryRouter>
+      </FluentProvider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'More actions for Mail reader' }, UI_TIMEOUT));
+    expect(await screen.findByRole('menuitem', { name: 'Disable' }, UI_TIMEOUT)).toBeTruthy();
+    for (const name of ['Edit', 'Rotate key', 'Revoke']) {
+      expect(screen.queryByRole('menuitem', { name })).toBeNull();
+    }
+    expect(screen.queryByRole('button', { name: 'New agent' })).toBeNull();
+    // Only the registry is read. Connections, policies, tools, and audit need administrator or auditor access.
+    const reads = requests.filter((request) => request.method === 'GET').map((request) => request.url);
+    expect(reads).toEqual(['/api/admin/agents']);
   }, PAGE_TEST_TIMEOUT);
 });

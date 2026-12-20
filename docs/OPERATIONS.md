@@ -145,7 +145,7 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    Custom administrator role aliases are canonicalized internally; blank, padded or case-variant
    reserved (`Gateway.Agent`/`Gateway.Auditor`/`Gateway.Approver`) aliases fail startup. Roles are
    global and optional: a single administrator can still edit policy and approve, and there is no
-   per-tenant/per-approval grant model or dedicated auditor/approver console view yet. The
+   per-tenant/per-approval grant model. The console shows each role only the views its endpoints allow. The
    approver token's `oid` is compared with the initiating approval user, so an approver cannot
    approve an action they initiated (403 `self_approval_forbidden`; request remains pending).
    Approval decisions and self-denial audits identify dedicated approver tokens with

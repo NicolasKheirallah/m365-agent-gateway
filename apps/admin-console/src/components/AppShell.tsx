@@ -38,13 +38,14 @@ import {
   WeatherSunny24Regular,
   Wrench24Regular,
 } from '@fluentui/react-icons';
-import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ThemeMode } from '../App';
 import { apiGet } from '../lib/api';
+import { AccessContext, ADMINISTRATOR_ROLE, canViewPage, landingPathFor, roleTitle, type ConsolePage } from '../lib/access';
 import { dataModeLabel } from '../lib/format';
 import { useAsync } from '../lib/hooks';
 import type { GatewayControlsView, Overview, SessionInfo } from '../lib/types';
-import { ADMINISTRATOR_ROLE, AUDITOR_ROLE, canChangeEmergencyControls, canReadEmergencyControls } from '../lib/emergencyControls';
+import { canChangeEmergencyControls, canReadEmergencyControls } from '../lib/emergencyControls';
 import { EmptyPanel, LoadingPanel } from './Feedback';
 import { CommandPalette, type PaletteCommand } from './CommandPalette';
 import { ControlsBanner } from './ControlsBanner';
@@ -76,8 +77,8 @@ interface NavItem {
   group: string;
   icon: React.ReactNode;
   end?: boolean;
-  /** When set, the item is listed only for these session roles. Unset means every administrator-console user. */
-  roles?: readonly string[];
+  /** The console view this entry opens. The entry is listed only when the session role can read that view. */
+  page: ConsolePage;
 }
 
 interface NavGroup {
@@ -89,30 +90,31 @@ const navGroups: NavGroup[] = [
   {
     title: 'Manage',
     items: [
-      { path: '/agents', label: 'Agents', group: 'Manage', description: 'Register agents, assign least-privilege tools, and manage API credentials.', icon: <Bot24Regular /> },
-      { path: '/connections', label: 'Connections', group: 'Manage', description: 'Connect Microsoft 365 tenants with explicit authentication modes.', icon: <PlugConnected24Regular /> },
-      { path: '/tools', label: 'Tools', group: 'Manage', description: 'Inspect reviewed tool contracts, schemas, risk, and permissions.', icon: <Wrench24Regular /> },
+      { page: 'agents', path: '/agents', label: 'Agents', group: 'Manage', description: 'Register agents, assign least-privilege tools, and manage API credentials.', icon: <Bot24Regular /> },
+      { page: 'connections', path: '/connections', label: 'Connections', group: 'Manage', description: 'Connect Microsoft 365 tenants with explicit authentication modes.', icon: <PlugConnected24Regular /> },
+      { page: 'tools', path: '/tools', label: 'Tools', group: 'Manage', description: 'Inspect reviewed tool contracts, schemas, risk, and permissions.', icon: <Wrench24Regular /> },
     ],
   },
   {
     title: 'Govern',
     items: [
-      { path: '/policies', label: 'Policies', group: 'Govern', description: 'Author deny-by-default access policies and test decisions safely.', icon: <DocumentText24Regular /> },
-      { path: '/approvals', label: 'Approvals', group: 'Govern', description: 'Review sensitive writes before the gateway executes them.', icon: <Clock24Regular /> },
-      { path: '/security', label: 'Security', group: 'Govern', description: 'Review findings, permission exposure, credential readiness, and delegated sessions.', icon: <Shield24Regular /> },
-      { path: '/controls', label: 'Emergency controls', group: 'Govern', description: 'Freeze agent tool calls, switch agents to read-only, or disable individual tools.', icon: <ShieldError24Regular />, roles: [ADMINISTRATOR_ROLE, AUDITOR_ROLE] },
+      { page: 'policies', path: '/policies', label: 'Policies', group: 'Govern', description: 'Author deny-by-default access policies and test decisions safely.', icon: <DocumentText24Regular /> },
+      { page: 'approvals', path: '/approvals', label: 'Approvals', group: 'Govern', description: 'Review sensitive writes before the gateway executes them.', icon: <Clock24Regular /> },
+      { page: 'security', path: '/security', label: 'Security', group: 'Govern', description: 'Review findings, permission exposure, credential readiness, and delegated sessions.', icon: <Shield24Regular /> },
+      { page: 'controls', path: '/controls', label: 'Emergency controls', group: 'Govern', description: 'Freeze agent tool calls, switch agents to read-only, or disable individual tools.', icon: <ShieldError24Regular /> },
     ],
   },
   {
     title: 'Monitor',
     items: [
-      { path: '/activity', label: 'Activity', group: 'Monitor', description: 'Investigate policy decisions, authentication, and tool events.', icon: <Pulse24Regular /> },
-      { path: '/diagnostics', label: 'Diagnostics', group: 'Monitor', description: 'Inspect runtime configuration, validation status, and evidence boundaries.', icon: <Pulse24Regular /> },
+      { page: 'activity', path: '/activity', label: 'Activity', group: 'Monitor', description: 'Investigate policy decisions, authentication, and tool events.', icon: <Pulse24Regular /> },
+      { page: 'diagnostics', path: '/diagnostics', label: 'Diagnostics', group: 'Monitor', description: 'Inspect runtime configuration, validation status, and evidence boundaries.', icon: <Pulse24Regular /> },
     ],
   },
 ];
 
 const overviewNav: NavItem = {
+  page: 'overview',
   path: '/',
   label: 'Overview',
   group: 'Overview',
@@ -122,6 +124,7 @@ const overviewNav: NavItem = {
 };
 
 const settingsNav: NavItem = {
+  page: 'settings',
   path: '/settings',
   label: 'Settings',
   group: 'Settings',
@@ -131,8 +134,17 @@ const settingsNav: NavItem = {
 
 const allNavItems: NavItem[] = [overviewNav, ...navGroups.flatMap((group) => group.items), settingsNav];
 
-function isNavItemVisible(item: NavItem, role: string | undefined): boolean {
-  return !item.roles || (role !== undefined && item.roles.includes(role));
+function isNavItemVisible(item: NavItem, role: string): boolean {
+  return canViewPage(role, item.page);
+}
+
+/** The identity line under the signed-in name. The administrator keeps its existing wording. */
+function identityLabel(session: SessionInfo | null): string {
+  if (!session || session.role === ADMINISTRATOR_ROLE) {
+    return session?.authType === 'bootstrap-key' ? 'Bootstrap administrator' : 'Entra administrator';
+  }
+  const title = roleTitle(session.role);
+  return title ? `Entra ${title.toLowerCase()}` : 'Signed in';
 }
 
 function isCurrentNav(item: NavItem, pathname: string): boolean {
@@ -154,8 +166,15 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
-  const overview = useAsync<Overview>((signal) => apiGet<Overview>('/api/admin/overview', signal), [location.pathname]);
-  const role = session?.role;
+  // The role is empty until the session answers, so nothing role-scoped is requested or shown before then.
+  const role = session?.role ?? '';
+  // Only administrators may read the overview. Other roles never request it, so the shell makes no refused call.
+  const canReadOverview = canViewPage(role, 'overview');
+  const overview = useAsync<Overview>(
+    (signal) => apiGet<Overview>('/api/admin/overview', signal),
+    [location.pathname],
+    { enabled: canReadOverview },
+  );
   const canReadControls = canReadEmergencyControls(role);
   const canChangeControls = canChangeEmergencyControls(role);
   const [controlsStatus, setControlsStatus] = useState<GatewayControlsView | undefined>(undefined);
@@ -178,7 +197,10 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   }, [canReadControls, location.pathname, controlsRevision]);
 
   const visibleNavGroups = useMemo(
-    () => navGroups.map((group) => ({ ...group, items: group.items.filter((item) => isNavItemVisible(item, role)) })),
+    () =>
+      navGroups
+        .map((group) => ({ ...group, items: group.items.filter((item) => isNavItemVisible(item, role)) }))
+        .filter((group) => group.items.length > 0),
     [role],
   );
 
@@ -276,6 +298,17 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
   const dataMode = overview.data?.dataMode;
   const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
   const modeLabel = dataMode ? dataModeLabel(dataMode) : 'Data mode loading';
+  // The pending count is an overview metric, so roles without the overview get a plain link to Approvals.
+  const approvalsTooltip = !canReadOverview
+    ? 'Open approvals'
+    : pendingApprovals > 0
+      ? `${pendingApprovals} approval${pendingApprovals === 1 ? '' : 's'} waiting`
+      : 'No approvals waiting';
+  const approvalsLabel = !canReadOverview
+    ? 'Open approvals'
+    : pendingApprovals > 0
+      ? `Approvals waiting: ${pendingApprovals}`
+      : 'Approvals: none waiting';
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const pageCommands: PaletteCommand[] = allNavItems.filter((item) => isNavItemVisible(item, role)).map((item) => ({
@@ -323,15 +356,22 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
     ];
   }, [navigate, onSignOut, onToggleTheme, refresh, role, theme]);
 
-  const controlsElement = !session ? (
+  // Nothing role-scoped renders before the session answers. A failed session check shows its error instead of spinning.
+  const accessPending = (
     <div className="panel">
-      <LoadingPanel label="Checking access…" />
+      {sessionError ? (
+        <EmptyPanel title="Access could not be confirmed" description={sessionError} />
+      ) : (
+        <LoadingPanel label="Checking access…" />
+      )}
     </div>
-  ) : canReadControls ? (
-    <ControlsPage canChange={canChangeControls} onChanged={setControlsStatus} />
-  ) : (
-    <NotFoundPage />
   );
+  // A view a role cannot read is shown as the not-found state, so its endpoints are never requested.
+  const guarded = (page: ConsolePage, element: React.ReactNode) => {
+    if (!session) return accessPending;
+    return canViewPage(role, page) ? element : <NotFoundPage />;
+  };
+  const indexElement = !session ? accessPending : canReadOverview ? <OverviewPage /> : <Navigate to={landingPathFor(role)} replace />;
 
   return (
     <div className="app-shell" data-theme={theme}>
@@ -380,17 +420,19 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
         </div>
 
         <nav className="sidebar-nav" aria-label="Administration">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            onClick={() => closeNav(false)}
-          >
-            <span className="nav-link-icon" aria-hidden="true">
-              {overviewNav.icon}
-            </span>
-            <span>Overview</span>
-          </NavLink>
+          {canReadOverview && (
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+              onClick={() => closeNav(false)}
+            >
+              <span className="nav-link-icon" aria-hidden="true">
+                {overviewNav.icon}
+              </span>
+              <span>Overview</span>
+            </NavLink>
+          )}
 
           {visibleNavGroups.map((group) => (
             <div className="nav-group" key={group.title}>
@@ -422,20 +464,22 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
         </nav>
 
         <div className="sidebar-utility">
-          <NavLink
-            to={settingsNav.path}
-            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            onClick={() => closeNav(false)}
-          >
-            <span className="nav-link-icon" aria-hidden="true">
-              {settingsNav.icon}
-            </span>
-            <span>Settings</span>
-          </NavLink>
+          {canViewPage(role, 'settings') && (
+            <NavLink
+              to={settingsNav.path}
+              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+              onClick={() => closeNav(false)}
+            >
+              <span className="nav-link-icon" aria-hidden="true">
+                {settingsNav.icon}
+              </span>
+              <span>Settings</span>
+            </NavLink>
+          )}
           <div className="sidebar-mode">
             <span className={`status-dot ${dataMode?.startsWith('synthetic') ? 'synthetic' : 'neutral'}`} aria-hidden="true" />
             <div>
-              <strong>{dataMode ? modeLabel : 'Loading data mode…'}</strong>
+              <strong>{dataMode ? modeLabel : session && !canReadOverview ? 'Data mode is shown to administrators' : 'Loading data mode…'}</strong>
               <span>{session ? `${session.environmentName} · ${session.deploymentMode}` : 'Session details loading'}</span>
             </div>
           </div>
@@ -500,23 +544,25 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
                 {theme === 'light' ? <WeatherMoon24Regular /> : <WeatherSunny24Regular />}
               </button>
             </Tooltip>
-            <span className="notify-wrap">
-              <Tooltip content={pendingApprovals > 0 ? `${pendingApprovals} approval${pendingApprovals === 1 ? '' : 's'} waiting` : 'No approvals waiting'} relationship="description">
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => navigate('/approvals')}
-                  aria-label={pendingApprovals > 0 ? `Approvals waiting: ${pendingApprovals}` : 'Approvals: none waiting'}
-                >
-                  <Alert24Regular />
-                </button>
-              </Tooltip>
-              {pendingApprovals > 0 && (
-                <span className="notify-count" aria-hidden="true">
-                  {pendingApprovals > 99 ? '99+' : pendingApprovals}
-                </span>
-              )}
-            </span>
+            {canViewPage(role, 'approvals') && (
+              <span className="notify-wrap">
+                <Tooltip content={approvalsTooltip} relationship="description">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => navigate('/approvals')}
+                    aria-label={approvalsLabel}
+                  >
+                    <Alert24Regular />
+                  </button>
+                </Tooltip>
+                {canReadOverview && pendingApprovals > 0 && (
+                  <span className="notify-count" aria-hidden="true">
+                    {pendingApprovals > 99 ? '99+' : pendingApprovals}
+                  </span>
+                )}
+              </span>
+            )}
             <Tooltip content="Help and shortcuts" relationship="description">
               <button
                 type="button"
@@ -535,7 +581,7 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
                   </span>
                   <span className="operator-copy">
                     <strong>{session?.adminId ?? 'Administrator'}</strong>
-                    <small>{session?.authType === 'bootstrap-key' ? 'Bootstrap administrator' : 'Entra administrator'}</small>
+                    <small>{identityLabel(session)}</small>
                   </span>
                 </button>
               </MenuTrigger>
@@ -550,9 +596,11 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
                   <MenuItem icon={<QuestionCircle24Regular />} onClick={() => setHelpOpen(true)}>
                     Help and shortcuts
                   </MenuItem>
-                  <MenuItem icon={<Settings24Regular />} onClick={() => navigate('/settings')}>
-                    Settings
-                  </MenuItem>
+                  {canViewPage(role, 'settings') && (
+                    <MenuItem icon={<Settings24Regular />} onClick={() => navigate('/settings')}>
+                      Settings
+                    </MenuItem>
+                  )}
                   <MenuDivider />
                   <MenuItem icon={<ArrowExit24Regular />} onClick={onSignOut}>
                     Sign out
@@ -579,20 +627,22 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
 
         <main id="main-content" ref={mainRef} tabIndex={-1} className="content">
           <Suspense fallback={<div className="panel"><LoadingPanel label="Loading administration view…" /></div>}>
-            <Routes>
-              <Route path="/" element={<OverviewPage />} />
-              <Route path="/agents" element={<AgentsPage />} />
-              <Route path="/connections" element={<ConnectionsPage />} />
-              <Route path="/tools" element={<ToolsPage />} />
-              <Route path="/policies" element={<PoliciesPage />} />
-              <Route path="/approvals" element={<ApprovalsPage />} />
-              <Route path="/activity" element={<ActivityPage />} />
-              <Route path="/security" element={<SecurityPage />} />
-              <Route path="/controls" element={controlsElement} />
-              <Route path="/diagnostics" element={<DiagnosticsPage />} />
-              <Route path="/settings" element={<SettingsPage theme={theme} onToggleTheme={onToggleTheme} />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+            <AccessContext.Provider value={role}>
+              <Routes>
+                <Route path="/" element={indexElement} />
+                <Route path="/agents" element={guarded('agents', <AgentsPage />)} />
+                <Route path="/connections" element={guarded('connections', <ConnectionsPage />)} />
+                <Route path="/tools" element={guarded('tools', <ToolsPage />)} />
+                <Route path="/policies" element={guarded('policies', <PoliciesPage />)} />
+                <Route path="/approvals" element={guarded('approvals', <ApprovalsPage />)} />
+                <Route path="/activity" element={guarded('activity', <ActivityPage />)} />
+                <Route path="/security" element={guarded('security', <SecurityPage />)} />
+                <Route path="/controls" element={guarded('controls', <ControlsPage canChange={canChangeControls} onChanged={setControlsStatus} />)} />
+                <Route path="/diagnostics" element={guarded('diagnostics', <DiagnosticsPage />)} />
+                <Route path="/settings" element={guarded('settings', <SettingsPage theme={theme} onToggleTheme={onToggleTheme} />)} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </AccessContext.Provider>
           </Suspense>
         </main>
       </div>
@@ -602,11 +652,16 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
         open={helpOpen}
         onOpenChange={setHelpOpen}
         dataMode={dataMode}
+        canReadOverview={!session || canReadOverview}
         isMac={isMac}
-        onOpenSettings={() => {
-          setHelpOpen(false);
-          navigate('/settings');
-        }}
+        onOpenSettings={
+          canViewPage(role, 'settings')
+            ? () => {
+                setHelpOpen(false);
+                navigate('/settings');
+              }
+            : undefined
+        }
       />
     </div>
   );
@@ -616,14 +671,17 @@ function HelpDialog({
   open,
   onOpenChange,
   dataMode,
+  canReadOverview,
   isMac,
   onOpenSettings,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dataMode?: string;
+  canReadOverview: boolean;
   isMac: boolean;
-  onOpenSettings: () => void;
+  /** Omitted for roles that cannot read the settings view, which hides the footer action. */
+  onOpenSettings?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
@@ -663,7 +721,14 @@ function HelpDialog({
             <div className="help-section">
               <h3 className="detail-section-title">Data provenance</h3>
               <p className="field-help">
-                This session is labelled <strong>{dataMode ? dataModeLabel(dataMode) : 'loading data mode'}</strong>. Synthetic connections return deterministic sample data and never contact Microsoft Graph. Live Graph configuration is reported as unverified until you validate it against your own tenant.
+                {canReadOverview ? (
+                  <>
+                    This session is labelled <strong>{dataMode ? dataModeLabel(dataMode) : 'loading data mode'}</strong>.
+                  </>
+                ) : (
+                  'The data mode of this gateway is shown to administrators.'
+                )}{' '}
+                Synthetic connections return deterministic sample data and never contact Microsoft Graph. Live Graph configuration is reported as unverified until you validate it against your own tenant.
               </p>
             </div>
             <div className="help-section">
@@ -674,9 +739,11 @@ function HelpDialog({
             </div>
           </DialogContent>
           <div className="dialog-footer-row">
-            <Button appearance="secondary" onClick={onOpenSettings}>
-              Open settings
-            </Button>
+            {onOpenSettings && (
+              <Button appearance="secondary" onClick={onOpenSettings}>
+                Open settings
+              </Button>
+            )}
             <Button appearance="primary" onClick={() => onOpenChange(false)}>
               Close
             </Button>

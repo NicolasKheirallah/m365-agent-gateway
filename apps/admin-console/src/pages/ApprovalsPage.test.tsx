@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApprovalsPage } from './ApprovalsPage';
+import { AccessContext, APPROVER_ROLE, AUDITOR_ROLE } from '../lib/access';
 import type { ApprovalView } from '../lib/types';
 
 function jsonResponse(body: unknown): Promise<Response> {
@@ -91,5 +92,63 @@ describe('ApprovalsPage pagination', () => {
     await waitFor(() => expect(historyRequests.some((url) => url.includes('limit=100'))).toBe(true));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more history' })).toBeNull());
     expect(screen.getByText(/Latest 51 decided requests/)).toBeTruthy();
+  });
+});
+
+describe('ApprovalsPage role access', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubApprovals(requests: string[]) {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.startsWith('/api/admin/approvals?status=pending')) return jsonResponse([approval('apr_limited', 'pending')]);
+      if (url.startsWith('/api/admin/approvals?status=processed')) return jsonResponse([]);
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: 'not_fixture', message: 'Not part of this test.' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    }));
+  }
+
+  function renderAs(role: string) {
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <AccessContext.Provider value={role}>
+          <ApprovalsPage />
+        </AccessContext.Provider>
+      </FluentProvider>,
+    );
+  }
+
+  it('lets an auditor read the request list without requesting details, decisions, or catalogs', async () => {
+    const requests: string[] = [];
+    stubApprovals(requests);
+    renderAs(AUDITOR_ROLE);
+
+    expect((await screen.findAllByText('m365_send_email')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Request details are limited to approvers')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Reject/ })).toBeNull();
+    expect(requests.some((url) => url.startsWith('/api/admin/approvals/'))).toBe(false);
+    for (const path of ['/api/admin/tools', '/api/admin/policies', '/api/admin/connections']) {
+      expect(requests, path).not.toContain(path);
+    }
+  });
+
+  it('lets an approver open the exact request without reading the administrator catalogs', async () => {
+    const requests: string[] = [];
+    stubApprovals(requests);
+    renderAs(APPROVER_ROLE);
+
+    await waitFor(() => expect(requests).toContain('/api/admin/approvals/apr_limited'));
+    expect(screen.queryByText('Request details are limited to approvers')).toBeNull();
+    for (const path of ['/api/admin/tools', '/api/admin/policies', '/api/admin/connections']) {
+      expect(requests, path).not.toContain(path);
+    }
   });
 });

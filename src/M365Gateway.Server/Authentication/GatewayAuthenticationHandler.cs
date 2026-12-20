@@ -20,6 +20,7 @@ public static class GatewayAuthenticationDefaults
     public const string SchemeName = "GatewayBearer";
     public const string AgentPolicy = "AgentOnly";
     public const string AdminPolicy = "AdminOnly";
+    public const string SessionReadPolicy = "AdminSessionRead";
     public const string AuditReadPolicy = "AuditReadOnly";
     public const string ApproverPolicy = "ApproverOnly";
     public const string ApprovalMetadataReadPolicy = "ApprovalMetadataRead";

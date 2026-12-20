@@ -92,10 +92,18 @@ public sealed class AuditorRoleTests : IDisposable
             Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
         }
 
+        // GET /session is readable by every admin role and reports the auditor's own role.
+        using (var session = await auditor.GetAsync("/api/admin/session"))
+        {
+            Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+            using var identity = JsonDocument.Parse(await session.Content.ReadAsStringAsync());
+            Assert.Equal(GatewayRoles.Auditor, identity.RootElement.GetProperty("role").GetString());
+        }
+
         // Decrypted arguments and all mutation/configuration endpoints remain administrator-only.
         foreach (var path in new[]
         {
-            $"/api/admin/approvals/{approvalId}", "/api/admin/session", "/api/admin/security",
+            $"/api/admin/approvals/{approvalId}", "/api/admin/security",
             "/api/admin/settings", "/api/admin/diagnostics", "/api/admin/agents", "/api/admin/policies",
         })
         {
@@ -149,8 +157,11 @@ public sealed class AuditorRoleTests : IDisposable
         auditor.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(GatewayRoles.Auditor));
         using var audit = await auditor.GetAsync("/api/admin/audit");
         Assert.Equal(HttpStatusCode.OK, audit.StatusCode);
-        using var deniedSession = await auditor.GetAsync("/api/admin/session");
-        Assert.Equal(HttpStatusCode.Forbidden, deniedSession.StatusCode);
+        // The auditor-only token reads the session as an auditor, never as the custom administrator role.
+        using var auditorSession = await auditor.GetAsync("/api/admin/session");
+        Assert.Equal(HttpStatusCode.OK, auditorSession.StatusCode);
+        using var auditorIdentity = JsonDocument.Parse(await auditorSession.Content.ReadAsStringAsync());
+        Assert.Equal(GatewayRoles.Auditor, auditorIdentity.RootElement.GetProperty("role").GetString());
     }
 
     [Fact]

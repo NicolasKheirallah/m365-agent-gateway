@@ -1,8 +1,7 @@
+import { canUseEndpoint } from './access';
 import type { GatewayControlsView } from './types';
 
-// Role names as the gateway issues them in GET /api/admin/session and the Entra role mapping.
-export const ADMINISTRATOR_ROLE = 'Gateway.Administrator';
-export const AUDITOR_ROLE = 'Gateway.Auditor';
+export { ADMINISTRATOR_ROLE, AUDITOR_ROLE } from './access';
 
 /** The editable part of the controls. Save requests send this plus the version that was read. */
 export interface ControlsDraft {
@@ -13,12 +12,12 @@ export interface ControlsDraft {
 
 /** GET /api/admin/controls is allowed for Administrator and Auditor only. */
 export function canReadEmergencyControls(role?: string | null): boolean {
-  return role === ADMINISTRATOR_ROLE || role === AUDITOR_ROLE;
+  return canUseEndpoint(role, 'controlsRead');
 }
 
 /** PUT /api/admin/controls is Administrator only. */
 export function canChangeEmergencyControls(role?: string | null): boolean {
-  return role === ADMINISTRATOR_ROLE;
+  return canUseEndpoint(role, 'controlsWrite');
 }
 
 export function draftFrom(view: GatewayControlsView): ControlsDraft {

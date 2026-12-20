@@ -11,6 +11,11 @@ export interface AsyncState<T> {
 export interface AsyncOptions {
   /** Hide previous data immediately when the dependency key changes (for filtered/scoped views). */
   clearOnDepsChange?: boolean;
+  /**
+   * When false the loader never runs and the state stays empty. Use it for data the signed-in role may not
+   * read, so the console does not request an endpoint the gateway would refuse. Turning it on loads once.
+   */
+  enabled?: boolean;
 }
 
 function sameDeps(left: unknown[], right: unknown[]): boolean {
@@ -30,7 +35,10 @@ export function useAsync<T>(loader: (signal: AbortSignal) => Promise<T>, deps: u
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((value) => value + 1), []);
 
+  const enabled = options.enabled !== false;
+
   useEffect(() => {
+    if (!enabled) return undefined;
     const controller = new AbortController();
     setLoading(true);
     setError(undefined);
@@ -56,9 +64,10 @@ export function useAsync<T>(loader: (signal: AbortSignal) => Promise<T>, deps: u
     return () => controller.abort();
     // The caller supplies the true dependency list; loader identity is intentionally not a dep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, nonce]);
+  }, [...deps, nonce, enabled]);
 
   const depsChanged = Boolean(options.clearOnDepsChange) && !sameDeps(deps, dataDeps);
+  if (!enabled) return { data: undefined, loading: false, error: undefined, reload };
   return {
     data: depsChanged ? undefined : data,
     loading: loading || depsChanged,

@@ -1,9 +1,19 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using M365Gateway.Core.Auth;
+using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Dev;
+using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
 using M365Gateway.Tests.TestSupport;
 using Xunit;
 
@@ -22,6 +32,8 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
     private static readonly string[] AdministratorAndApprover = [GatewayRoles.Administrator, GatewayRoles.Approver];
     private static readonly string[] AdministratorApproverAuditor = [GatewayRoles.Administrator, GatewayRoles.Approver, GatewayRoles.Auditor];
     private static readonly string[] AdministratorAndAuditor = [GatewayRoles.Administrator, GatewayRoles.Auditor];
+    private static readonly string[] AllAdministrativeRoles =
+        [GatewayRoles.Administrator, GatewayRoles.Approver, GatewayRoles.Auditor, GatewayRoles.Operator];
 
     private static readonly string[] Roles =
     [
@@ -31,7 +43,7 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
     /// <summary>The only roles allowed on each /api/admin route. Add an entry when adding a route.</summary>
     private static readonly IReadOnlyDictionary<string, string[]> ExpectedRoles = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        ["GET /api/admin/session"] = AdministratorOnly,
+        ["GET /api/admin/session"] = AllAdministrativeRoles,
         ["GET /api/admin/overview"] = AdministratorOnly,
         ["GET /api/admin/agents"] = AdministratorAndOperator,
         ["POST /api/admin/agents"] = AdministratorOnly,
@@ -117,6 +129,206 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
         Assert.Equal(ExpectedRoles.Count, routes.Count);
+    }
+
+    /// <summary>
+    /// GET /session is the one admin endpoint every scoped admin role may read. Each admin credential must report its
+    /// own effective role, and every credential that carries none of the four admin roles must still be refused.
+    /// The steps run in a fixed order: roleless Entra tokens are checked before the on-behalf-of agent exists, because
+    /// a registered agent bound to the same client maps a roleless token to the Agent role.
+    /// </summary>
+    [Fact]
+    public async Task Session_reports_each_admin_credentials_own_role_and_refuses_every_other_credential_type()
+    {
+        using var authority = new TestSigningAuthority();
+        var configSource = new TestEntraConfigurationSource(authority);
+        await using var factory = new TestGatewayFactory(services =>
+        {
+            services.RemoveAll<IEntraConfigurationSource>();
+            services.AddSingleton<IEntraConfigurationSource>(configSource);
+        }, new Dictionary<string, string?>
+        {
+            ["Gateway:Admin:AllowBootstrapKey"] = "true",
+            ["Gateway:Entra:AllowedTenants:0"] = ToolCatalog.MockTenantId,
+            ["Gateway:DelegatedOAuth:Enabled"] = "true",
+            ["Gateway:DelegatedOAuth:RedirectUri"] = "http://127.0.0.1:5080/oauth/delegated/callback",
+        });
+        factory.Clock.Set(DateTimeOffset.UtcNow);
+        var problems = new List<string>();
+
+        HttpClient Bearer(string token)
+        {
+            var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return client;
+        }
+
+        string EntraToken(params string[] roles) =>
+            authority.CreateToken(ToolCatalog.MockTenantId, TestGatewayFactory.TestAudience, TestGatewayFactory.TestClientId, roles: roles);
+
+        async Task Expect(string credential, Func<HttpClient> createClient, HttpStatusCode status, string? role = null)
+        {
+            using var client = createClient();
+            using var response = await client.GetAsync("/api/admin/session");
+            if (response.StatusCode != status)
+            {
+                problems.Add($"{credential}: expected HTTP {(int)status}, got {(int)response.StatusCode}.");
+                return;
+            }
+            if (role is null) return;
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var actual = body.RootElement.GetProperty("role").GetString();
+            if (actual != role) problems.Add($"{credential}: expected role {role}, got {actual}.");
+        }
+
+        // Every admin credential reports the role it holds. Mixed scoped roles resolve to the highest one.
+        await Expect("bootstrap administrator key", () => factory.CreateAdminClient(), HttpStatusCode.OK, GatewayRoles.Administrator);
+        await Expect("Entra administrator token", () => Bearer(EntraToken(GatewayRoles.Administrator)), HttpStatusCode.OK, GatewayRoles.Administrator);
+        await Expect("Entra approver token", () => Bearer(EntraToken(GatewayRoles.Approver)), HttpStatusCode.OK, GatewayRoles.Approver);
+        await Expect("Entra auditor token", () => Bearer(EntraToken(GatewayRoles.Auditor)), HttpStatusCode.OK, GatewayRoles.Auditor);
+        await Expect("Entra operator token", () => Bearer(EntraToken(GatewayRoles.Operator)), HttpStatusCode.OK, GatewayRoles.Operator);
+        await Expect("Entra token with operator and auditor roles", () => Bearer(EntraToken(GatewayRoles.Operator, GatewayRoles.Auditor)), HttpStatusCode.OK, GatewayRoles.Auditor);
+        await Expect("Entra token with operator, approver and auditor roles", () => Bearer(EntraToken(GatewayRoles.Operator, GatewayRoles.Approver, GatewayRoles.Auditor)), HttpStatusCode.OK, GatewayRoles.Approver);
+
+        // Refused: no credential, malformed or unknown credentials, and valid tokens without an admin role.
+        await Expect("no credential", () => factory.CreateClient(), HttpStatusCode.Unauthorized);
+        await Expect("malformed bearer value", () => Bearer("not-a-token"), HttpStatusCode.Unauthorized);
+        await Expect("unregistered admin key", () => Bearer(AgentKeyService.GenerateAdminKey()), HttpStatusCode.Unauthorized);
+        await Expect("valid Entra token with no gateway role", () => Bearer(EntraToken()), HttpStatusCode.Unauthorized);
+        await Expect("valid Entra token with an unrelated role", () => Bearer(EntraToken("Gateway.Reader")), HttpStatusCode.Unauthorized);
+        await Expect("agent API key", () => factory.CreateAgentClient(), HttpStatusCode.Forbidden);
+
+        // A registered on-behalf-of agent: a user token from its client carries the Agent role, not an admin role.
+        using var admin = factory.CreateAdminClient();
+        var standardPolicyId = await StandardAgentPolicyIdAsync(admin);
+        using var oboConnection = await admin.PostAsJsonAsync("/api/admin/connections", new
+        {
+            name = "Session matrix OBO",
+            description = "Offline fixture: on-behalf-of connection for the session role matrix.",
+            provider = "graph",
+            tenantId = ToolCatalog.MockTenantId,
+            tenantName = "Session matrix fixture tenant",
+            clientId = TestGatewayFactory.TestClientId,
+            authenticationMode = "onBehalfOf",
+        });
+        var oboConnectionId = (await CreatedAsync(oboConnection)).GetProperty("id").GetString()!;
+        using var oboAgent = await admin.PostAsJsonAsync("/api/admin/agents", new
+        {
+            name = "Session matrix OBO agent",
+            description = "Offline fixture agent for the session role matrix.",
+            owner = "tests",
+            clientType = "mcp-client",
+            connectionId = oboConnectionId,
+            policyId = standardPolicyId,
+            allowedTools = new[] { "m365_user_profile" },
+            allowedTenants = new[] { ToolCatalog.MockTenantId },
+            entraClientId = TestGatewayFactory.TestClientId,
+            enhancedAudit = false,
+        });
+        Assert.Equal(HttpStatusCode.Created, oboAgent.StatusCode);
+        await Expect("on-behalf-of user token for a registered agent", () => Bearer(EntraToken()), HttpStatusCode.Forbidden);
+
+        // A delegated (Mode A) session token: the session resolves to the Agent role and no admin role.
+        const string delegatedTenantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        const string delegatedClientId = "bbbbbbbb-bbbb-4bbb-b8bb-bbbbbbbbbbbb";
+        using var delegatedConnection = await admin.PostAsJsonAsync("/api/admin/connections", new
+        {
+            name = "Session matrix delegated",
+            description = "Offline fixture: Mode A connection for the session role matrix; no live tenant.",
+            provider = "graph",
+            tenantId = delegatedTenantId,
+            tenantName = "Session matrix delegated tenant",
+            clientId = delegatedClientId,
+            authenticationMode = "delegated",
+        });
+        var delegatedConnectionId = (await CreatedAsync(delegatedConnection)).GetProperty("id").GetString()!;
+        using var delegatedPolicy = await admin.PostAsJsonAsync("/api/admin/policies", new
+        {
+            name = $"session-{Guid.NewGuid():N}"[..20],
+            description = "Offline Mode A fixture policy for the session role matrix.",
+            document = new
+            {
+                schemaVersion = 1,
+                description = "Offline Mode A session fixture policy",
+                allowedTools = new[] { "m365_user_profile" },
+                deniedTools = Array.Empty<string>(),
+                allowedTenants = new[] { delegatedTenantId },
+                allowedAuthModes = new[] { "Delegated" },
+                rules = new object[]
+                {
+                    new
+                    {
+                        id = "allow-session-reads",
+                        effect = "allow",
+                        tools = new[] { "*" },
+                        operations = new[] { "read" },
+                        authModes = new[] { "Delegated" },
+                        riskLevels = new[] { "low", "medium" },
+                        dataSensitivities = new[] { "public", "internal", "confidential" },
+                        tenants = Array.Empty<string>(),
+                        users = Array.Empty<string>(),
+                        resourcePrefixes = Array.Empty<string>(),
+                        timeWindowsUtc = Array.Empty<object>(),
+                    },
+                },
+                rateLimits = new Dictionary<string, int> { ["read"] = 60, ["search"] = 30, ["write"] = 5 },
+                approvalTtlMinutes = 15,
+            },
+            changeNote = "Created by the session role matrix fixture",
+        });
+        var delegatedPolicyId = (await CreatedAsync(delegatedPolicy)).GetProperty("policy").GetProperty("id").GetString()!;
+        using var delegatedAgent = await admin.PostAsJsonAsync("/api/admin/agents", new
+        {
+            name = "Session matrix delegated agent",
+            description = "Offline Mode A fixture agent for the session role matrix.",
+            owner = "tests",
+            clientType = "mcp-client",
+            connectionId = delegatedConnectionId,
+            policyId = delegatedPolicyId,
+            allowedTools = new[] { "m365_user_profile" },
+            allowedTenants = new[] { delegatedTenantId },
+            entraClientId = (string?)null,
+            allowedUserObjectIds = Array.Empty<string>(),
+        });
+        var delegatedAgentId = (await CreatedAsync(delegatedAgent)).GetProperty("agent").GetProperty("id").GetString()!;
+        var delegatedToken = DelegatedSessionTokens.GenerateToken();
+        var now = factory.Clock.GetUtcNow();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            db.DelegatedSessions.Add(new DelegatedSessionEntity
+            {
+                Id = DelegatedSessionTokens.GenerateSessionId(),
+                TokenHash = DelegatedSessionTokens.HashToken(delegatedToken),
+                AgentId = delegatedAgentId,
+                ConnectionId = delegatedConnectionId,
+                TenantId = delegatedTenantId,
+                UserObjectId = "11111111-1111-4111-8111-111111111111",
+                ClientAppId = delegatedClientId,
+                CreatedAt = now,
+                ExpiresAt = now.AddMinutes(15),
+            });
+            await db.SaveChangesAsync();
+        }
+        await Expect("delegated session token", () => Bearer(delegatedToken), HttpStatusCode.Forbidden);
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    private static async Task<string> StandardAgentPolicyIdAsync(HttpClient admin)
+    {
+        using var response = await admin.GetAsync($"/api/admin/agents/{DevDataSeeder.StandardAgentId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.GetProperty("policyId").GetString()!;
+    }
+
+    private static async Task<JsonElement> CreatedAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Created, text);
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
     }
 
     private static ClaimsPrincipal PrincipalWithRole(string role) =>

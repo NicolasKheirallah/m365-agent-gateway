@@ -23,9 +23,9 @@ closed.
 | Gateway agent API key (`m365agt_…`) | Yes — only connections in `MockDelegated` or `Application` mode | No (agent role only) | Revoked/disabled agents rejected; OBO connections reject agent keys |
 | Bootstrap admin key (`m365adm_…`) | No (admin role only; `/mcp` requires `AgentOnly`) | Yes when enabled and key valid | Local operator credential, **not** an Entra identity |
 | Entra user access token (RS256) | Yes — only when a unique active agent has `entraClientId == azp` on an active OBO Graph connection in the token tenant | Yes if `roles` contains `Gateway.Administrator` (and client/tenant allowed) | Client ID must be in `Gateway:Entra:AllowedClientIds`; admin role tokens are mapped to admin, never to an agent |
-| Entra auditor access token (RS256) | No | No | `roles` containing exact `Gateway.Auditor` (and no administrator role) maps to read-only audit access: `GET /api/admin/audit`, `/audit/export`, `/audit/verify` and `/approvals` metadata only |
-| Entra approver access token (RS256) | No | No | `roles` containing exact `Gateway.Approver` while not holding administrator or auditor priority maps to approval decisions only: `GET /approvals`, `GET /approvals/{id}` (decrypted arguments), `POST /approvals/{id}/approve` or `/reject` |
-| Entra operator access token (RS256) | No | No | `roles` containing exact `Gateway.Operator` while not holding administrator, approver or auditor priority maps to agent state only: `GET /api/admin/agents`, `GET /agents/{id}`, `POST /agents/{id}/disable` or `/enable`; no create, update, revoke, rotate-key, policy, connection, approval, audit or security access |
+| Entra auditor access token (RS256) | No | No | `roles` containing exact `Gateway.Auditor` (and no administrator role) maps to read-only audit access: `GET /api/admin/audit`, `/audit/export`, `/audit/verify` and `/approvals` metadata only, plus `GET /api/admin/session` (own role) |
+| Entra approver access token (RS256) | No | No | `roles` containing exact `Gateway.Approver` while not holding administrator or auditor priority maps to approval decisions only: `GET /approvals`, `GET /approvals/{id}` (decrypted arguments), `POST /approvals/{id}/approve` or `/reject`, plus `GET /api/admin/session` (own role) |
+| Entra operator access token (RS256) | No | No | `roles` containing exact `Gateway.Operator` while not holding administrator, approver or auditor priority maps to agent state only: `GET /api/admin/agents`, `GET /agents/{id}`, `POST /agents/{id}/disable` or `/enable`; no create, update, revoke, rotate-key, policy, connection, approval, audit or security access; `GET /api/admin/session` (own role) is also allowed |
 | `m365dlg_…` interactive delegated session token | Yes — only when `DelegatedOAuth.Enabled` and session is active, unexpired, unrevoked, bound to an active `Delegated` Graph connection/agent/policy | No (agent role only) | Issued once by `/oauth/delegated/callback`; only SHA-256 stored; revoked/expired/disabled agent fail `401`; never falls back to app-only or synthetic |
 
 Authentication failures return generic `401 Unauthorized` JSON (`WWW-Authenticate: Bearer`) or
@@ -162,7 +162,9 @@ to a read-only audit principal allowed only to query/export/verify audit metadat
 metadata (which excludes decrypted arguments); it cannot open decrypted approval detail, decide
 approvals or access other admin views. A token with exact `Gateway.Operator` (without administrator,
 approver or auditor role) maps to an agent-state principal: it can list and read agents and disable
-or enable an agent, and nothing else. All other mutations and all other
+or enable an agent, and nothing else beyond reading its own session. Every admin role may read
+`GET /api/admin/session`, which returns the caller's own effective role. Agent keys, delegated sessions
+and tokens without an admin role remain refused. All other mutations and all other
 `/api/admin/*` routes still require `Gateway.Administrator`. Admin tenant pinning (`AdminTenantIds`)
 applies to all four roles; approver/auditor/operator tokens from a different allowed tenant are
 rejected `401`.

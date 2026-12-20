@@ -69,6 +69,13 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().RequireAssertion(context =>
             context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Administrator) ||
             context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Operator)));
+    // Session identity only: every admin role may read its own role. Agents and roleless tokens never pass.
+    options.AddPolicy(GatewayAuthenticationDefaults.SessionReadPolicy, policy =>
+        policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Administrator) ||
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Approver) ||
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Auditor) ||
+            context.User.IsInRole(M365Gateway.Core.Auth.GatewayRoles.Operator)));
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>

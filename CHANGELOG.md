@@ -16,6 +16,8 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Changed
 
+- Approver, auditor and operator users can now sign in to the admin console. `GET /api/admin/session` is the only endpoint whose authorization changed: it admits all four admin roles and returns the caller's own effective role, so the identity line shows it. Agent keys, delegated sessions and valid tokens without an admin role are still refused, and every other `/api/admin` route is unchanged.
+- The console shows each role only the views and actions its endpoints allow, and lands each role on a view it can read. Roles never request an endpoint they are refused, including the overview, catalog, and audit reads from the shell and from pages. Direct URLs to other views show the existing not-found state. Administrator views and appearance are unchanged.
 - Raised the admin console total JavaScript budget from 950 KiB to 1,000 KiB to fit the emergency controls and allowed-users screens. The other budgets are unchanged.
 
 ### Added

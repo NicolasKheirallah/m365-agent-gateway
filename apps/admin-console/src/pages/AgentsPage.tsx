@@ -64,6 +64,7 @@ import {
   userListHelp,
 } from '../lib/agentUsers';
 import { apiGet, apiPost, apiPut, errorMessage } from '../lib/api';
+import { useAccess } from '../lib/access';
 import {
   authModeLabel,
   formatDateTime,
@@ -110,10 +111,15 @@ const WIZARD_STEPS = [
 ] as const;
 
 export function AgentsPage() {
+  const { can } = useAccess();
+  // Operators read the registry and may disable or enable agents. Everything else on this page is administrator-only.
+  const canManage = can('agentsWrite');
+  const canChangeStatus = can('agentsStatus');
+  const canReadActivity = can('audit');
   const agents = useAsync<AgentView[]>((signal) => apiGet('/api/admin/agents', signal), []);
-  const connections = useAsync<ConnectionView[]>((signal) => apiGet('/api/admin/connections', signal), []);
-  const policies = useAsync<PolicyView[]>((signal) => apiGet('/api/admin/policies', signal), []);
-  const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), []);
+  const connections = useAsync<ConnectionView[]>((signal) => apiGet('/api/admin/connections', signal), [], { enabled: can('connections') });
+  const policies = useAsync<PolicyView[]>((signal) => apiGet('/api/admin/policies', signal), [], { enabled: can('policies') });
+  const tools = useAsync<ToolsResponse>((signal) => apiGet('/api/admin/tools', signal), [], { enabled: can('tools') });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sort, setSort] = useState<{ key: AgentSortKey; dir: SortDirection }>({ key: 'name', dir: 'ascending' });
@@ -141,7 +147,7 @@ export function AgentsPage() {
       return apiGet<AuditPageResponse>(`/api/admin/audit?${params.toString()}`, signal);
     },
     [inspectedId],
-    { clearOnDepsChange: true },
+    { clearOnDepsChange: true, enabled: canReadActivity },
   );
 
   const reloadAll = useCallback(() => {
@@ -460,11 +466,11 @@ export function AgentsPage() {
   };
 
   const inspected = agents.data?.find((agent) => agent.id === inspectedId);
-  const pageActions = (
+  const pageActions = canManage ? (
     <Button appearance="primary" icon={<Add24Regular />} onClick={openCreate} disabled={connectionList.length === 0 || policyList.length === 0}>
       New agent
     </Button>
-  );
+  ) : undefined;
 
   return (
     <section className="page" aria-labelledby="agents-heading">
@@ -586,7 +592,7 @@ export function AgentsPage() {
                 >
                   Clear filters
                 </Button>
-              ) : connectionList.length > 0 && policyList.length > 0 ? (
+              ) : canManage && connectionList.length > 0 && policyList.length > 0 ? (
                 <Button appearance="primary" icon={<Add24Regular />} onClick={openCreate}>
                   New agent
                 </Button>
@@ -716,23 +722,27 @@ export function AgentsPage() {
                           <MenuPopover>
                             <MenuList>
                               <MenuItem onClick={() => setInspectedId(agent.id)}>View details</MenuItem>
-                              <MenuItem disabled={agent.status === 'revoked'} onClick={() => openEdit(agent)}>
-                                Edit
-                              </MenuItem>
-                              <MenuItem
-                                icon={<Key24Regular />}
-                                disabled={agent.status === 'revoked'}
-                                onClick={() => requestAction('rotate', agent)}
-                              >
-                                Rotate key
-                              </MenuItem>
-                              {agent.status === 'active' && (
+                              {canManage && (
+                                <MenuItem disabled={agent.status === 'revoked'} onClick={() => openEdit(agent)}>
+                                  Edit
+                                </MenuItem>
+                              )}
+                              {canManage && (
+                                <MenuItem
+                                  icon={<Key24Regular />}
+                                  disabled={agent.status === 'revoked'}
+                                  onClick={() => requestAction('rotate', agent)}
+                                >
+                                  Rotate key
+                                </MenuItem>
+                              )}
+                              {canChangeStatus && agent.status === 'active' && (
                                 <MenuItem onClick={() => requestAction('disable', agent)}>Disable</MenuItem>
                               )}
-                              {agent.status === 'disabled' && (
+                              {canChangeStatus && agent.status === 'disabled' && (
                                 <MenuItem onClick={() => requestAction('enable', agent)}>Enable</MenuItem>
                               )}
-                              {agent.status !== 'revoked' && (
+                              {canManage && agent.status !== 'revoked' && (
                                 <>
                                   <MenuDivider />
                                   <MenuItem className="danger-menu-item" onClick={() => requestAction('revoke', agent)}>
@@ -784,6 +794,9 @@ export function AgentsPage() {
               agent={inspected}
               toolTitles={toolByTitle}
               events={inspectorEvents}
+              canManage={canManage}
+              canChangeStatus={canChangeStatus}
+              canReadActivity={canReadActivity}
               onEdit={() => openEdit(inspected)}
               onAction={(kind) => requestAction(kind, inspected)}
             />
@@ -1376,12 +1389,18 @@ function AgentDetails({
   agent,
   toolTitles,
   events,
+  canManage,
+  canChangeStatus,
+  canReadActivity,
   onEdit,
   onAction,
 }: {
   agent: AgentView;
   toolTitles: Map<string, string>;
   events: AsyncState<AuditPageResponse>;
+  canManage: boolean;
+  canChangeStatus: boolean;
+  canReadActivity: boolean;
   onEdit: () => void;
   onAction: (kind: AgentAction['kind']) => void;
 }) {
@@ -1519,6 +1538,7 @@ function AgentDetails({
         )}
       </section>
 
+      {canReadActivity && (
       <section className="detail-section">
         <div className="section-heading-row">
           <h3 className="detail-section-title">Recent agent activity</h3>
@@ -1547,7 +1567,9 @@ function AgentDetails({
           </ul>
         ) : null}
       </section>
+      )}
 
+      {(canManage || canChangeStatus) && (
       <section className="detail-section detail-actions-section">
         <h3 className="detail-section-title">Manage agent</h3>
         {agent.status === 'revoked' && (
@@ -1559,35 +1581,40 @@ function AgentDetails({
           </div>
         )}
         <div className="detail-action-grid">
-          <Button appearance="secondary" size="small" onClick={onEdit} disabled={agent.status === 'revoked'}>
-            Edit
-          </Button>
-          <Button
-            appearance="secondary"
-            size="small"
-            icon={<Key24Regular />}
-            onClick={() => onAction('rotate')}
-            disabled={agent.status === 'revoked'}
-          >
-            Rotate key
-          </Button>
-          {agent.status === 'active' && (
+          {canManage && (
+            <Button appearance="secondary" size="small" onClick={onEdit} disabled={agent.status === 'revoked'}>
+              Edit
+            </Button>
+          )}
+          {canManage && (
+            <Button
+              appearance="secondary"
+              size="small"
+              icon={<Key24Regular />}
+              onClick={() => onAction('rotate')}
+              disabled={agent.status === 'revoked'}
+            >
+              Rotate key
+            </Button>
+          )}
+          {canChangeStatus && agent.status === 'active' && (
             <Button appearance="secondary" size="small" onClick={() => onAction('disable')}>
               Disable
             </Button>
           )}
-          {agent.status === 'disabled' && (
+          {canChangeStatus && agent.status === 'disabled' && (
             <Button appearance="secondary" size="small" onClick={() => onAction('enable')}>
               Enable
             </Button>
           )}
-          {agent.status !== 'revoked' && (
+          {canManage && agent.status !== 'revoked' && (
             <Button appearance="secondary" size="small" className="danger-button" onClick={() => onAction('revoke')}>
               Revoke
             </Button>
           )}
         </div>
       </section>
+      )}
     </div>
   );
 }

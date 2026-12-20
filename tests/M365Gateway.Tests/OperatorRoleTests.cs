@@ -102,9 +102,16 @@ public sealed class OperatorRoleTests : IDisposable
         using var operatorClient = ClientWith(_factory, ToolCatalog.MockTenantId, GatewayRoles.Operator);
         var agentId = await FirstAgentIdAsync(operatorClient);
 
+        // GET /session is readable by every admin role and reports the operator's own role.
+        using (var session = await operatorClient.GetAsync("/api/admin/session"))
+        {
+            Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+            using var identity = JsonDocument.Parse(await session.Content.ReadAsStringAsync());
+            Assert.Equal(GatewayRoles.Operator, identity.RootElement.GetProperty("role").GetString());
+        }
+
         var denied = new (HttpMethod Method, string Path, object? Body)[]
         {
-            (HttpMethod.Get, "/api/admin/session", null),
             (HttpMethod.Get, "/api/admin/overview", null),
             (HttpMethod.Get, "/api/admin/connections", null),
             (HttpMethod.Post, "/api/admin/connections", new { }),
