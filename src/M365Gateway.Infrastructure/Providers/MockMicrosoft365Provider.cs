@@ -66,6 +66,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_list_sharepoint_list_items" => ListSharePointListItems(dataset, identity, arguments),
             "m365_get_free_busy" => GetFreeBusy(identity, arguments),
             "m365_suggest_meeting_times" => SuggestMeetingTimes(identity, arguments),
+            "m365_create_meeting" => CreateMeeting(arguments, now),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -400,6 +401,21 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         {
             accepted = true,
             messageId = "mock-mail-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
+            submittedAt = now.ToString("O"),
+        });
+    }
+
+    /// <summary>AGW-TMO-006. Validates exactly as the Graph provider does, then returns a synthetic event identifier. Nothing is created.</summary>
+    private static JsonElement CreateMeeting(JsonElement args, DateTimeOffset now)
+    {
+        _ = MeetingArguments.Subject(args);
+        _ = MeetingArguments.Attendees(args);
+        _ = MeetingArguments.Window(args);
+        _ = MeetingArguments.BodyText(args);
+        return ToElement(new
+        {
+            accepted = true,
+            eventId = "mock-event-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
             submittedAt = now.ToString("O"),
         });
     }

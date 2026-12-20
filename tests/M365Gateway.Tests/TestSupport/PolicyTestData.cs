@@ -99,6 +99,8 @@ public static class PolicyTestData
 
     public static object Mail(params string[] to) => new { to, subject = "Policy fixture", body_text = "Synthetic policy fixture." };
 
+    public static object Meeting(params string[] attendees) => new { subject = "Policy fixture", attendees, start = "2027-01-10T09:00:00Z", end = "2027-01-10T09:30:00Z" };
+
     public static PolicyRule CalendarWeek() => new()
     {
         Id = "calendar-week",
@@ -194,6 +196,11 @@ public static class PolicyTestData
         Add("recipient with homoglyph domain is malformed", ToolContext("m365_send_email", Mail("alex@cont\u043Eso.example"), [internalOnly]), PolicyOutcome.Deny, "constraint_not_evaluable");
         Add("malformed recipient is not rescued by an unconstrained allow", ToolContext("m365_send_email", Mail("Alex <alex@contoso.example>"), [internalOnly, new PolicyRule { Id = "send-any", Effect = RuleEffect.Allow, Tools = ["m365_send_email"], Operations = [ToolOperation.Write] }]), PolicyOutcome.Deny, "constraint_not_evaluable");
         Add("recipient list above max is not satisfied", ToolContext("m365_send_email", Mail("alex@contoso.example", "sam@contoso.example"), [new PolicyRule { Id = "send-one", Effect = RuleEffect.Allow, Tools = ["m365_send_email"], Operations = [ToolOperation.Write], Constraints = new Dictionary<string, ArgumentConstraint> { ["to"] = new ArgumentConstraint { Domains = ["contoso.example"], Max = 1 } } }]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        // AGW-TMO-006: meeting attendees are a Recipients argument, so the same domain rule applies to them.
+        var attendeesInternal = new PolicyRule { Id = "meet-internal", Effect = RuleEffect.Allow, Tools = ["m365_create_meeting"], Operations = [ToolOperation.Write], Constraints = new Dictionary<string, ArgumentConstraint> { ["attendees"] = new ArgumentConstraint { Domains = ["contoso.example"] } } };
+        Add("meeting attendees inside the constrained domain are satisfied", ToolContext("m365_create_meeting", Meeting("ALEX@Contoso.example"), [attendeesInternal]), PolicyOutcome.Allow, "allowed", "meet-internal");
+        Add("meeting attendee outside the constrained domain is not satisfied", ToolContext("m365_create_meeting", Meeting("alex@contoso.example", "x@external.test"), [attendeesInternal]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("meeting attendee display-name form is malformed", ToolContext("m365_create_meeting", Meeting("Alex <alex@contoso.example>"), [attendeesInternal]), PolicyOutcome.Deny, "constraint_not_evaluable");
         Add("calendar span within maxDays", ToolContext("m365_list_calendar_events", new { start = "2026-12-18T00:00:00Z", end = "2026-12-25T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Allow, "allowed", "calendar-week");
         Add("calendar span one tick over maxDays", ToolContext("m365_list_calendar_events", new { start = "2026-12-18T00:00:00Z", end = "2026-12-25T00:00:00.0000001Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_satisfied");
         Add("calendar reversed span", ToolContext("m365_list_calendar_events", new { start = "2026-12-25T00:00:00Z", end = "2026-12-18T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_satisfied");

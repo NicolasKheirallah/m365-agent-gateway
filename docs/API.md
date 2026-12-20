@@ -116,7 +116,7 @@ fields, both from a closed vocabulary:
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
   `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` are `untrusted` / `tenant-content`. `m365_send_email` and
-  `m365_post_teams_message`, `m365_get_free_busy` and `m365_suggest_meeting_times` are `structured` / `service-metadata`.
+  `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times` and `m365_create_meeting` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
 whether text is safe. The label adds no filtering: it does not change, remove or redact any content,
@@ -169,7 +169,7 @@ Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_fi
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
 (the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below). Approval-gated write tools: `m365_send_email`,
-`m365_post_teams_message` (delegated modes only). There is no generic Graph request tool.
+`m365_post_teams_message`, `m365_create_meeting` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
@@ -227,7 +227,7 @@ Unverified: live tenant behavior, and whether Graph pages this list through `@od
 
 ### Scheduling tools
 
-`m365_get_free_busy` and `m365_suggest_meeting_times` are read-only and delegated only. Neither offers application mode. Neither creates, changes or sends anything: neither calls `POST /me/events`, and AGW-TMO-006 (meeting creation) is not implemented.
+`m365_get_free_busy` and `m365_suggest_meeting_times` are read-only and delegated only. Neither offers application mode. Neither creates, changes or sends anything: neither calls `POST /me/events`, Meeting creation is a separate, approval-gated tool (see "Meeting creation" below).
 
 | Tool | Arguments | Graph request | Delegated permission |
 |---|---|---|---|
@@ -240,6 +240,25 @@ Unverified: live tenant behavior, and whether Graph pages this list through `@od
 - Both tools are bounded before any Graph call: addresses are checked as email addresses, the window must be positive and at most 14 days, and out-of-range durations or counts are refused with `invalid_arguments`.
 - `Calendars.Read.Shared` is wider than `Calendars.ReadBasic`: Learn describes it as reading events in all calendars the user can access, including delegate and shared calendars. Learn lists it as the least privileged delegated permission for findMeetingTimes. That choice needs review.
 - Unverified: live tenant behavior, including whether the `Prefer` header yields UTC times in every response, the admin-consent status of both permissions, and the free/busy status names (the gateway lower-cases Graph's enum names without a fixed list).
+
+### Meeting creation (AGW-TMO-006)
+
+`m365_create_meeting` creates one calendar event with attendees through `POST /me/events` (Microsoft Learn,
+[Create event](https://learn.microsoft.com/en-us/graph/api/user-post-events)). It is a write. Every execution needs an
+unexpired, single-use human approval bound to the exact arguments. It is delegated only, with `Calendars.ReadWrite` as
+its only delegated permission, and it offers no application mode.
+
+| Argument | Rules |
+|---|---|
+| `subject` | Required, 1 to 200 characters |
+| `attendees` | Required, 1 to 10 email addresses. Checked against the global `Email:AllowedRecipientDomains` allowlist and against any policy recipient constraint on `attendees`, as `m365_send_email` checks `to` |
+| `start`, `end` | Required ISO 8601 date-times that carry an explicit offset (`Z` or `±HH:MM`). The event is sent in UTC. It must end after it starts and last 15 minutes to 24 hours |
+| `body_text` | Optional, 1 to 5000 characters, plain text only. HTML bodies, locations, online-meeting and notification fields are refused by the input schema |
+
+- Microsoft 365 sends an invitation to every attendee. Learn says that when an event includes attendees "the server sends invitations to all attendees" and that this "can't be configured". No online meeting is requested.
+- Graph is called once per approved execution and is never retried. A transient failure, such as a 5xx or a timeout, leaves the outcome unknown: the call is reported as `indeterminate`, the approval is recorded as Indeterminate, and an operator must check whether the event exists (AGW-APR-009). A non-transient failure, such as a 403, is reported as `provider_error`.
+- The result returns `accepted`, `eventId` (the Graph event identifier) and `submittedAt`. The subject, attendees and body are not returned.
+- Unverified: live behavior, the admin-consent status of `Calendars.ReadWrite`, and whether `POST /me/events` accepts the `UTC` time-zone name. Learn says `dateTimeTimeZone` can be any Windows-supported zone but that methods "might not support all" of them.
 
 ### Pagination
 

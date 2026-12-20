@@ -384,7 +384,7 @@ export function PoliciesPage() {
             <span aria-hidden="true">·</span>
             <span>{policyList.reduce((sum, policy) => sum + policy.assignedAgentCount, 0)} agent assignment{policyList.reduce((sum, policy) => sum + policy.assignedAgentCount, 0) === 1 ? '' : 's'}</span>
             <span aria-hidden="true">·</span>
-            <span>{toolList.length || 20} catalog tools in scope</span>
+            <span>{toolList.length || 21} catalog tools in scope</span>
           </>
         ) : undefined
       }

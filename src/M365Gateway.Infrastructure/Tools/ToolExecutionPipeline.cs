@@ -603,8 +603,9 @@ public sealed class ToolExecutionPipeline(
         reasonCode = "allowed";
 
         // 5b. Optional global outbound-recipient exact-domain allowlist, before rate limit and approval creation.
-        if (tool.Name == "m365_send_email" &&
-            !EmailRecipientPolicy.AllRecipientsAllowed(arguments, settings.Value.Email.AllowedRecipientDomains))
+        // Meeting attendees receive invitations, so the same global domain allowlist applies to them (AGW-TMO-006).
+        if (tool.Name is "m365_send_email" or "m365_create_meeting" &&
+            !EmailRecipientPolicy.AllRecipientsAllowed(arguments, settings.Value.Email.AllowedRecipientDomains, tool.Name == "m365_create_meeting" ? "attendees" : "to"))
         {
             policyDecision = "deny";
             reasonCode = "recipient_domain_not_allowed";

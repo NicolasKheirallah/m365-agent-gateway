@@ -461,6 +461,16 @@ Each scheduling tool uses one delegated permission and no application permission
 
 `Calendars.Read.Shared` reads events in every calendar the user can access, including delegate and shared calendars, so it is wider than `Calendars.ReadBasic`. Tenant or user consent for each permission must exist before an agent is assigned the tool. The gateway does not test that consent live.
 
+### Meeting creation permission (AGW-TMO-006)
+
+`m365_create_meeting` uses one delegated permission and no application permission. It is assigned to no existing agent or policy, so the permission is requested only for an agent an administrator assigns the tool to.
+
+| Delegated permission | Tool | Graph request | Delegated admin consent | Evidence |
+|---|---|---|---|---|
+| `Calendars.ReadWrite` | `m365_create_meeting` | `POST /me/events` | Not confirmed from the pages read | Microsoft Learn `user-post-events`: permission table lists `Calendars.ReadWrite` as the only permission for delegated work or school accounts, delegated personal Microsoft accounts and application; the page states that creating an event with attendees makes the server send invitations to all attendees |
+
+`Calendars.ReadWrite` is wider than the read permissions the scheduling tools use. It lets the signed-in user's calendar be changed, so each call is approval-gated, and attendees are subject to the global recipient allowlist. Tenant or user consent for `Calendars.ReadWrite` must exist before an agent is assigned the tool. The gateway does not test that consent live.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

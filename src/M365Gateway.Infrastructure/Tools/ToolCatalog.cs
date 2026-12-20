@@ -1161,6 +1161,55 @@ public static class ToolCatalog
             ],
             ExampleArguments = """{"attendees":["alex@contoso.example"],"start":"2026-12-21T00:00:00Z","end":"2026-12-22T00:00:00Z","duration_minutes":30,"max_suggestions":5}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_create_meeting",
+            Title = "Create calendar meeting (approval required)",
+            Description = "Creates a calendar event with 1 to 10 attendees in the signed-in user's default calendar, and Microsoft 365 sends an invitation to every attendee. No online meeting is created. The body is plain text only. Both times must carry an explicit UTC offset, and the meeting lasts 15 minutes to 24 hours. Every execution requires an unexpired, single-use human approval bound to the exact arguments. Delegated only; application-only mode is not supported.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "attendees": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": { "type": "string", "format": "email", "maxLength": 254, "pattern": "^[^\\s@]+@[^\\s@]+$" }
+                    },
+                    "start": { "type": "string", "format": "date-time" },
+                    "end": { "type": "string", "format": "date-time" },
+                    "body_text": { "type": "string", "minLength": 1, "maxLength": 5000 }
+                  },
+                  "required": ["subject", "attendees", "start", "end"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["accepted", "submittedAt"],
+                  "properties": {
+                    "accepted": { "type": "boolean" },
+                    "eventId": { "type": ["string", "null"] },
+                    "submittedAt": { "type": "string" }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Calendars.ReadWrite"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Write,
+            Risk = ToolRisk.High,
+            RequiresApproval = true,
+            RateLimitCategory = "write",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.StructuredServiceMetadata,
+            TimeoutSeconds = 20,
+            Constraints = [new ToolConstraintDescriptor("attendees", ToolConstraintType.Recipients)],
+            ExampleArguments = """{"subject":"Synthetic planning meeting","attendees":["alex.wilber@contoso.example"],"start":"2027-01-10T09:00:00Z","end":"2027-01-10T09:30:00Z","body_text":"Synthetic agenda. Replace with approved content before any live use."}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

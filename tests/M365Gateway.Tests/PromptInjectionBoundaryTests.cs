@@ -36,6 +36,7 @@ public sealed class PromptInjectionBoundaryTests
             ["m365_list_sharepoint_list_items"] = ToolContentTrust.UntrustedTenantContent,
             ["m365_get_free_busy"] = ToolContentTrust.StructuredServiceMetadata,
             ["m365_suggest_meeting_times"] = ToolContentTrust.StructuredServiceMetadata,
+            ["m365_create_meeting"] = ToolContentTrust.StructuredServiceMetadata,
         };
 
     [Fact]

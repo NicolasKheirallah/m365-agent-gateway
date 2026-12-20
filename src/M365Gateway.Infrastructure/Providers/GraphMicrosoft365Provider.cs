@@ -134,6 +134,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_list_sharepoint_list_items" => await ListSharePointListItemsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_get_free_busy" => await GetFreeBusyAsync(graph, baseUrl, arguments, cancellationToken),
                 "m365_suggest_meeting_times" => await SuggestMeetingTimesAsync(graph, arguments, cancellationToken),
+                "m365_create_meeting" => await CreateMeetingAsync(graph, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -431,6 +432,32 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         }, cancellationToken: ct);
         var now = DateTimeOffset.UtcNow;
         return ToElement(new { accepted = true, messageId = created?.Id, submittedAt = now.ToString("O", CultureInfo.InvariantCulture) });
+    }
+
+    /// <summary>
+    /// AGW-TMO-006. One <c>POST /me/events</c>, sent once and never retried. Microsoft 365 sends an invitation to every
+    /// attendee; no online meeting is requested. Times are sent in UTC with the zone named, and the body is plain text.
+    /// </summary>
+    private static async Task<JsonElement> CreateMeetingAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var subject = MeetingArguments.Subject(args);
+        var attendees = MeetingArguments.Attendees(args);
+        var (start, end) = MeetingArguments.Window(args);
+        var body = MeetingArguments.BodyText(args);
+        var created = await graph.Me.Events.PostAsync(new Event
+        {
+            Subject = subject,
+            Body = body is null ? null : new ItemBody { ContentType = BodyType.Text, Content = body },
+            Start = UtcTime(start),
+            End = UtcTime(end),
+            Attendees = attendees.Select(address => new Attendee
+            {
+                EmailAddress = new EmailAddress { Address = address },
+                Type = AttendeeType.Required,
+            }).ToList(),
+        }, cancellationToken: ct);
+        var now = DateTimeOffset.UtcNow;
+        return ToElement(new { accepted = true, eventId = created?.Id, submittedAt = now.ToString("O", CultureInfo.InvariantCulture) });
     }
 
     private async Task<JsonElement> FindPeopleAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)

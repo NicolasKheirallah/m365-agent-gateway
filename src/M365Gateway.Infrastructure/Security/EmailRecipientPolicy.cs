@@ -2,14 +2,17 @@ using System.Text.Json;
 
 namespace M365Gateway.Infrastructure.Security;
 
-/// <summary>Optional global exact-domain allowlist for m365_send_email recipients.</summary>
+/// <summary>
+/// Optional global exact-domain allowlist for outbound recipients: <c>to</c> of m365_send_email, and
+/// <c>attendees</c> of m365_create_meeting (AGW-TMO-006), since every attendee receives an invitation.
+/// </summary>
 public static class EmailRecipientPolicy
 {
-    public static bool AllRecipientsAllowed(JsonElement arguments, IReadOnlyCollection<string> allowedDomains)
+    public static bool AllRecipientsAllowed(JsonElement arguments, IReadOnlyCollection<string> allowedDomains, string recipientArgument = "to")
     {
         if (allowedDomains.Count == 0) return true;
         if (arguments.ValueKind != JsonValueKind.Object ||
-            !arguments.TryGetProperty("to", out var recipients) ||
+            !arguments.TryGetProperty(recipientArgument, out var recipients) ||
             recipients.ValueKind != JsonValueKind.Array)
         {
             return false;
