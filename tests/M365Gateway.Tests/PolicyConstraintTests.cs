@@ -51,6 +51,8 @@ public sealed class PolicyConstraintTests
             ["m365_list_team_channels"] = [("team_id", ToolConstraintType.Identifier, null)],
             ["m365_get_site"] = [("site_id", ToolConstraintType.Identifier, null)],
             ["m365_list_drives"] = [("site_id", ToolConstraintType.Identifier, null)],
+            ["m365_list_sharepoint_lists"] = [("site_id", ToolConstraintType.Identifier, null)],
+            ["m365_list_sharepoint_list_items"] = [("site_id", ToolConstraintType.Identifier, null), ("list_id", ToolConstraintType.Identifier, null)],
             ["m365_get_file_metadata"] = [("drive_id", ToolConstraintType.Identifier, null)],
             ["m365_list_calendar_events"] = [("start", ToolConstraintType.DateSpan, "end")],
         };

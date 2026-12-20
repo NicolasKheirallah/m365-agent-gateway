@@ -115,7 +115,7 @@ fields, both from a closed vocabulary:
   errors. A call that names no catalog tool has no label.
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
-  `m365_get_message_metadata` are `untrusted` / `tenant-content`. `m365_send_email` and
+  `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` are `untrusted` / `tenant-content`. `m365_send_email` and
   `m365_post_teams_message` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
@@ -152,7 +152,7 @@ code. Audit records never include arguments, message bodies, tokens, or raw Grap
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
-(the lookup tools, see "Lookup tools" below), and `m365_list_planner_tasks` (see "Planner tasks" below). Approval-gated write tools: `m365_send_email`,
+(the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below). Approval-gated write tools: `m365_send_email`,
 `m365_post_teams_message` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
@@ -194,10 +194,25 @@ Each result returns `id`, `title`, `planId`, `bucketId`, `percentComplete`, `pri
 
 Unverified: live tenant behavior, and whether Graph pages this list through `@odata.nextLink`. The synthetic mock returns the same shape from fixed data.
 
+### SharePoint lists and list items
+
+`m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` are read-only and delegated only. Each requests `Sites.Read.All`, and neither offers application mode nor declares `Sites.Selected` support, because Microsoft Learn does not document `Sites.Selected` for these endpoints.
+
+| Tool | Arguments | Graph request | Delegated permission |
+|---|---|---|---|
+| `m365_list_sharepoint_lists` | `site_id`, `top`, `cursor` | `GET /sites/{site-id}/lists` with `$select=id,name,displayName,webUrl`; no `$top` | `Sites.Read.All` |
+| `m365_list_sharepoint_list_items` | `site_id`, `list_id` (letters, digits and hyphens, up to 64 characters), `top`, `cursor` | `GET /sites/{site-id}/lists/{list-id}/items` with `$expand=fields`; no `$top` | `Sites.Read.All` |
+
+- Lists with the system facet are not returned. Learn documents that Graph hides them unless `system` is selected, and the tool also skips any list that carries the facet.
+- Item field values are user-written text and are labelled `untrusted` / `tenant-content`. Only scalar values are returned: text, numbers, booleans and null. Object-valued fields (people, lookups, attachments) and lists are dropped, as are field names that start with `_` or `@` and SharePoint system names (`ContentType`, `Author`, `Editor`, `Created`, `Modified` and similar). Each text value is cut at 256 characters, each item returns at most 25 fields, and `fieldsTruncated` is `true` when either limit removed something.
+- The system name list is a defensive filter taken from SharePoint built-in column names; it is not documented on a Learn page. Learn states that hidden columns and their values are not shown by default (`columnDefinition`, `hidden`).
+- Both tools return at most 500 items per call and page them locally, because Learn documents no `$top` for these requests.
+- Unverified: live tenant behavior, the admin-consent status of `Sites.Read.All`, and the exact field names returned for list columns. The response sanitizer removes keys named `body`, `content` or `attachments`, so a list column with one of those names is not returned.
+
 ### Pagination
 
 `m365_search_files`, `m365_search_sharepoint_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events`,
-`m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams`, `m365_list_team_channels` and `m365_list_planner_tasks` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
+`m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams`, `m365_list_team_channels`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
 (string, or `null` on the last page). To read the next page, repeat the same arguments and add `cursor`
 set to the previous `nextCursor`. The cursor is opaque and sealed by the gateway. It holds no Graph URL or
 skip token, is bound to the tool, the calling agent, tenant, user and the exact arguments (other than

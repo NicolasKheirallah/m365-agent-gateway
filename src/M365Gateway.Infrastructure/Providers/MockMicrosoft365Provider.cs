@@ -62,6 +62,8 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_list_joined_teams" => ListJoinedTeams(dataset, identity, arguments),
             "m365_list_team_channels" => ListTeamChannels(dataset, identity, arguments),
             "m365_list_planner_tasks" => ListPlannerTasks(dataset, identity, arguments),
+            "m365_list_sharepoint_lists" => ListSharePointLists(dataset, identity, arguments),
+            "m365_list_sharepoint_list_items" => ListSharePointListItems(dataset, identity, arguments),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -143,6 +145,41 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         var (page, nextCursor) = Page(identity, args, team.Channels, top);
         var channels = page.Select(c => new { id = c.Id, displayName = c.DisplayName, membershipType = c.MembershipType, isArchived = c.IsArchived }).ToArray();
         return ToElement(new { count = channels.Length, channels, nextCursor, hasMore = nextCursor is not null });
+    }
+
+    /// <summary>AGW-SPO-004. Synthetic SharePoint lists for one site, paged like the Graph provider.</summary>
+    private JsonElement ListSharePointLists(MockData.Dataset data, IdentityContext identity, JsonElement args)
+    {
+        var siteId = RequiredString(args, "site_id");
+        var top = OptionalTop(args, 10);
+        var matches = MockData.SharePointLists(data, siteId).OrderBy(l => l.Id, StringComparer.Ordinal).ToArray();
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var lists = page.Select(l => new { id = l.Id, name = l.Name, displayName = l.DisplayName, webUrl = l.WebUrl }).ToArray();
+        return ToElement(new { count = lists.Length, lists, nextCursor, hasMore = nextCursor is not null });
+    }
+
+    /// <summary>AGW-SPO-004. Synthetic list items, projected with the same rules as the Graph provider.</summary>
+    private JsonElement ListSharePointListItems(MockData.Dataset data, IdentityContext identity, JsonElement args)
+    {
+        var siteId = RequiredString(args, "site_id");
+        var listId = RequiredString(args, "list_id");
+        var top = OptionalTop(args, 10);
+        var matches = MockData.SharePointListItems(data, siteId, listId).OrderBy(i => i.Id, StringComparer.Ordinal).ToArray();
+        var (page, nextCursor) = Page(identity, args, matches, top);
+        var items = page.Select(i =>
+        {
+            var (fields, truncated) = ListItemFields.Project(i.Fields);
+            return (object)new
+            {
+                id = i.Id,
+                webUrl = i.WebUrl,
+                createdDateTime = i.CreatedDateTime.ToString("O"),
+                lastModifiedDateTime = i.LastModifiedDateTime.ToString("O"),
+                fieldsTruncated = truncated,
+                fields,
+            };
+        }).ToArray();
+        return ToElement(new { count = items.Length, items, nextCursor, hasMore = nextCursor is not null });
     }
 
     /// <summary>AGW-GRAPH-007. Synthetic Planner tasks, paged like the Graph provider, with only the declared fields.</summary>

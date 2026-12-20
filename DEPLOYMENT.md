@@ -373,6 +373,17 @@ test that consent live; treat the scope as unverified until a non-production ten
 
 Tenant or user consent for `Tasks.Read` must exist before an agent is assigned the tool. The gateway does not test that consent live.
 
+### SharePoint list permissions (AGW-SPO-004)
+
+`m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` each use one delegated permission and no application permission. An agent requests `Sites.Read.All` only when it is assigned one of these tools.
+
+| Delegated permission | Tool | Graph request | Delegated admin consent | Evidence |
+|---|---|---|---|---|
+| `Sites.Read.All` | `m365_list_sharepoint_lists` | `GET /sites/{site-id}/lists` | Not re-checked this session (the permissions reference page was not read in full) | Microsoft Learn `list-list`: delegated `Sites.Read.All`, higher `Sites.ReadWrite.All` |
+| `Sites.Read.All` | `m365_list_sharepoint_list_items` | `GET /sites/{site-id}/lists/{list-id}/items` | Not re-checked this session | Microsoft Learn `listitem-list`: delegated `Sites.Read.All`, higher `Sites.ReadWrite.All` |
+
+Neither tool offers application mode, and neither declares `Sites.Selected` support. Learn's `Sites.Selected` overview introduces list-level selected permissions, but the permission tables for these two endpoints do not list them. Tenant or user consent for `Sites.Read.All` must exist before an agent is assigned either tool. The gateway does not test that consent live.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

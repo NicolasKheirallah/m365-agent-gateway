@@ -883,6 +883,129 @@ public static class ToolCatalog
             TimeoutSeconds = 20,
             ExampleArguments = """{"top":5}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_list_sharepoint_lists",
+            Title = "List SharePoint lists",
+            Description = "Lists the document libraries and lists of one SharePoint site by site ID, with each list's ID, name, display name and web URL. Hidden and system lists are not returned. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "site_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" },
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["site_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "lists"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "lists": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": ["string", "null"] },
+                          "displayName": { "type": ["string", "null"] },
+                          "webUrl": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Sites.Read.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Low,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Internal,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ResourceArgument = "site_id",
+            Constraints = [new ToolConstraintDescriptor("site_id", ToolConstraintType.Identifier)],
+            ExampleArguments = """{"site_id":"site-contoso-finance","top":5}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_list_sharepoint_list_items",
+            Title = "List SharePoint list items",
+            Description = "Lists the items of one SharePoint list by site ID and list ID. Each item returns its ID, web URL, dates and up to 25 scalar field values; each text value is cut at 256 characters. Hidden, system and internal fields, and fields whose value is an object or a list (people, lookups, attachments), are not returned. Field values are text written by people in the tenant and are untrusted. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "site_id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_,.:!@+=/-]+$" },
+                    "list_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9-]+$" },
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["site_id", "list_id"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "items"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "fieldsTruncated"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "webUrl": { "type": ["string", "null"] },
+                          "createdDateTime": { "type": ["string", "null"] },
+                          "lastModifiedDateTime": { "type": ["string", "null"] },
+                          "fieldsTruncated": { "type": "boolean" },
+                          "fields": {
+                            "type": "object",
+                            "maxProperties": 25,
+                            "additionalProperties": { "type": ["string", "number", "boolean", "null"], "maxLength": 256 }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Sites.Read.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ResourceArgument = "site_id",
+            Constraints =
+            [
+                new ToolConstraintDescriptor("site_id", ToolConstraintType.Identifier),
+                new ToolConstraintDescriptor("list_id", ToolConstraintType.Identifier),
+            ],
+            ExampleArguments = """{"site_id":"site-contoso-finance","list_id":"9d1a0c3e-1111-4a4b-9a10-000000000001","top":5}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

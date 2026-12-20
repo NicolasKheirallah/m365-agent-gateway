@@ -28,6 +28,102 @@ internal static class MockData
         DateTimeOffset? StartDateTime, DateTimeOffset? DueDateTime, DateTimeOffset CreatedDateTime,
         DateTimeOffset? CompletedDateTime, bool HasDescription);
 
+    internal sealed record MockSharePointList(string Id, string Name, string DisplayName, string WebUrl);
+    internal sealed record MockListItem(string Id, string WebUrl, DateTimeOffset CreatedDateTime, DateTimeOffset LastModifiedDateTime, IReadOnlyDictionary<string, object?> Fields);
+
+    /// <summary>Synthetic SharePoint lists per site. Contoso's finance site has two lists and engineering has one; other tenants get one list.</summary>
+    public static MockSharePointList[] SharePointLists(Dataset data, string siteId)
+    {
+        if (!string.Equals(data.TenantId, ToolCatalog.MockTenantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return [new MockSharePointList($"list-{data.Prefix}-actions", "actions", "Action items", $"https://{data.Prefix}.sharepoint.example/sites/ops/Lists/actions")];
+        }
+
+        return siteId switch
+        {
+            "site-contoso-finance" =>
+            [
+                new MockSharePointList("9d1a0c3e-1111-4a4b-9a10-000000000001", "Vendors", "Vendors", "https://contoso.sharepoint.example/sites/finance/Lists/Vendors"),
+                new MockSharePointList("9d1a0c3e-1111-4a4b-9a10-000000000002", "Budget requests", "Budget requests", "https://contoso.sharepoint.example/sites/finance/Lists/Budget%20requests"),
+            ],
+            "site-contoso-engineering" =>
+            [
+                new MockSharePointList("9d1a0c3e-2222-4a4b-9a10-000000000001", "Risks", "Risks", "https://contoso.sharepoint.example/sites/engineering/Lists/Risks"),
+            ],
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// Synthetic items per list. The field names mirror SharePoint built-in and internal columns, including people-valued
+    /// and <c>_</c>-prefixed fields, so the synthetic path exercises the same projection as the Graph path.
+    /// </summary>
+    public static MockListItem[] SharePointListItems(Dataset data, string siteId, string listId)
+    {
+        var created = new DateTimeOffset(2026, 12, 10, 8, 0, 0, TimeSpan.Zero);
+        var modified = created.AddDays(1);
+        if (!string.Equals(data.TenantId, ToolCatalog.MockTenantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return listId == $"list-{data.Prefix}-actions"
+                ? [new MockListItem($"action-{data.Prefix}-1", $"https://{data.Prefix}.sharepoint.example/sites/ops/Lists/actions/DispForm.aspx?ID=1", created, modified, new Dictionary<string, object?> { ["Title"] = $"Onboard the {data.Prefix} tenant", ["_UIVersionString"] = "1.0" })]
+                : [];
+        }
+
+        return (siteId, listId) switch
+        {
+            ("site-contoso-finance", "9d1a0c3e-1111-4a4b-9a10-000000000001") =>
+            [
+                new MockListItem("1", "https://contoso.sharepoint.example/sites/finance/Lists/Vendors/DispForm.aspx?ID=1", created, modified, new Dictionary<string, object?>
+                {
+                    ["id"] = "1",
+                    ["Title"] = "Northwind Traders",
+                    ["Country"] = "Netherlands",
+                    ["Spend"] = 128500,
+                    ["Approved"] = true,
+                    ["Notes"] = "Renewal due in Q1",
+                    ["Author"] = new Dictionary<string, object?> { ["email"] = "owner@contoso.example" },
+                    ["Tags"] = new[] { "finance", "vendor" },
+                    ["ContentType"] = "Item",
+                    ["_UIVersionString"] = "3.0",
+                }),
+                new MockListItem("2", "https://contoso.sharepoint.example/sites/finance/Lists/Vendors/DispForm.aspx?ID=2", created, modified, new Dictionary<string, object?>
+                {
+                    ["id"] = "2",
+                    ["Title"] = "Fabrikam Logistics",
+                    ["Country"] = "Germany",
+                    ["Spend"] = 64200,
+                    ["Approved"] = false,
+                    ["Notes"] = null,
+                    ["Author"] = new Dictionary<string, object?> { ["email"] = "buyer@contoso.example" },
+                    ["ContentType"] = "Item",
+                    ["_UIVersionString"] = "1.0",
+                }),
+            ],
+            ("site-contoso-finance", "9d1a0c3e-1111-4a4b-9a10-000000000002") =>
+            [
+                new MockListItem("3", "https://contoso.sharepoint.example/sites/finance/Lists/Budget%20requests/DispForm.aspx?ID=3", created, modified, new Dictionary<string, object?>
+                {
+                    ["id"] = "3",
+                    ["Title"] = "Q1 contractor budget",
+                    ["Amount"] = 42000,
+                    ["Status"] = "Submitted",
+                    ["Author"] = new Dictionary<string, object?> { ["email"] = "requester@contoso.example" },
+                }),
+            ],
+            ("site-contoso-engineering", "9d1a0c3e-2222-4a4b-9a10-000000000001") =>
+            [
+                new MockListItem("4", "https://contoso.sharepoint.example/sites/engineering/Lists/Risks/DispForm.aspx?ID=4", created, modified, new Dictionary<string, object?>
+                {
+                    ["id"] = "4",
+                    ["Title"] = "Vendor lock-in on a shared service",
+                    ["Severity"] = "High",
+                    ["Author"] = new Dictionary<string, object?> { ["email"] = "architect@contoso.example" },
+                }),
+            ],
+            _ => [],
+        };
+    }
+
     /// <summary>Synthetic Planner tasks for the signed-in user. Contoso has a small planning board; other tenants get one task.</summary>
     public static MockPlannerTask[] PlannerTasks(Dataset data)
     {

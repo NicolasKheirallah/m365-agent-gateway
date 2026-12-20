@@ -78,6 +78,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         ["id", "subject", "sender", "receivedDateTime", "isRead", "importance", "hasAttachments", "conversationId"];
     private static readonly string[] SiteSelect = ["id", "name", "displayName", "webUrl", "description"];
     private static readonly string[] DriveSelect = ["id", "name", "driveType", "webUrl", "owner"];
+    private static readonly string[] ListSelect = ["id", "name", "displayName", "webUrl"];
     private static readonly string[] UserSelect = ["id", "displayName", "mail", "userPrincipalName"];
     private static readonly string[] ChannelSelect = ["id", "displayName", "membershipType", "isArchived"];
 
@@ -127,6 +128,8 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_list_joined_teams" => await ListJoinedTeamsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_list_team_channels" => await ListTeamChannelsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_list_planner_tasks" => await ListPlannerTasksAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_list_sharepoint_lists" => await ListSharePointListsAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_list_sharepoint_list_items" => await ListSharePointListItemsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -522,6 +525,90 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             nextCursor = nextOffset < channels.Count ? SealOffset(identity, args, nextOffset) : null,
             hasMore = nextOffset < channels.Count || incomplete,
         });
+    }
+
+    /// <summary>
+    /// AGW-SPO-004. Lists of one site through <c>GET /sites/{site-id}/lists</c>, with a narrow <c>$select</c> and no
+    /// <c>$top</c>, since Learn documents no <c>$top</c> for this request. Pages are followed and then paged locally.
+    /// Lists with the system facet are excluded: Graph hides them unless <c>system</c> is selected, and the filter here is a second check.
+    /// </summary>
+    private async Task<JsonElement> ListSharePointListsAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var siteId = RequiredPathId(args, "site_id");
+        var top = OptionalTop(args, 10);
+        var offset = LocalOffsetFor(identity, args);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/sites/" + siteId + "/lists";
+        var (lists, incomplete) = await CollectAsync<Microsoft.Graph.Models.List, ListCollectionResponse>(
+            token => graph.Sites[siteId].Lists.GetAsync(cfg => cfg.QueryParameters.Select = ListSelect, token),
+            (url, token) => graph.RequestAdapter.SendAsync(PageRequest(url), ListCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: token),
+            response => response.Value ?? new List<Microsoft.Graph.Models.List>(),
+            response => response.OdataNextLink,
+            graphBase,
+            expectedPath,
+            ct);
+        var visible = lists.Where(l => l.System is null).ToList();
+        var page = visible.Skip(offset).Take(top).Select(l => new
+        {
+            id = l.Id ?? string.Empty,
+            name = l.Name,
+            displayName = l.DisplayName,
+            webUrl = l.WebUrl,
+        }).ToArray();
+        var nextOffset = offset + page.Length;
+        return ToElement(new
+        {
+            count = page.Length,
+            lists = page,
+            nextCursor = nextOffset < visible.Count ? SealOffset(identity, args, nextOffset) : null,
+            hasMore = nextOffset < visible.Count || incomplete,
+        });
+    }
+
+    /// <summary>
+    /// AGW-SPO-004. Items of one list through <c>GET /sites/{site-id}/lists/{list-id}/items</c> with <c>$expand=fields</c>,
+    /// which Learn documents, and no <c>$top</c>. Pages are followed and then paged locally. Only the item identifiers,
+    /// dates and the projected field values leave the provider (see <see cref="ListItemFields"/>).
+    /// </summary>
+    private async Task<JsonElement> ListSharePointListItemsAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var siteId = RequiredPathId(args, "site_id");
+        var listId = RequiredPathId(args, "list_id");
+        var top = OptionalTop(args, 10);
+        var offset = LocalOffsetFor(identity, args);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/sites/" + siteId + "/lists/" + listId + "/items";
+        var (items, incomplete) = await CollectAsync<ListItem, ListItemCollectionResponse>(
+            token => graph.Sites[siteId].Lists[listId].Items.GetAsync(cfg => cfg.QueryParameters.Expand = ["fields"], token),
+            (url, token) => graph.RequestAdapter.SendAsync(PageRequest(url), ListItemCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: token),
+            response => response.Value ?? new List<ListItem>(),
+            response => response.OdataNextLink,
+            graphBase,
+            expectedPath,
+            ct);
+        var page = items.Skip(offset).Take(top).Select(ListItemSummary).ToArray();
+        var nextOffset = offset + page.Length;
+        return ToElement(new
+        {
+            count = page.Length,
+            items = page,
+            nextCursor = nextOffset < items.Count ? SealOffset(identity, args, nextOffset) : null,
+            hasMore = nextOffset < items.Count || incomplete,
+        });
+    }
+
+    private static object ListItemSummary(ListItem item)
+    {
+        var (fields, truncated) = ListItemFields.Project(item.Fields?.AdditionalData ?? new Dictionary<string, object>());
+        return new
+        {
+            id = item.Id ?? string.Empty,
+            webUrl = item.WebUrl,
+            createdDateTime = item.CreatedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+            lastModifiedDateTime = item.LastModifiedDateTime?.ToString("O", CultureInfo.InvariantCulture),
+            fieldsTruncated = truncated,
+            fields,
+        };
     }
 
     /// <summary>

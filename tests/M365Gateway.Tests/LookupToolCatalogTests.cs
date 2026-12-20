@@ -71,12 +71,13 @@ public sealed class LookupToolCatalogTests
     {
         // AGW-GRAPH-004 adds m365_search_sharepoint_files; see SharePointFileSearchTests.
         // AGW-GRAPH-007 adds m365_list_planner_tasks; see PlannerTaskCatalogTests.
-        Assert.Equal(16, ToolCatalog.All.Count);
+        // AGW-SPO-004 adds m365_list_sharepoint_lists and m365_list_sharepoint_list_items; see SharePointListCatalogTests.
+        Assert.Equal(18, ToolCatalog.All.Count);
         foreach (var name in OriginalTools.Concat(LookupTools).Append(SharePointSearchTool))
         {
             Assert.True(ToolCatalog.TryGet(name, out _), $"{name} is missing from the catalog.");
         }
-        Assert.Equal(OriginalTools.Length + LookupTools.Length + 2, ToolCatalog.Names.Count);
+        Assert.Equal(OriginalTools.Length + LookupTools.Length + 4, ToolCatalog.Names.Count);
     }
 
     [Fact]
