@@ -700,7 +700,7 @@ public sealed class DelegatedOAuthService(
     {
         configuration = null;
         var settings = options.Value.DelegatedOAuth;
-        if (!settings.Enabled)
+        if (!PreviewFeatures.IsEnabled(options.Value, PreviewFeature.DelegatedOAuth))
         {
             errorCode = "delegated_oauth_not_enabled";
             message = "Interactive delegated sign-in is not enabled for this gateway.";

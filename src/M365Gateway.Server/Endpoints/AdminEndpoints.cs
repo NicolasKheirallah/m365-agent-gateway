@@ -1530,7 +1530,7 @@ public static class AdminEndpoints
                 "Gateway:Concurrency:MaxInFlightPerAgent is zero (disabled). One authenticated agent can occupy an unbounded number of concurrent tool executions in this process, contending for database, provider and approval resources.",
                 "Set Gateway:Concurrency:MaxInFlightPerAgent to a bounded value (for example 4), monitor ledgers, and use a distributed gateway/limiter for multi-replica deployments."));
         }
-        if (environment.IsProduction() && settings.Value.DelegatedOAuth.Enabled &&
+        if (environment.IsProduction() && PreviewFeatures.IsEnabled(settings.Value, PreviewFeature.DelegatedOAuth) &&
             !settings.Value.DelegatedOAuth.AllowedUserObjectIds.Any(id => !string.IsNullOrWhiteSpace(id)))
         {
             // AGW-AUTH-007: this finding also reports active Mode A agents whose per-agent list is empty. Those agents
@@ -1736,7 +1736,7 @@ public static class AdminEndpoints
                 delegatedInteractiveSessions = new
                 {
                     implemented = true,
-                    enabled = settings.Value.DelegatedOAuth.Enabled,
+                    enabled = PreviewFeatures.IsEnabled(settings.Value, PreviewFeature.DelegatedOAuth),
                     redirectUriConfigured = Uri.TryCreate(settings.Value.DelegatedOAuth.RedirectUri, UriKind.Absolute, out _),
                     sessionTtlMinutes = settings.Value.DelegatedOAuth.SessionTtlMinutes,
                     activeSessions = activeDelegatedSessions,

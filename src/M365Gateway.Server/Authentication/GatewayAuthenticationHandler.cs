@@ -216,7 +216,7 @@ public sealed class GatewayAuthenticationHandler(
 
     private async Task<AuthenticateResult> AuthenticateDelegatedSessionAsync(string token)
     {
-        if (!settings.Value.DelegatedOAuth.Enabled)
+        if (!PreviewFeatures.IsEnabled(settings.Value, PreviewFeature.DelegatedOAuth))
         {
             return await RejectAsync("delegated_session_not_enabled", "delegated-session", "delegated-session");
         }

@@ -128,7 +128,7 @@ public static class GatewayConfigurationValidator
                 errors.Add($"Gateway:DeploymentMode is '{settings.DeploymentMode}', a development or demo mode that seeds synthetic tenant data and a mock connection. Set it to a production deployment mode, for example SingleNode, DockerSingleNode or KubernetesSingleNode.");
             }
 
-            if (settings.DelegatedOAuth.Enabled && !IsHttpsCallback(settings.DelegatedOAuth.RedirectUri))
+            if (PreviewFeatures.IsEnabled(settings, PreviewFeature.DelegatedOAuth) && !IsHttpsCallback(settings.DelegatedOAuth.RedirectUri))
             {
                 errors.Add("Gateway:DelegatedOAuth:RedirectUri must be an absolute HTTPS URL without credentials, query, or fragment in Production while Gateway:DelegatedOAuth:Enabled is true. Register the HTTPS callback on the gateway API app and set it here, or disable delegated OAuth.");
             }
@@ -143,12 +143,12 @@ public static class GatewayConfigurationValidator
             errors.Add("Gateway:Policy:Engine must be BuiltIn or Opa. Any other value denies every tool call; correct the value.");
         }
 
-        if (settings.DelegatedOAuth.Enabled && settings.DelegatedOAuth.SessionTtlMinutes is < 5 or > 1440)
+        if (PreviewFeatures.IsEnabled(settings, PreviewFeature.DelegatedOAuth) && settings.DelegatedOAuth.SessionTtlMinutes is < 5 or > 1440)
         {
             errors.Add("Gateway:DelegatedOAuth:SessionTtlMinutes must be between 5 and 1440 while delegated OAuth is enabled. Set a value in that range.");
         }
 
-        if (settings.DelegatedOAuth.Enabled && settings.DelegatedOAuth.AuthorizationRequestTtlMinutes is < 1 or > 30)
+        if (PreviewFeatures.IsEnabled(settings, PreviewFeature.DelegatedOAuth) && settings.DelegatedOAuth.AuthorizationRequestTtlMinutes is < 1 or > 30)
         {
             errors.Add("Gateway:DelegatedOAuth:AuthorizationRequestTtlMinutes must be between 1 and 30 while delegated OAuth is enabled. Set a value in that range.");
         }

@@ -37,12 +37,12 @@ public static class TenantCapabilityReport
 
     public static TenantCapabilityReportModel Build(GatewaySettings settings)
     {
-        var gates = new[]
-        {
-            new GateDefinition("Gateway:FileText:Enabled", settings.FileText.Enabled, tool => tool.RequiresFileTextEnabled),
-            new GateDefinition("Gateway:FileWrite:Enabled", settings.FileWrite.Enabled, tool => tool.RequiresFileWriteEnabled),
-            new GateDefinition("Gateway:MailBody:Enabled", settings.MailBody.Enabled, tool => tool.RequiresMailBodyEnabled),
-        };
+        var gates = PreviewFeatures.ToolFeatures
+            .Select(feature => new GateDefinition(
+                PreviewFeatures.ConfigurationKey(feature),
+                PreviewFeatures.IsEnabled(settings, feature),
+                tool => PreviewFeatures.RequiresFeature(tool, feature)))
+            .ToArray();
 
         var tools = ToolCatalog.All.Select(tool =>
         {

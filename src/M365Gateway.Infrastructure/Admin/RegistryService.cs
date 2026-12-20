@@ -468,7 +468,7 @@ public sealed partial class RegistryService(
         }
         if (!Guid.TryParse(draft.TenantId, out var tenantGuid) || tenantGuid == Guid.Empty) errors.Add("TenantId must be a valid Microsoft Entra tenant GUID.");
         if (!Guid.TryParse(draft.ClientId, out var clientGuid) || clientGuid == Guid.Empty) errors.Add("ClientId must be a valid Entra application (client) GUID.");
-        var delegatedEnabled = settings.Value.DelegatedOAuth.Enabled &&
+        var delegatedEnabled = PreviewFeatures.IsEnabled(settings.Value, PreviewFeature.DelegatedOAuth) &&
             Uri.TryCreate(settings.Value.DelegatedOAuth.RedirectUri, UriKind.Absolute, out _);
         if (draft.AuthenticationMode is not (AuthenticationMode.OnBehalfOf or AuthenticationMode.Application or AuthenticationMode.Delegated) ||
             (draft.AuthenticationMode == AuthenticationMode.Delegated && !delegatedEnabled))

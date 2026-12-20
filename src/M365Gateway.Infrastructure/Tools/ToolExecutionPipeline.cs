@@ -110,9 +110,7 @@ public sealed class ToolExecutionPipeline(
         foreach (var tool in ToolCatalog.All)
         {
             if (!agentTools.Contains(tool.Name)) continue;
-            if (tool.RequiresFileTextEnabled && !settings.Value.FileText.Enabled) continue;
-            if (tool.RequiresFileWriteEnabled && !settings.Value.FileWrite.Enabled) continue;
-            if (tool.RequiresMailBodyEnabled && !settings.Value.MailBody.Enabled) continue;
+            if (!PreviewFeatures.IsToolAvailable(settings.Value, tool)) continue;
             if (connection.UsesSitesSelected && !tool.SupportsSitesSelected) continue;
             if (!allowedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
             if (deniedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
@@ -534,20 +532,11 @@ public sealed class ToolExecutionPipeline(
         }
 
         // 4. Structural invariants that no policy document or rule can waive.
-        // AGW-SPO-005: the file-text tool is off until an administrator enables it. Refused before anything is read.
-        if (tool.RequiresFileTextEnabled && !settings.Value.FileText.Enabled)
+        // AGW-SPO-005, AGW-SPO-006, AGW-TMO-007: a tool whose preview feature is off is refused before anything is read and
+        // before any approval is created. The reason code names the first such feature (AGW-FND-008, PreviewFeatures).
+        if (PreviewFeatures.FirstDisabledFeature(settings.Value, tool) is { } disabledFeature)
         {
-            return await DenyPolicyAsync("file_text_disabled");
-        }
-        // AGW-SPO-006: the upload tool is off until an administrator enables it. Refused before any approval is created.
-        if (tool.RequiresFileWriteEnabled && !settings.Value.FileWrite.Enabled)
-        {
-            return await DenyPolicyAsync("file_write_disabled");
-        }
-        // AGW-TMO-007: the mail body tool is off until an administrator enables it. Refused before any approval is created.
-        if (tool.RequiresMailBodyEnabled && !settings.Value.MailBody.Enabled)
-        {
-            return await DenyPolicyAsync("mail_body_disabled");
+            return await DenyPolicyAsync(PreviewFeatures.DisabledReasonCode(disabledFeature));
         }
         var unsupportedReason = StructuralDenial(agent, connection, document, tool, agentTools, agentTenants);
         if (unsupportedReason is not null)
