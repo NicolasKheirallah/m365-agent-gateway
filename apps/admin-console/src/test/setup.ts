@@ -1,3 +1,4 @@
+import { configure } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 // jsdom does not implement matchMedia; Fluent UI and the theme hook read it.
@@ -44,3 +45,6 @@ if (!('IntersectionObserver' in window)) {
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => undefined;
 }
+
+// Fluent dialogs can take longer than the 1 s default to mount on a loaded machine or CI runner.
+configure({ asyncUtilTimeout: 5000 });

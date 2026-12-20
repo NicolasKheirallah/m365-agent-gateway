@@ -43,7 +43,7 @@ for (const asset of emittedAssets) {
   }
 }
 const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
-assert(emittedJsBytes <= 950 * 1024, `Admin JS budget exceeded: ${kib(emittedJsBytes)} > 950.0 KiB`);
+assert(emittedJsBytes <= 1000 * 1024, `Admin JS budget exceeded: ${kib(emittedJsBytes)} > 1000.0 KiB`);
 assert(emittedJsGzipBytes <= 350 * 1024, `Admin gzip JS budget exceeded: ${kib(emittedJsGzipBytes)} > 350.0 KiB`);
 assert(largestJsBytes <= 640 * 1024, `Largest admin JS chunk budget exceeded: ${kib(largestJsBytes)} > 640.0 KiB`);
 assert(emittedCssBytes <= 64 * 1024, `Admin CSS budget exceeded: ${kib(emittedCssBytes)} > 64.0 KiB`);

@@ -14,6 +14,11 @@ schemas, and behavior may change. This is **not** a production release.
   upgrading. The Helm chart gains `production.*` values and Compose mounts `secrets/keyring`. The
   security findings for the last two are removed, because that state can no longer occur.
 
+### Changed
+
+- Raised the admin console total JavaScript budget from 950 KiB to 1,000 KiB to fit the emergency controls and allowed-users screens. The other budgets are unchanged.
+
+### Added
 
 - Operator audit export API: `GET /api/admin/audit/export` (admin bearer) returns a bounded JSON
   attachment of audit metadata (max 5,000 newest matching events; same `agentId`/`tool`/
@@ -21,8 +26,6 @@ schemas, and behavior may change. This is **not** a production release.
   `totalMatching`, `exported`, `truncated` and `items`. Downloads are not WORM; credentials and
   tool arguments remain excluded. Integration test covers attachment headers, metadata counts,
   seeded event, and filter-to-zero (77 backend / 39 Security total). Activity console adds an Export JSON button using the current filters, authenticated blob download with server filename and status message. API client Vitest covers RFC 5987/5986 filename parsing precedence, bearer header, deferred object-URL cleanup/anchor removal and authenticated 401 rejection (22 Vitest total).
-
-### Added
 
 - Admin console emergency controls screen: administrators change the gateway freeze, read-only mode and disabled tools through `/api/admin/controls`, after a confirmation that lists the changes. Auditors see the same state read-only, a status banner appears on every console page, and a 409 version conflict reloads the server state without resubmitting. Vitest covers the save payload, auditor read-only, the 409 path, the banner and role gating; Playwright covers the read-only toggle and banner.
 
