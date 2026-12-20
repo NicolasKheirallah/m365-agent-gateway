@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Graph;
 using Microsoft.Graph.Me.SendMail;
 using Microsoft.Graph.Search.Query;
+using Microsoft.Graph.Me.Calendar.GetSchedule;
+using Microsoft.Graph.Me.FindMeetingTimes;
 using Microsoft.Graph.Models;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Authentication;
@@ -130,6 +132,8 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_list_planner_tasks" => await ListPlannerTasksAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_list_sharepoint_lists" => await ListSharePointListsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_list_sharepoint_list_items" => await ListSharePointListItemsAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_get_free_busy" => await GetFreeBusyAsync(graph, baseUrl, arguments, cancellationToken),
+                "m365_suggest_meeting_times" => await SuggestMeetingTimesAsync(graph, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -525,6 +529,160 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             nextCursor = nextOffset < channels.Count ? SealOffset(identity, args, nextOffset) : null,
             hasMore = nextOffset < channels.Count || incomplete,
         });
+    }
+
+    /// <summary>Most time blocks returned for one schedule. A longer schedule is returned with <c>itemsTruncated</c> set.</summary>
+    private const int MaxBlocksPerSchedule = 100;
+
+    /// <summary>Most characters of the availability view returned. Two weeks at 30-minute intervals is 672 characters.</summary>
+    private const int MaxAvailabilityViewLength = 1000;
+
+    /// <summary>Asks Graph for times in UTC, so every returned time can be read without a time zone conversion.</summary>
+    private const string UtcPreference = "outlook.timezone=\"UTC\"";
+
+    /// <summary>
+    /// AGW-TMO-005. Availability through <c>POST /me/calendar/getSchedule</c>, which Learn lists for least privileged
+    /// delegated <c>Calendars.ReadBasic</c>. Only each block's status and UTC start and end leave the provider; subjects
+    /// and locations are never copied. A schedule that Graph reports as failed, or with a time that is not in UTC, is
+    /// returned as <c>unavailable</c>, never as free time.
+    /// </summary>
+    private static async Task<JsonElement> GetFreeBusyAsync(GraphServiceClient graph, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var addresses = SchedulingArguments.Addresses(args, "addresses");
+        var (start, end) = SchedulingArguments.Window(args);
+        // The body is written here with Learn's camelCase names. The generated request body serializes these
+        // properties in PascalCase, which Learn does not document for getSchedule.
+        var json = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schedules = addresses,
+            startTime = new { dateTime = UtcText(start), timeZone = "UTC" },
+            endTime = new { dateTime = UtcText(end), timeZone = "UTC" },
+            availabilityViewInterval = 30,
+        });
+        var request = new RequestInformation
+        {
+            HttpMethod = Method.POST,
+            URI = new Uri(baseUrl.TrimEnd('/') + "/me/calendar/getSchedule"),
+        };
+        request.Headers.Add("Prefer", UtcPreference);
+        request.SetStreamContent(new MemoryStream(json), "application/json");
+        var response = await graph.RequestAdapter.SendAsync(request, GetSchedulePostResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: ct);
+        var schedules = (response?.Value ?? []).Select(FreeBusySchedule).ToArray();
+        return ToElement(new { count = schedules.Length, schedules });
+    }
+
+    private static object FreeBusySchedule(ScheduleInformation info)
+    {
+        var address = info.ScheduleId ?? string.Empty;
+        if (info.Error is not null) return UnavailableSchedule(address);
+
+        var blocks = new List<(string Status, DateTimeOffset Start, DateTimeOffset End)>();
+        foreach (var item in info.ScheduleItems ?? [])
+        {
+            if (!TryUtc(item.Start, out var start) || !TryUtc(item.End, out var end)) return UnavailableSchedule(address);
+            blocks.Add((item.Status is { } status ? FreeBusyName(status) : "unknown", start, end));
+        }
+
+        var view = info.AvailabilityView;
+        return new
+        {
+            address,
+            status = "ok",
+            availabilityView = view is null ? null : view[..Math.Min(view.Length, MaxAvailabilityViewLength)],
+            items = blocks.Take(MaxBlocksPerSchedule).Select(b => new { status = b.Status, start = IsoUtc(b.Start), end = IsoUtc(b.End) }).ToArray(),
+            itemsTruncated = blocks.Count > MaxBlocksPerSchedule,
+        };
+    }
+
+    private static object UnavailableSchedule(string address) => new
+    {
+        address,
+        status = "unavailable",
+        availabilityView = (string?)null,
+        items = Array.Empty<object>(),
+        itemsTruncated = false,
+    };
+
+    /// <summary>
+    /// AGW-TMO-005. Suggested times through <c>POST /me/findMeetingTimes</c>, which Learn lists for least privileged
+    /// delegated <c>Calendars.Read.Shared</c> and no application permission. The request asks only for suggested times, so
+    /// no event is created. Locations, suggestion reasons and the empty-result text are not returned. A suggestion whose
+    /// time is not in UTC is dropped rather than guessed.
+    /// </summary>
+    private static async Task<JsonElement> SuggestMeetingTimesAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var attendees = SchedulingArguments.Addresses(args, "attendees");
+        var (start, end) = SchedulingArguments.Window(args);
+        var durationMinutes = SchedulingArguments.BoundedInt(args, "duration_minutes", 30, 15, 480);
+        var maxSuggestions = SchedulingArguments.BoundedInt(args, "max_suggestions", 5, 1, 10);
+        var body = new FindMeetingTimesPostRequestBody
+        {
+            Attendees = attendees.Select(address => new AttendeeBase
+            {
+                Type = AttendeeType.Required,
+                EmailAddress = new EmailAddress { Address = address },
+            }).ToList(),
+            MeetingDuration = TimeSpan.FromMinutes(durationMinutes),
+            MaxCandidates = maxSuggestions,
+            MinimumAttendeePercentage = 100,
+            ReturnSuggestionReasons = false,
+            TimeConstraint = new TimeConstraint
+            {
+                ActivityDomain = ActivityDomain.Work,
+                TimeSlots = [new TimeSlot { Start = UtcTime(start), End = UtcTime(end) }],
+            },
+        };
+        var result = await graph.Me.FindMeetingTimes.PostAsync(body, cfg => cfg.Headers.Add("Prefer", UtcPreference), cancellationToken: ct);
+
+        var suggestions = new List<object>();
+        foreach (var suggestion in result?.MeetingTimeSuggestions ?? [])
+        {
+            if (suggestions.Count == maxSuggestions) break;
+            var slot = suggestion.MeetingTimeSlot;
+            if (slot is null || !TryUtc(slot.Start, out var slotStart) || !TryUtc(slot.End, out var slotEnd)) continue;
+            suggestions.Add(new
+            {
+                order = suggestion.Order,
+                confidence = suggestion.Confidence,
+                start = IsoUtc(slotStart),
+                end = IsoUtc(slotEnd),
+                organizerAvailability = suggestion.OrganizerAvailability is { } organizer ? FreeBusyName(organizer) : null,
+                attendeeAvailability = (suggestion.AttendeeAvailability ?? []).Select(a => new
+                {
+                    address = a.Attendee?.EmailAddress?.Address ?? string.Empty,
+                    availability = a.Availability is { } availability ? FreeBusyName(availability) : null,
+                }).ToArray(),
+            });
+        }
+        return ToElement(new { count = suggestions.Count, hasSuggestions = suggestions.Count > 0, suggestions });
+    }
+
+    private static DateTimeTimeZone UtcTime(DateTimeOffset value) => new()
+    {
+        DateTime = UtcText(value),
+        TimeZone = "UTC",
+    };
+
+    private static string UtcText(DateTimeOffset value) =>
+        value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>Reads a Graph date-time that is explicitly in UTC. Any other zone, or a missing one, is not trusted.</summary>
+    private static bool TryUtc(DateTimeTimeZone? value, out DateTimeOffset result)
+    {
+        result = default;
+        return value?.DateTime is { } text
+            && string.Equals(value.TimeZone, "UTC", StringComparison.OrdinalIgnoreCase)
+            && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out result);
+    }
+
+    private static string IsoUtc(DateTimeOffset value) =>
+        value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH':'mm':'ss'Z'", CultureInfo.InvariantCulture);
+
+    /// <summary>Graph's free/busy enum as a camel-cased name, so <c>WorkingElsewhere</c> becomes <c>workingElsewhere</c>.</summary>
+    private static string FreeBusyName(FreeBusyStatus status)
+    {
+        var name = status.ToString();
+        return char.ToLowerInvariant(name[0]) + name[1..];
     }
 
     /// <summary>

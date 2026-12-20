@@ -384,6 +384,17 @@ Tenant or user consent for `Tasks.Read` must exist before an agent is assigned t
 
 Neither tool offers application mode, and neither declares `Sites.Selected` support. Learn's `Sites.Selected` overview introduces list-level selected permissions, but the permission tables for these two endpoints do not list them. Tenant or user consent for `Sites.Read.All` must exist before an agent is assigned either tool. The gateway does not test that consent live.
 
+### Scheduling permissions (AGW-TMO-005)
+
+Each scheduling tool uses one delegated permission and no application permission. An agent requests the permission only when it is assigned the tool.
+
+| Delegated permission | Tool | Graph request | Delegated admin consent | Evidence |
+|---|---|---|---|---|
+| `Calendars.ReadBasic` | `m365_get_free_busy` | `POST /me/calendar/getSchedule` | No (Microsoft Learn permissions reference) | Microsoft Learn `calendar-getschedule`: least privileged delegated `Calendars.ReadBasic`; higher `Calendars.Read`, `Calendars.ReadWrite` |
+| `Calendars.Read.Shared` | `m365_suggest_meeting_times` | `POST /me/findMeetingTimes` | No (Microsoft Learn permissions reference) | Microsoft Learn `user-findmeetingtimes`: least privileged delegated `Calendars.Read.Shared`; higher `Calendars.ReadWrite.Shared`; application permission not supported; personal Microsoft accounts not supported |
+
+`Calendars.Read.Shared` reads events in every calendar the user can access, including delegate and shared calendars, so it is wider than `Calendars.ReadBasic`. Tenant or user consent for each permission must exist before an agent is assigned the tool. The gateway does not test that consent live.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

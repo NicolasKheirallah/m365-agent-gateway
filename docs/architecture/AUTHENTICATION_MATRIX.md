@@ -59,7 +59,8 @@ gateway must enforce beyond the tool allowlist.
 | Directory | People lookup (AGW-GRAPH-006, `m365_find_people`) | `GET /users` with `$search` on `displayName` (ConsistencyLevel eventual) | A, B | `User.ReadBasic.All` | Not offered | No / — | v1.0 GA | Result cap of 25 per page | No |
 | Teams | Joined teams and channels (AGW-TMO-004) | `GET /me/joinedTeams`, `GET /teams/{id}/channels` | A, B | `Team.ReadBasic.All`, `Channel.ReadBasic.All` | Not offered | No / — | v1.0 GA | — | No |
 | Outlook | Create draft (AGW-TMO-003) | `POST /me/messages` | A, B | `Mail.ReadWrite` | Not offered | No / — | v1.0 GA | Recipient constraints | Policy-selectable (requester confirmation) |
-| Outlook | Free/busy (AGW-TMO-005) | `POST /me/calendar/getSchedule` | A, B | `Calendars.ReadBasic` (verify; full `Calendars.Read` may be listed) | Not offered | No / — | v1.0 GA | Range cap | No |
+| Outlook | Free/busy (AGW-TMO-005) | `POST /me/calendar/getSchedule` | A, B | `Calendars.ReadBasic` | Not offered | No / — | v1.0 GA | 14-day window, 10 addresses | No |
+| Outlook | Meeting time suggestions (AGW-TMO-005) | `POST /me/findMeetingTimes` | A, B | `Calendars.Read.Shared` | Not offered | No / — | v1.0 GA | 14-day window, 10 attendees | No |
 | Outlook | Create meeting (AGW-TMO-006) | `POST /me/events` | A, B | `Calendars.ReadWrite` | Not offered | No / — | v1.0 GA | Attendee domain constraints | Always |
 | Planner | Read tasks (AGW-GRAPH-007) | `GET /me/planner/tasks` | A, B | `Tasks.Read` | Not offered | No / — | v1.0 GA (not in 21Vianet) | — | No |
 | SharePoint | Lists and items (AGW-SPO-004) | `GET /sites/{id}/lists/{id}/items` | A, B, C | `Sites.Read.All` | `Sites.Read.All` or `Sites.Selected` | No / Yes | v1.0 GA | Site allowlist | No |

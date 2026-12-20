@@ -116,7 +116,7 @@ fields, both from a closed vocabulary:
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
   `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` are `untrusted` / `tenant-content`. `m365_send_email` and
-  `m365_post_teams_message` are `structured` / `service-metadata`.
+  `m365_post_teams_message`, `m365_get_free_busy` and `m365_suggest_meeting_times` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
 whether text is safe. The label adds no filtering: it does not change, remove or redact any content,
@@ -152,7 +152,7 @@ code. Audit records never include arguments, message bodies, tokens, or raw Grap
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
-(the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below). Approval-gated write tools: `m365_send_email`,
+(the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below). Approval-gated write tools: `m365_send_email`,
 `m365_post_teams_message` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
@@ -208,6 +208,22 @@ Unverified: live tenant behavior, and whether Graph pages this list through `@od
 - The system name list is a defensive filter taken from SharePoint built-in column names; it is not documented on a Learn page. Learn states that hidden columns and their values are not shown by default (`columnDefinition`, `hidden`).
 - Both tools return at most 500 items per call and page them locally, because Learn documents no `$top` for these requests.
 - Unverified: live tenant behavior, the admin-consent status of `Sites.Read.All`, and the exact field names returned for list columns. The response sanitizer removes keys named `body`, `content` or `attachments`, so a list column with one of those names is not returned.
+
+### Scheduling tools
+
+`m365_get_free_busy` and `m365_suggest_meeting_times` are read-only and delegated only. Neither offers application mode. Neither creates, changes or sends anything: neither calls `POST /me/events`, and AGW-TMO-006 (meeting creation) is not implemented.
+
+| Tool | Arguments | Graph request | Delegated permission |
+|---|---|---|---|
+| `m365_get_free_busy` | `addresses` (1 to 10 email addresses), `start`, `end` (a UTC window of at most 14 days) | `POST /me/calendar/getSchedule` with `startTime` and `endTime` in UTC, `availabilityViewInterval` 30 and `Prefer: outlook.timezone="UTC"` | `Calendars.ReadBasic` |
+| `m365_suggest_meeting_times` | `attendees` (1 to 10 email addresses), `start`, `end` (a UTC window of at most 14 days), `duration_minutes` (15 to 480, default 30), `max_suggestions` (1 to 10, default 5) | `POST /me/findMeetingTimes` with one required attendee per address, `minimumAttendeePercentage` 100, `returnSuggestionReasons` false, the work activity domain and the window as one time slot | `Calendars.Read.Shared` |
+
+- Each schedule returns `status` (`ok` or `unavailable`), the availability view string Graph returns, and up to 100 time blocks (`itemsTruncated` is `true` when there are more). A block has only its status and UTC start and end. Subjects, locations, bodies and attendee details of events are never returned.
+- A schedule that Graph reports with an error, or with a time that is not in UTC, is `unavailable`. It is never reported as free.
+- Suggestions return up to `max_suggestions` times, each with `order`, `confidence`, UTC `start` and `end`, the organizer's availability and each attendee's availability. Locations, suggestion reasons and the empty-result text are not returned. A suggestion whose time is not in UTC is dropped.
+- Both tools are bounded before any Graph call: addresses are checked as email addresses, the window must be positive and at most 14 days, and out-of-range durations or counts are refused with `invalid_arguments`.
+- `Calendars.Read.Shared` is wider than `Calendars.ReadBasic`: Learn describes it as reading events in all calendars the user can access, including delegate and shared calendars. Learn lists it as the least privileged delegated permission for findMeetingTimes. That choice needs review.
+- Unverified: live tenant behavior, including whether the `Prefer` header yields UTC times in every response, the admin-consent status of both permissions, and the free/busy status names (the gateway lower-cases Graph's enum names without a fixed list).
 
 ### Pagination
 

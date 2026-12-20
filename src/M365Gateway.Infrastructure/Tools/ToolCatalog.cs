@@ -1006,6 +1006,161 @@ public static class ToolCatalog
             ],
             ExampleArguments = """{"site_id":"site-contoso-finance","list_id":"9d1a0c3e-1111-4a4b-9a10-000000000001","top":5}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_get_free_busy",
+            Title = "Get free/busy for people",
+            Description = "Returns the free, busy, tentative and out-of-office time blocks of up to 10 email addresses within one UTC window of up to 14 days. Returns only each block's status and times: no subject, location, body or attendee details of any event. A schedule that cannot be read is reported as unavailable, never as free. Read only; it never creates or changes an event.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "addresses": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": { "type": "string", "minLength": 3, "maxLength": 254, "pattern": "^[^\\s@]+@[^\\s@]+$" }
+                    },
+                    "start": { "type": "string", "format": "date-time" },
+                    "end": { "type": "string", "format": "date-time" }
+                  },
+                  "required": ["addresses", "start", "end"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "schedules"],
+                  "properties": {
+                    "count": { "type": "integer", "minimum": 0 },
+                    "schedules": {
+                      "type": "array",
+                      "maxItems": 10,
+                      "items": {
+                        "type": "object",
+                        "required": ["address", "status", "items", "itemsTruncated"],
+                        "properties": {
+                          "address": { "type": "string", "maxLength": 254 },
+                          "status": { "type": "string", "enum": ["ok", "unavailable"] },
+                          "availabilityView": { "type": ["string", "null"], "maxLength": 1000 },
+                          "items": {
+                            "type": "array",
+                            "maxItems": 100,
+                            "items": {
+                              "type": "object",
+                              "required": ["status", "start", "end"],
+                              "properties": {
+                                "status": { "type": "string", "maxLength": 32 },
+                                "start": { "type": "string" },
+                                "end": { "type": "string" }
+                              }
+                            }
+                          },
+                          "itemsTruncated": { "type": "boolean" }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Calendars.ReadBasic"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.StructuredServiceMetadata,
+            TimeoutSeconds = 20,
+            Constraints =
+            [
+                new ToolConstraintDescriptor("addresses", ToolConstraintType.Recipients),
+                new ToolConstraintDescriptor("start", ToolConstraintType.DateSpan, EndArgument: "end"),
+            ],
+            ExampleArguments = """{"addresses":["alex@contoso.example"],"start":"2026-12-21T00:00:00Z","end":"2026-12-22T00:00:00Z"}""",
+        },
+        new ToolDefinition
+        {
+            Name = "m365_suggest_meeting_times",
+            Title = "Suggest meeting times",
+            Description = "Suggests up to 10 meeting times, within one UTC window of up to 14 days, that suit the given attendees, with each attendee's availability for each time. Returns only times, order, confidence and availability: no locations, reasons, subjects or event details. It only suggests times. It never creates a meeting, sends an invitation or changes a calendar.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "attendees": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "items": { "type": "string", "minLength": 3, "maxLength": 254, "pattern": "^[^\\s@]+@[^\\s@]+$" }
+                    },
+                    "start": { "type": "string", "format": "date-time" },
+                    "end": { "type": "string", "format": "date-time" },
+                    "duration_minutes": { "type": "integer", "minimum": 15, "maximum": 480, "default": 30 },
+                    "max_suggestions": { "type": "integer", "minimum": 1, "maximum": 10, "default": 5 }
+                  },
+                  "required": ["attendees", "start", "end"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "hasSuggestions", "suggestions"],
+                  "properties": {
+                    "count": { "type": "integer", "minimum": 0 },
+                    "hasSuggestions": { "type": "boolean" },
+                    "suggestions": {
+                      "type": "array",
+                      "maxItems": 10,
+                      "items": {
+                        "type": "object",
+                        "required": ["order", "start", "end"],
+                        "properties": {
+                          "order": { "type": ["integer", "null"] },
+                          "confidence": { "type": ["number", "null"] },
+                          "start": { "type": "string" },
+                          "end": { "type": "string" },
+                          "organizerAvailability": { "type": ["string", "null"], "maxLength": 32 },
+                          "attendeeAvailability": {
+                            "type": "array",
+                            "maxItems": 10,
+                            "items": {
+                              "type": "object",
+                              "required": ["address", "availability"],
+                              "properties": {
+                                "address": { "type": "string", "maxLength": 254 },
+                                "availability": { "type": ["string", "null"], "maxLength": 32 }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Calendars.Read.Shared"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.StructuredServiceMetadata,
+            TimeoutSeconds = 20,
+            Constraints =
+            [
+                new ToolConstraintDescriptor("attendees", ToolConstraintType.Recipients),
+                new ToolConstraintDescriptor("start", ToolConstraintType.DateSpan, EndArgument: "end"),
+            ],
+            ExampleArguments = """{"attendees":["alex@contoso.example"],"start":"2026-12-21T00:00:00Z","end":"2026-12-22T00:00:00Z","duration_minutes":30,"max_suggestions":5}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

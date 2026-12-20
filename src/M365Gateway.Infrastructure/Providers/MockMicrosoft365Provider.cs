@@ -64,6 +64,8 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_list_planner_tasks" => ListPlannerTasks(dataset, identity, arguments),
             "m365_list_sharepoint_lists" => ListSharePointLists(dataset, identity, arguments),
             "m365_list_sharepoint_list_items" => ListSharePointListItems(dataset, identity, arguments),
+            "m365_get_free_busy" => GetFreeBusy(identity, arguments),
+            "m365_suggest_meeting_times" => SuggestMeetingTimes(identity, arguments),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -146,6 +148,54 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         var channels = page.Select(c => new { id = c.Id, displayName = c.DisplayName, membershipType = c.MembershipType, isArchived = c.IsArchived }).ToArray();
         return ToElement(new { count = channels.Length, channels, nextCursor, hasMore = nextCursor is not null });
     }
+
+    /// <summary>
+    /// AGW-TMO-005. Synthetic availability: one busy hour at 09:00 UTC on the first day of the window, when it fits.
+    /// Every address gets the same block, which is enough to exercise the output contract.
+    /// </summary>
+    private JsonElement GetFreeBusy(IdentityContext identity, JsonElement args)
+    {
+        var addresses = SchedulingArguments.Addresses(args, "addresses");
+        var (start, end) = SchedulingArguments.Window(args);
+        var block = new DateTimeOffset(start.UtcDateTime.Date.AddHours(9), TimeSpan.Zero);
+        var fits = block >= start && block.AddHours(1) <= end;
+        var schedules = addresses.Select(address =>
+        {
+            object[] items = fits ? new object[] { new { status = "busy", start = IsoUtc(block), end = IsoUtc(block.AddHours(1)) } } : Array.Empty<object>();
+            return new { address, status = "ok", availabilityView = (string?)null, items, itemsTruncated = false };
+        }).ToArray();
+        return ToElement(new { count = schedules.Length, schedules });
+    }
+
+    /// <summary>
+    /// AGW-TMO-005. Synthetic suggestions at 15:00 UTC on the first and second days of the window, when they fit. The
+    /// response has the same shape as the Graph path and carries no locations or reasons.
+    /// </summary>
+    private JsonElement SuggestMeetingTimes(IdentityContext identity, JsonElement args)
+    {
+        var attendees = SchedulingArguments.Addresses(args, "attendees");
+        var (start, end) = SchedulingArguments.Window(args);
+        var duration = SchedulingArguments.BoundedInt(args, "duration_minutes", 30, 15, 480);
+        var maxSuggestions = SchedulingArguments.BoundedInt(args, "max_suggestions", 5, 1, 10);
+        var suggestions = new[] { 0, 1 }
+            .Select(day => new DateTimeOffset(start.UtcDateTime.Date.AddDays(day).AddHours(15), TimeSpan.Zero))
+            .Where(candidate => candidate >= start && candidate.AddMinutes(duration) <= end)
+            .Take(maxSuggestions)
+            .Select((candidate, index) => (object)new
+            {
+                order = index + 1,
+                confidence = 80.0,
+                start = IsoUtc(candidate),
+                end = IsoUtc(candidate.AddMinutes(duration)),
+                organizerAvailability = "free",
+                attendeeAvailability = attendees.Select(address => new { address, availability = "free" }).ToArray(),
+            })
+            .ToArray();
+        return ToElement(new { count = suggestions.Length, hasSuggestions = suggestions.Length > 0, suggestions });
+    }
+
+    private static string IsoUtc(DateTimeOffset value) =>
+        value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH':'mm':'ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>AGW-SPO-004. Synthetic SharePoint lists for one site, paged like the Graph provider.</summary>
     private JsonElement ListSharePointLists(MockData.Dataset data, IdentityContext identity, JsonElement args)
