@@ -427,6 +427,13 @@ on-behalf-of tokens.
 - **The OpenAPI document is internal.** `GET /api/admin/openapi.json` describes every admin route and its request shape. Serve it only to administrators; do not publish it outside the organization, because it maps the full admin surface.
 - **It is generated from the running build,** so it matches the deployed version. Regenerate client code from the document of the version you deploy.
 
+## Console accessibility under Windows high contrast (AGW-UX-002)
+
+- **What is automated.** `apps/admin-console/e2e/forced-colors.spec.ts` runs the console with Playwright's `forcedColors: 'active'` emulation. It checks that the focus outline, sidebar status dots, selected table rows, severity tiles, the Fluent buttons, badges and switches, and banner styles remain drawn, that warning banners differ from information banners, and that axe reports no WCAG A or AA violation on the main views.
+- **What emulation does not prove.** Emulation applies Chromium's forced-colors rules on macOS. It does not show how Windows renders its own high contrast themes (White, Black, and the custom themes), how Edge or Firefox on Windows paints system colours, or how a real screen reader announces the views.
+- **Manual check before you rely on it for a Windows customer.** On Windows 11, turn on a High contrast theme (Settings > Accessibility > Contrast themes), open the console in Edge, and confirm on each main view: the focus ring, the selected agent row, the severity tiles, the sidebar status dot, the warning and danger banners, badges and the emergency-control switches are all visible; text is readable; nothing relies on colour alone. Record the Windows build and theme with the result.
+- **Not in scope of this change.** Hard-coded colours in `styles.css` and the Fluent token migration (AGW-UX-001) are unchanged.
+
 ## Incident response (high level)
 
 1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.

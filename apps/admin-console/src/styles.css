@@ -4391,8 +4391,16 @@ textarea.mono-input,
   .help-section .shortcut-list > div { align-items: flex-start; flex-direction: column; }
 }
 
+/* AGW-UX-002. Forced colors remove background tints and box shadows, so each cue below draws a system-colour outline or border. */
 @media (forced-colors: active) {
   .selectable-item.selected, .nav-link.active { outline: 2px solid Highlight; outline-offset: -2px; forced-color-adjust: auto; }
+  .status-dot { outline: 2px solid CanvasText; outline-offset: 1px; }
+  .status-dot.synthetic { background: CanvasText; }
+  .data-table tr.row-selected > * { outline: 2px solid Highlight; outline-offset: -2px; }
+  .severity-count { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .context-bar { border-width: 2px; }
+  .context-warning { border-style: dashed; }
+  .context-danger { border-width: 3px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
