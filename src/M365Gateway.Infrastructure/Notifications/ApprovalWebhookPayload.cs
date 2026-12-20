@@ -15,6 +15,14 @@ namespace M365Gateway.Infrastructure.Notifications;
 /// </summary>
 public static class ApprovalWebhookPayload
 {
+    /// <summary>The event name for a notification kind. The generic body and the X-Gateway-Event header both carry it.</summary>
+    public static string EventName(ApprovalNotificationKind kind) => kind switch
+    {
+        ApprovalNotificationKind.Requested => "approval.requested",
+        ApprovalNotificationKind.Escalated => "approval.escalated",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown approval notification kind."),
+    };
+
     public static byte[] Build(ApprovalNotification notification, string format)
     {
         if (format == ApprovalWebhookSettings.TeamsWorkflowFormat)
@@ -25,7 +33,7 @@ public static class ApprovalWebhookPayload
         // requiredApprovals is added only for a two-approver request, so the default body is unchanged.
         var body = new Dictionary<string, object?>
         {
-            ["event"] = "approval.requested",
+            ["event"] = EventName(notification.Kind),
             ["approvalId"] = notification.ApprovalId,
             ["toolName"] = notification.ToolName,
             ["agentName"] = notification.AgentName,
@@ -68,7 +76,7 @@ public static class ApprovalWebhookPayload
                 new JsonObject
                 {
                     ["type"] = "TextBlock",
-                    ["text"] = "Approval requested: " + n.ToolName,
+                    ["text"] = (n.Kind == ApprovalNotificationKind.Escalated ? "Approval still pending: " : "Approval requested: ") + n.ToolName,
                     ["weight"] = "Bolder",
                     ["wrap"] = true,
                 },

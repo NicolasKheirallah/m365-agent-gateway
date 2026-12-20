@@ -225,6 +225,9 @@ namespace M365Gateway.Infrastructure.Migrations
                     b.Property<string>("DecisionComment")
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("EscalatedAt")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("ExpiresAt")
                         .HasColumnType("INTEGER");
 

@@ -294,6 +294,14 @@ public static class GatewayConfigurationValidator
     // AGW-APR-004. Messages name the setting. They never include the URL or the secret.
     private static void AddApprovalWebhookErrors(ApprovalWebhookSettings webhook, List<string> errors)
     {
+        if (webhook.EscalateAfterMinutes is not null && !webhook.Enabled)
+        {
+            errors.Add("Gateway:ApprovalWebhook:EscalateAfterMinutes needs Gateway:ApprovalWebhook:Enabled=true, because escalation is sent only through the webhook. Remove the setting or enable the webhook.");
+        }
+        if (webhook.EscalateAfterMinutes is { } escalateAfter && (escalateAfter < 1 || escalateAfter > 10080))
+        {
+            errors.Add("Gateway:ApprovalWebhook:EscalateAfterMinutes must be between 1 and 10080 minutes (one week). Set a value in that range.");
+        }
         if (!webhook.Enabled) return;
 
         if (!IsValidApprovalWebhookUrl(webhook.Url, webhook.AllowPrivateAddresses))

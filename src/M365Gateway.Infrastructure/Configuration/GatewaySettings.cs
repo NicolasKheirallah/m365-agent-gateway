@@ -168,6 +168,12 @@ public sealed class ApprovalWebhookSettings
     public int MaxAttempts { get; set; } = 3;
     /// <summary>Bounded in-memory queue. When full, new notifications are dropped and counted, never blocking a tool call.</summary>
     public int QueueCapacity { get; set; } = 256;
+    /// <summary>
+    /// AGW-APR-007. Minutes a request may stay pending before one escalation notice is sent through this webhook. Null (the
+    /// default) turns escalation off. 1 to 10080 (one week). It needs the webhook to be enabled. Escalation only notifies:
+    /// it does not change the request, its approvers or its decision rules.
+    /// </summary>
+    public int? EscalateAfterMinutes { get; set; }
 }
 
 /// <summary>

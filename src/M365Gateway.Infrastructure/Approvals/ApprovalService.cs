@@ -13,6 +13,7 @@ using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Infrastructure.Observability;
 using M365Gateway.Infrastructure.Security;
+using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Infrastructure.Approvals;
 
@@ -659,6 +660,92 @@ public sealed class ApprovalService(
             await transaction.CommitAsync(ct);
             return count;
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// AGW-APR-007. Queues at most one escalation notice for each pending request that has waited longer than the
+    /// configured interval and has not yet expired. Notification only: the request's status, approvers, approval count and
+    /// decision rules are not read or changed here, and nothing is delegated. EscalatedAt records the notice, so each
+    /// request is escalated once, including across replicas. Each notice is queued only after its transaction commits.
+    /// Returns the number of notices queued.
+    /// </summary>
+    public async Task<int> EscalateDueAsync(CancellationToken cancellationToken)
+    {
+        var webhook = settings.Value.ApprovalWebhook;
+        if (!notifications.Enabled || webhook.EscalateAfterMinutes is not { } intervalMinutes) return 0;
+
+        var escalated = await audit.ExecuteSerializedAsync(async ct =>
+        {
+            var now = timeProvider.GetUtcNow();
+            var cutoff = now.AddMinutes(-intervalMinutes);
+            var due = await db.Approvals.AsNoTracking()
+                .Where(a => a.Status == ApprovalStatus.Pending && a.EscalatedAt == null && a.CreatedAt <= cutoff && a.ExpiresAt > now)
+                .Select(a => new { a.Id, a.AgentId, a.ToolName, a.ExpiresAt, a.RequiredApprovals, a.TenantId, a.UserObjectId, a.PolicyId, a.PolicyVersion })
+                .ToListAsync(ct);
+            var marked = new List<(string Id, string AgentId, string ToolName, DateTimeOffset ExpiresAt, int RequiredApprovals)>();
+            if (due.Count == 0) return marked;
+
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            foreach (var item in due)
+            {
+                var updated = await db.Approvals
+                    .Where(a => a.Id == item.Id && a.Status == ApprovalStatus.Pending && a.EscalatedAt == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.EscalatedAt, (DateTimeOffset?)now), ct);
+                if (updated != 1) continue;
+
+                marked.Add((item.Id, item.AgentId, item.ToolName, item.ExpiresAt, item.RequiredApprovals));
+                await audit.AppendAsync(new AuditDraft
+                {
+                    EventType = "approval.escalated",
+                    ActorType = "System",
+                    ActorId = "approval-escalation-worker",
+                    AgentId = item.AgentId,
+                    TenantId = item.TenantId,
+                    UserObjectId = item.UserObjectId,
+                    ToolName = item.ToolName,
+                    Operation = "write",
+                    PolicyId = item.PolicyId,
+                    PolicyVersion = item.PolicyVersion,
+                    ApprovalId = item.Id,
+                    Outcome = "escalated",
+                    ReasonCode = "approval_escalated",
+                    Metadata = new Dictionary<string, string>
+                    {
+                        ["intervalMinutes"] = intervalMinutes.ToString(CultureInfo.InvariantCulture),
+                    },
+                }, ct);
+            }
+            await transaction.CommitAsync(ct);
+            return marked;
+        }, cancellationToken);
+
+        foreach (var item in escalated)
+        {
+            try
+            {
+                var agentName = await db.Agents.AsNoTracking()
+                    .Where(a => a.Id == item.AgentId)
+                    .Select(a => a.Name)
+                    .FirstOrDefaultAsync(cancellationToken) ?? item.AgentId;
+                var risk = ToolCatalog.TryGet(item.ToolName, out var definition)
+                    ? definition.Risk.ToString().ToLowerInvariant()
+                    : "unknown";
+                notifications.TryEnqueue(new ApprovalNotification(
+                    item.Id,
+                    item.ToolName,
+                    agentName,
+                    risk,
+                    item.ExpiresAt,
+                    settings.Value.PublicBaseUrl.TrimEnd('/') + "/admin/approvals",
+                    item.RequiredApprovals,
+                    ApprovalNotificationKind.Escalated));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not queue the escalation notification for approval {ApprovalId}.", item.Id);
+            }
+        }
+        return escalated.Count;
     }
 
     public async Task<ApprovalDetails?> GetDetailsAsync(string approvalId, CancellationToken cancellationToken)

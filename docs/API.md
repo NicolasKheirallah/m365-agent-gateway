@@ -896,6 +896,7 @@ messages. Environment variables use `__`, for example `Gateway__ApprovalWebhook_
 | `TimeoutSeconds` | `5` | Per attempt, 1 to 30 |
 | `MaxAttempts` | `3` | Attempts per notification, 1 to 5 |
 | `QueueCapacity` | `256` | Pending notifications, 1 to 10000. When full, new notifications are dropped and counted |
+| `EscalateAfterMinutes` | none | Optional escalation (AGW-APR-007). Minutes a request may stay pending before one escalation notice is sent, 1 to 10080. Needs `Enabled` |
 
 **Generic body.** Only these fields are sent:
 
@@ -905,6 +906,13 @@ messages. Environment variables use `__`, for example `Gateway__ApprovalWebhook_
 
 Tool arguments, recipients, message content, tokens and the requesting user's identity are never included. `risk` is the
 tool's risk level (`low`, `medium`, `high`, `critical`), or `unknown`.
+
+**Escalation (AGW-APR-007).** Set `EscalateAfterMinutes` (`Gateway__ApprovalWebhook__EscalateAfterMinutes`) to have one more
+notice sent for a request that is still pending after that many minutes. The notice uses the same webhook and the same body,
+with `"event":"approval.escalated"`. It is sent once per request and never for a request that has expired or been decided.
+It changes nothing about the request: its status, approvers, required approval count and decision rules are the same, and no
+approval is delegated. Each escalation is recorded in the audit log as `approval.escalated`. Notices are queued in memory as the
+first notice is, so a notice not yet delivered when the process restarts is not sent again.
 
 **Teams body (`teamsWorkflow`).** An Adaptive Card message in the envelope Microsoft documents for Workflows webhooks: `type`
 `message`, and `attachments[0]` with `contentType` `application/vnd.microsoft.card.adaptive`. The card shows the same fields as
@@ -916,7 +924,7 @@ page. Microsoft states that Office 365 connector webhooks were retired in May 20
 | Header | Value |
 |---|---|
 | `Content-Type` | `application/json` |
-| `X-Gateway-Event` | `approval.requested` |
+| `X-Gateway-Event` | `approval.requested`, or `approval.escalated` for an escalation notice |
 | `X-Gateway-Delivery` | Random GUID, the same on every retry of one notification. Use it to deduplicate |
 | `X-Gateway-Timestamp` | Unix seconds when this attempt was sent |
 | `X-Gateway-Signature` | `sha256=` followed by lowercase hex HMAC-SHA256 of the bytes `timestamp + "." + raw body`, keyed with `Secret` |

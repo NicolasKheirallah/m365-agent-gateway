@@ -41,7 +41,7 @@ public sealed class ApprovalWebhookSender(
             Content = new ByteArrayContent(body),
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        request.Headers.Add("X-Gateway-Event", "approval.requested");
+        request.Headers.Add("X-Gateway-Event", ApprovalWebhookPayload.EventName(notification.Kind));
         request.Headers.Add("X-Gateway-Delivery", deliveryId.ToString("D"));
         request.Headers.Add("X-Gateway-Timestamp", timestamp);
         request.Headers.Add("X-Gateway-Signature", ApprovalWebhookPayload.Signature(webhook.Secret!, timestamp, body));

@@ -42,6 +42,26 @@ public sealed class ApprovalExpiryWorker(
                     // A failed sweep never makes an approval usable: approve/consume paths enforce expiry.
                     logger.LogError("Approval expiry sweep failed ({ErrorType}); overdue requests remain non-approvable.", ex.GetType().Name);
                 }
+
+                // AGW-APR-007: one escalation notice per long-pending request. Notification only; a failure here changes no approval.
+                try
+                {
+                    using var scope = scopeFactory.CreateScope();
+                    var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+                    var escalated = await approvals.EscalateDueAsync(stoppingToken);
+                    if (escalated > 0)
+                    {
+                        logger.LogInformation("Approval escalation queued {EscalatedCount} notification(s).", escalated);
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError("Approval escalation sweep failed ({ErrorType}); the affected requests are unchanged.", ex.GetType().Name);
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

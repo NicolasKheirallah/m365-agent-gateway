@@ -5,11 +5,13 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using M365Gateway.Core.Auth;
 using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Approvals;
+using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Tests.TestSupport;
@@ -389,5 +391,131 @@ public sealed class ApprovalWebhookTests
             WebhookAddressPolicy.ResolveAllowedAsync("localhost", allowPrivate: false, CancellationToken.None));
         var allowed = await WebhookAddressPolicy.ResolveAllowedAsync("localhost", allowPrivate: true, CancellationToken.None);
         Assert.NotEmpty(allowed);
+    }
+
+    // AGW-APR-007. Escalation is a notification through the same webhook, sent at most once per pending request after a
+    // configured interval. It changes nothing about the request: its status, approvers, approval count and decision rules
+    // are the same before and after, and nothing is delegated.
+
+    private const string EscalateAfterKey = "Gateway:ApprovalWebhook:EscalateAfterMinutes";
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Escalation_is_off_unless_an_interval_is_configured()
+    {
+        using var handler = new ScriptedWebhookHandler((_, _) => Status(HttpStatusCode.OK));
+        using var factory = CreateFactory(handler);
+        using var scope = factory.Services.CreateScope();
+        var (id, _) = await CreatePendingAsync(scope.ServiceProvider, "escalate-off", ArgumentsJson);
+        factory.Clock.Advance(TimeSpan.FromMinutes(14));
+
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        Assert.Equal(0, await approvals.EscalateDueAsync(CancellationToken.None));
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        Assert.Null((await db.Approvals.AsNoTracking().FirstAsync(a => a.Id == id)).EscalatedAt);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_pending_request_escalates_once_after_its_interval_with_the_escalated_event()
+    {
+        using var handler = new ScriptedWebhookHandler((_, _) => Status(HttpStatusCode.OK));
+        using var factory = CreateFactory(handler, new Dictionary<string, string?> { [EscalateAfterKey] = "10" });
+        using var scope = factory.Services.CreateScope();
+        var (id, _) = await CreatePendingAsync(scope.ServiceProvider, "escalate-once", ArgumentsJson);
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(0, await approvals.EscalateDueAsync(CancellationToken.None));
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal(1, await approvals.EscalateDueAsync(CancellationToken.None));
+        Assert.Equal(0, await approvals.EscalateDueAsync(CancellationToken.None));
+
+        await WaitForRequestsAsync(handler, 2);
+        await Task.Delay(300);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal("approval.requested", handler.Requests[0].Headers["X-Gateway-Event"]);
+        Assert.Equal("approval.escalated", handler.Requests[1].Headers["X-Gateway-Event"]);
+        var body = JsonDocument.Parse(handler.Requests[1].Body).RootElement;
+        Assert.Equal("approval.escalated", body.GetProperty("event").GetString());
+        Assert.Equal(id, body.GetProperty("approvalId").GetString());
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task A_request_past_its_expiry_is_not_escalated()
+    {
+        using var handler = new ScriptedWebhookHandler((_, _) => Status(HttpStatusCode.OK));
+        using var factory = CreateFactory(handler, new Dictionary<string, string?> { [EscalateAfterKey] = "10" });
+        using var scope = factory.Services.CreateScope();
+        await CreatePendingAsync(scope.ServiceProvider, "escalate-expired", ArgumentsJson);
+        factory.Clock.Advance(TimeSpan.FromMinutes(16));
+
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        Assert.Equal(0, await approvals.EscalateDueAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Escalation_changes_no_status_approver_or_decision_rule()
+    {
+        using var handler = new ScriptedWebhookHandler((_, _) => Status(HttpStatusCode.OK));
+        using var factory = CreateFactory(handler, new Dictionary<string, string?> { [EscalateAfterKey] = "10" });
+        using var scope = factory.Services.CreateScope();
+        var (id, _) = await CreatePendingAsync(scope.ServiceProvider, "escalate-decision", ArgumentsJson);
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var approvals = scope.ServiceProvider.GetRequiredService<ApprovalService>();
+        var before = await db.Approvals.AsNoTracking().FirstAsync(a => a.Id == id);
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Equal(1, await approvals.EscalateDueAsync(CancellationToken.None));
+
+        var after = await db.Approvals.AsNoTracking().FirstAsync(a => a.Id == id);
+        Assert.NotNull(after.EscalatedAt);
+        Assert.Equal(before.Status, after.Status);
+        Assert.Equal(before.RequiredApprovals, after.RequiredApprovals);
+        Assert.Equal(before.FirstApprovedBy, after.FirstApprovedBy);
+        Assert.Equal(before.DecidedAt, after.DecidedAt);
+        Assert.Equal(before.DecidedBy, after.DecidedBy);
+        Assert.True(await db.AuditEvents.AnyAsync(e => e.EventType == "approval.escalated"));
+
+        // The ordinary decision path still decides the request. Escalation neither adds an approver nor removes a check.
+        var decided = await approvals.ApproveAsync(id, "escalation-approver-admin", null, "escalation-decide", CancellationToken.None);
+        Assert.True(decided.Success, decided.ReasonCode);
+    }
+
+    [Fact]
+    public void Escalated_body_has_the_requested_fields_and_only_the_event_differs()
+    {
+        var requested = new ApprovalNotification(
+            "approval-escalation-body", "m365_send_email", "Escalation agent", "high",
+            DateTimeOffset.Parse("2027-01-01T00:00:00Z", CultureInfo.InvariantCulture),
+            "https://gateway.example.test/admin/approvals");
+        var escalated = requested with { Kind = ApprovalNotificationKind.Escalated };
+
+        var requestedBody = JsonNode.Parse(ApprovalWebhookPayload.Build(requested, ApprovalWebhookSettings.GenericFormat))!.AsObject();
+        var escalatedBody = JsonNode.Parse(ApprovalWebhookPayload.Build(escalated, ApprovalWebhookSettings.GenericFormat))!.AsObject();
+
+        Assert.Equal("approval.requested", requestedBody["event"]!.GetValue<string>());
+        Assert.Equal("approval.escalated", escalatedBody["event"]!.GetValue<string>());
+        Assert.Equal(
+            requestedBody.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal),
+            escalatedBody.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Escalated_teams_card_says_the_request_is_still_pending()
+    {
+        var escalated = new ApprovalNotification(
+            "approval-escalation-card", "m365_send_email", "Escalation agent", "high",
+            DateTimeOffset.Parse("2027-01-01T00:00:00Z", CultureInfo.InvariantCulture),
+            "https://gateway.example.test/admin/approvals",
+            1,
+            ApprovalNotificationKind.Escalated);
+
+        var text = Encoding.UTF8.GetString(ApprovalWebhookPayload.Build(escalated, ApprovalWebhookSettings.TeamsWorkflowFormat));
+        Assert.Contains("Approval still pending: m365_send_email", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Approval requested:", text, StringComparison.Ordinal);
     }
 }

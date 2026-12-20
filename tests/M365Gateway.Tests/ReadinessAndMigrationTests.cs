@@ -62,7 +62,7 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Equal(17, applied.Length);
+                Assert.Equal(18, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
                 Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
                 Assert.EndsWith("_M1EmergencyControlsAndAgentCredentials", applied[2]);
@@ -80,6 +80,7 @@ public sealed class ReadinessAndMigrationTests
                 Assert.EndsWith("_AddRegistryVersionTriggers", applied[14]);
                 Assert.EndsWith("_AddAuditUserObjectDigest", applied[15]);
                 Assert.EndsWith("_AddAgentPrivateKeyJwt", applied[16]);
+                Assert.EndsWith("_AddApprovalEscalation", applied[17]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -294,19 +295,20 @@ public sealed class ReadinessAndMigrationTests
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.EndsWith("_AddAgentKeyExpiry", applied[^13]);
-                Assert.EndsWith("_AddConnectionSitesSelected", applied[^12]);
-                Assert.EndsWith("_AddPolicyScenarios", applied[^11]);
-                Assert.EndsWith("_AddPolicyChangeReview", applied[^10]);
-                Assert.EndsWith("_AddAgentCallQuotas", applied[^9]);
-                Assert.EndsWith("_AddApprovalReconciliation", applied[^8]);
-                Assert.EndsWith("_AddAuditCheckpoints", applied[^7]);
-                Assert.EndsWith("_AddAuditSiemCursors", applied[^6]);
-                Assert.EndsWith("_AddTwoApproverRequirement", applied[^5]);
-                Assert.EndsWith("_AddAgentOwnerObjectIds", applied[^4]);
-                Assert.EndsWith("_AddRegistryVersionTriggers", applied[^3]);
-                Assert.EndsWith("_AddAuditUserObjectDigest", applied[^2]);
-                Assert.EndsWith("_AddAgentPrivateKeyJwt", applied[^1]);
+                Assert.EndsWith("_AddAgentKeyExpiry", applied[^14]);
+                Assert.EndsWith("_AddConnectionSitesSelected", applied[^13]);
+                Assert.EndsWith("_AddPolicyScenarios", applied[^12]);
+                Assert.EndsWith("_AddPolicyChangeReview", applied[^11]);
+                Assert.EndsWith("_AddAgentCallQuotas", applied[^10]);
+                Assert.EndsWith("_AddApprovalReconciliation", applied[^9]);
+                Assert.EndsWith("_AddAuditCheckpoints", applied[^8]);
+                Assert.EndsWith("_AddAuditSiemCursors", applied[^7]);
+                Assert.EndsWith("_AddTwoApproverRequirement", applied[^6]);
+                Assert.EndsWith("_AddAgentOwnerObjectIds", applied[^5]);
+                Assert.EndsWith("_AddRegistryVersionTriggers", applied[^4]);
+                Assert.EndsWith("_AddAuditUserObjectDigest", applied[^3]);
+                Assert.EndsWith("_AddAgentPrivateKeyJwt", applied[^2]);
+                Assert.EndsWith("_AddApprovalEscalation", applied[^1]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())

@@ -351,4 +351,19 @@ public sealed class GatewayConfigurationValidatorTests
         });
         AssertSingleError(errors, "Gateway:ApprovalWebhook:" + property);
     }
+
+    [Fact]
+    public void Escalation_requires_an_enabled_webhook_and_an_interval_within_one_week()
+    {
+        Assert.Contains(
+            Validate(s => s.ApprovalWebhook.EscalateAfterMinutes = 10),
+            error => error.Contains("EscalateAfterMinutes", StringComparison.Ordinal));
+        Assert.Empty(Validate(s => { EnableWebhook(s); s.ApprovalWebhook.EscalateAfterMinutes = 10080; }));
+        Assert.Contains(
+            Validate(s => { EnableWebhook(s); s.ApprovalWebhook.EscalateAfterMinutes = 0; }),
+            error => error.Contains("EscalateAfterMinutes", StringComparison.Ordinal));
+        Assert.Contains(
+            Validate(s => { EnableWebhook(s); s.ApprovalWebhook.EscalateAfterMinutes = 10081; }),
+            error => error.Contains("EscalateAfterMinutes", StringComparison.Ordinal));
+    }
 }

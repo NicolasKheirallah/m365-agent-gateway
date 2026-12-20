@@ -5,6 +5,16 @@ using M365Gateway.Infrastructure.Configuration;
 namespace M365Gateway.Infrastructure.Notifications;
 
 /// <summary>
+/// What a notification reports (AGW-APR-007). Requested is the first notice for a new request. Escalated is one later
+/// notice that a request is still waiting for a decision. Neither kind changes the request.
+/// </summary>
+public enum ApprovalNotificationKind
+{
+    Requested,
+    Escalated,
+}
+
+/// <summary>
 /// The only data a webhook notification carries (AGW-APR-004). Tool arguments, recipients, message content,
 /// tokens and identities are deliberately absent.
 /// </summary>
@@ -15,7 +25,8 @@ public sealed record ApprovalNotification(
     string Risk,
     DateTimeOffset ExpiresAt,
     string ConsoleUrl,
-    int RequiredApprovals = 1);
+    int RequiredApprovals = 1,
+    ApprovalNotificationKind Kind = ApprovalNotificationKind.Requested);
 
 /// <summary>Delivery counters and the most recent failure category. Contains no URL and no secret.</summary>
 public sealed record ApprovalWebhookSnapshot(

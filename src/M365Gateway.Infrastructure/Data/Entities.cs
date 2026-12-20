@@ -176,6 +176,8 @@ public sealed class ApprovalEntity
     public DateTimeOffset? DecidedAt { get; set; }
     public string? DecidedBy { get; set; }
     public string? DecisionComment { get; set; }
+    /// <summary>When the escalation notice was queued (AGW-APR-007). Notification bookkeeping only: no decision reads it.</summary>
+    public DateTimeOffset? EscalatedAt { get; set; }
     public DateTimeOffset? ConsumedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public string? FailureCode { get; set; }
