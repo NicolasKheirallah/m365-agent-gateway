@@ -4332,6 +4332,7 @@ textarea.mono-input,
 }
 
 @media (max-width: 720px) {
+  html, body, #root, .app-shell, .shell-main { max-width: 100%; overflow-x: clip; }
   .operator-copy,
   .topbar-action-desktop,
   .command-trigger .command-trigger-label,
