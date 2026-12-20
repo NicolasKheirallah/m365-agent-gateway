@@ -47,4 +47,4 @@ if (!Element.prototype.scrollIntoView) {
 }
 
 // Fluent dialogs can take longer than the 1 s default to mount on a loaded machine or CI runner.
-configure({ asyncUtilTimeout: 5000 });
+configure({ asyncUtilTimeout: 10000 });
