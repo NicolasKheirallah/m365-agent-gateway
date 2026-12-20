@@ -23,6 +23,7 @@ public sealed class LookupToolCatalogTests
     private const string TeamChannels = "m365_list_team_channels";
 
     private static readonly string[] LookupTools = [FindPeople, JoinedTeams, TeamChannels];
+    private const string SharePointSearchTool = "m365_search_sharepoint_files";
 
     private static readonly string[] OriginalTools =
     [
@@ -66,14 +67,15 @@ public sealed class LookupToolCatalogTests
     };
 
     [Fact]
-    public void Catalog_adds_exactly_the_three_lookup_tools_to_the_original_eleven()
+    public void Catalog_adds_exactly_the_three_lookup_tools_and_the_sharepoint_search_to_the_original_eleven()
     {
-        Assert.Equal(14, ToolCatalog.All.Count);
-        foreach (var name in OriginalTools.Concat(LookupTools))
+        // AGW-GRAPH-004 adds m365_search_sharepoint_files; see SharePointFileSearchTests.
+        Assert.Equal(15, ToolCatalog.All.Count);
+        foreach (var name in OriginalTools.Concat(LookupTools).Append(SharePointSearchTool))
         {
             Assert.True(ToolCatalog.TryGet(name, out _), $"{name} is missing from the catalog.");
         }
-        Assert.Equal(OriginalTools.Length + LookupTools.Length, ToolCatalog.Names.Count);
+        Assert.Equal(OriginalTools.Length + LookupTools.Length + 1, ToolCatalog.Names.Count);
     }
 
     [Fact]

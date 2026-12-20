@@ -41,6 +41,7 @@ gateway must enforce beyond the tool allowlist.
 |---|---|---|---|---|---|---|---|---|---|---|
 | User | `m365_user_profile` | `GET /me` | A, B | `User.Read` | Unsupported | No / — | Any licensed user | v1.0 GA | Tool allow | No |
 | OneDrive | `m365_search_files` | `GET /me/drive/root/search(q=)` | A, B | `Files.Read` | Unsupported | No / — | OneDrive provisioned | v1.0 GA | Tool allow; note OneDrive-only scope | No |
+| SharePoint/OneDrive | `m365_search_sharepoint_files` | `POST /search/query` (`driveItem`) | A, B | `Files.Read.All` | Unsupported | No / — | SharePoint or OneDrive content the user can open | v1.0 (not live-verified) | Tool allow; metadata only | No |
 | OneDrive/SharePoint | `m365_get_file_metadata` | `GET /drives/{id}/items/{id}` | A, B, C | `Files.Read` | `Files.Read.All` | No / Yes | — | v1.0 GA | `drive_id` resource prefix | No |
 | SharePoint | `m365_list_sites` | `GET /sites?search=` | A, B, C | `Sites.Read.All` | `Sites.Read.All` | No / Yes | Sites.Selected **not supported** | v1.0 GA | Requires query | No |
 | SharePoint | `m365_get_site` | `GET /sites/{id}` | A, B, C | `Sites.Read.All` | `Sites.Read.All` | No / Yes | Cross-geo caveats | v1.0 GA | `site_id` prefix | No |

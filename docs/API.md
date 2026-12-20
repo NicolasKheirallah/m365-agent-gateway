@@ -113,7 +113,7 @@ fields, both from a closed vocabulary:
   listed as required in each tool's `outputSchema`. Existing fields are unchanged.
 - It is present on every result for a catalog tool name, including denials, approvals and gateway
   errors. A call that names no catalog tool has no label.
-- Current values: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, `m365_list_sites`,
+- Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
   `m365_get_message_metadata` are `untrusted` / `tenant-content`. `m365_send_email` and
   `m365_post_teams_message` are `structured` / `service-metadata`.
@@ -148,7 +148,7 @@ code. Audit records never include arguments, message bodies, tokens, or raw Grap
 
 ### Tool catalog highlights
 
-Read tools: `m365_user_profile`, `m365_search_files`, `m365_get_file_metadata`, `m365_list_sites`,
+Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
 (the lookup tools, see "Lookup tools" below). Approval-gated write tools: `m365_send_email`,
@@ -181,9 +181,13 @@ No existing agent or policy receives them: an administrator must add a lookup to
 - The synthetic mock returns the same shapes from fixed synthetic data and labels every result
   `isSynthetic: true`.
 
+### SharePoint and OneDrive file search
+
+`m365_search_sharepoint_files` searches SharePoint and OneDrive items with Microsoft Search (`POST /search/query`, entity `driveItem`). It is delegated only and requests `Files.Read.All`. It returns metadata only: `id`, `name`, `driveId`, `siteId`, `webUrl`, `size`, `lastModifiedDateTime`, `isFolder` and `mimeType`. The hit summary, which is a content snippet, is dropped, and the tool never reads file contents. `query` is 1 to 200 characters. It is sent as one JSON string in the request body and never in the URL. `top` is 1 to 25 (default 10), and pages use the same sealed `cursor` as the other paged tools. `m365_search_files` is unchanged: it still searches the signed-in user's OneDrive with `Files.Read`. No agent receives the new tool unless an operator adds it to the agent's allowed tools.
+
 ### Pagination
 
-`m365_search_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events`,
+`m365_search_files`, `m365_search_sharepoint_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events`,
 `m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
 (string, or `null` on the last page). To read the next page, repeat the same arguments and add `cursor`
 set to the previous `nextCursor`. The cursor is opaque and sealed by the gateway. It holds no Graph URL or
@@ -243,7 +247,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
 | `POST /agents/{id}/rotate-key` | Rotate and return new key once. Optional JSON body `{ "keyLifetimeDays": n }`; omitted or an empty body uses the default. A refused lifetime is `400` and the current key stays valid |
 | `GET /connections` | Connection views including credential-configured status and active agent count |
-| `POST /connections` | Create explicit Graph connection (`onBehalfOf`, `application`, or `delegated` only when delegated OAuth is enabled with an absolute redirect URI) |
+| `POST /connections` | Create explicit Graph connection (`onBehalfOf`, `application`, or `delegated` only when delegated OAuth is enabled with an absolute redirect URI). Optional `sitesSelected` (application mode only, default `false`, fixed at creation; see OPERATIONS.md) |
 | `PUT /connections/{id}` | Update display name/description/tenant name only |
 | `POST /connections/{id}/disable` / `enable` | Change connection status |
 | `POST /connections/{id}/test` | Non-executing configuration test (mock synthetic-ok, OBO unverified, application credential check/token acquisition; no Graph call). Adds `toolReadiness` per catalog tool; see [Connection test and tool readiness](#connection-test-and-tool-readiness) |
@@ -405,9 +409,11 @@ Each entry has `name`, `status`, `requiredPermissions` (what the tool declares f
 | `synthetic` | Mock connection. Permissions are simulated, and no Microsoft 365 permission was checked. |
 | `not_supported` | The tool has no contract for this connection's authentication mode, so no permission can make it ready here. Delegated-only tools on an application connection are reported this way, not as missing consent. |
 
+On an application connection with `sitesSelected` set, `m365_list_sites` is `not_supported` with `reasonCode` `sites_selected_not_supported`, because Microsoft documents that site search does not support Sites.Selected. `m365_get_site`, `m365_list_drives` and `m365_get_file_metadata` are `unknown` with `sites_selected_grants_unverified` when the token carries `Sites.Selected`, since per-site grants cannot be seen here. They are `missing_permission` (`insufficient_application_permissions`, missing `Sites.Selected`) when it does not. The same connection hides `m365_list_sites` from `tools/list`, and a call to it is refused with `policy_denied` and `reasonCode` `tool_not_supported_on_sites_selected_connection` before any token request or Graph call.
+
 `unknown` entries carry one of these `reasonCode` values, or the safe token error code from `errorCode`:
 `user_consent_not_verifiable`, `connection_disabled`, `credential_not_configured`, `credential_file_unavailable`,
-`mode_not_testable`, `no_application_permission_contract`, or a token failure code such as `consent_required` or
+`mode_not_testable`, `no_application_permission_contract`, `sites_selected_grants_unverified`, or a token failure code such as `consent_required` or
 `token_acquisition_failed`.
 
 What the test does per mode:

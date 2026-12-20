@@ -52,7 +52,7 @@ public sealed record RegistryResult<T>(bool Success, T? Value, IReadOnlyList<str
 public sealed record AgentSecret(AgentEntity Agent, string ApiKey);
 public sealed record PolicyDraft(string Name, string? Description, string DocumentJson, string? ChangeNote);
 public sealed record PolicyUpdateDraft(int ExpectedVersion, string? Description, string DocumentJson, string? ChangeNote);
-public sealed record ConnectionDraft(string Name, string? Description, string Provider, string TenantId, string TenantName, string ClientId, AuthenticationMode AuthenticationMode, string? CredentialReference);
+public sealed record ConnectionDraft(string Name, string? Description, string Provider, string TenantId, string TenantName, string ClientId, AuthenticationMode AuthenticationMode, string? CredentialReference, bool SitesSelected = false);
 public sealed record ConnectionUpdateDraft(string Name, string? Description, string? TenantName);
 public sealed record PolicyMutation(PolicyEntity? Policy, IReadOnlyList<string> Warnings, IReadOnlyList<string> Errors, string? ErrorCode = null)
 {
@@ -309,6 +309,10 @@ public sealed partial class RegistryService(
         {
             errors.Add("Graph connections support OnBehalfOf, Application, or explicitly enabled interactive Delegated authentication mode.");
         }
+        if (draft.SitesSelected && draft.AuthenticationMode != AuthenticationMode.Application)
+        {
+            errors.Add("SitesSelected applies only to Application connections.");
+        }
         var graphBaseUrl = "https://graph.microsoft.com/v1.0";
         if (errors.Count > 0) return RegistryResult<ConnectionEntity>.Fail([.. errors]);
 
@@ -326,6 +330,7 @@ public sealed partial class RegistryService(
             AuthenticationMode = draft.AuthenticationMode,
             CredentialReference = string.IsNullOrWhiteSpace(draft.CredentialReference) ? $"Gateway:ConnectionCredentials:{id}" : draft.CredentialReference.Trim(),
             GraphBaseUrl = graphBaseUrl,
+            SitesSelected = draft.SitesSelected,
             Status = ConnectionStatus.Active,
             CreatedAt = now,
             UpdatedAt = now,
@@ -348,6 +353,7 @@ public sealed partial class RegistryService(
                     ["connectionId"] = connection.Id,
                     ["provider"] = connection.Provider,
                     ["authMode"] = connection.AuthenticationMode.ToString(),
+                    ["sitesSelected"] = connection.SitesSelected ? "true" : "false",
                 },
             }, ct), ct);
     }

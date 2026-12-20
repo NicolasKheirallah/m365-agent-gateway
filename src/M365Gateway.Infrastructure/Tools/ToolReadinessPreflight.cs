@@ -34,6 +34,8 @@ public static class ToolReadinessPreflight
     public const string ReasonModeNotTestable = "mode_not_testable";
     public const string ReasonSyntheticProvider = "synthetic_provider";
     public const string ReasonAuthModeNotSupported = "auth_mode_not_supported";
+    public const string ReasonSitesSelectedNotSupported = "sites_selected_not_supported";
+    public const string ReasonSitesSelectedGrantsUnverified = "sites_selected_grants_unverified";
 
     /// <summary>
     /// Every application permission the catalog declares for application-capable tools. The token
@@ -51,13 +53,15 @@ public static class ToolReadinessPreflight
     /// <summary>
     /// Application connections. A tool is ready only when every application permission it declares
     /// is in the token's <c>roles</c> claim. Role names match case-insensitively, as the execution
-    /// pipeline matches them.
+    /// pipeline matches them. On a Sites.Selected connection (AGW-SPO-003) site search is not supported,
+    /// and a supporting tool is never ready: per-site grants can only be checked by a call to a granted site.
     /// </summary>
-    public static IReadOnlyList<ToolReadinessEntry> FromApplicationRoles(IEnumerable<string> grantedRoles)
+    public static IReadOnlyList<ToolReadinessEntry> FromApplicationRoles(IEnumerable<string> grantedRoles, bool sitesSelected = false)
     {
         var granted = new HashSet<string>(grantedRoles, StringComparer.OrdinalIgnoreCase);
         return ForEachTool(AuthenticationMode.Application, tool =>
         {
+            if (sitesSelected) return SitesSelectedReadiness(tool, granted);
             var required = tool.RequiredApplicationPermissions;
             if (required.Count == 0)
             {
@@ -71,6 +75,23 @@ public static class ToolReadinessPreflight
                 : new ToolReadinessEntry(tool.Name, StatusMissingPermission, required, missing, ReasonInsufficientApplicationPermissions,
                     $"The app-only token does not carry {string.Join(", ", missing)}. Grant admin consent for it in Microsoft Entra, then run this test again.");
         });
+    }
+
+    private static ToolReadinessEntry SitesSelectedReadiness(ToolDefinition tool, HashSet<string> granted)
+    {
+        if (!tool.SupportsSitesSelected)
+        {
+            return new ToolReadinessEntry(tool.Name, StatusNotSupported, [], [], ReasonSitesSelectedNotSupported,
+                "This connection uses Sites.Selected, and this tool is not documented to work with it, so it is hidden and refused here. For m365_list_sites, Microsoft documents that site search does not support Sites.Selected.");
+        }
+        var required = new[] { ToolClassification.SitesSelectedPermission };
+        if (!granted.Contains(ToolClassification.SitesSelectedPermission))
+        {
+            return new ToolReadinessEntry(tool.Name, StatusMissingPermission, required, required, ReasonInsufficientApplicationPermissions,
+                "The app-only token does not carry Sites.Selected. Consent to Sites.Selected in Microsoft Entra, grant each site in SharePoint Online, then run this test again.");
+        }
+        return new ToolReadinessEntry(tool.Name, StatusUnknown, required, [], ReasonSitesSelectedGrantsUnverified,
+            "The app-only token carries Sites.Selected. Per-site grants are set in SharePoint Online and are not checked by this test, and Microsoft's permission table for this operation does not list Sites.Selected. Confirm with a call to a granted site.");
     }
 
     /// <summary>

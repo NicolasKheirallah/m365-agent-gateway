@@ -136,7 +136,68 @@ public static class ToolCatalog
         },
         new ToolDefinition
         {
+            Name = "m365_search_sharepoint_files",
+            Title = "Search SharePoint and OneDrive files",
+            Description = "Searches the SharePoint document libraries and OneDrive items that the signed-in user can access, through Microsoft Search, and returns metadata only. Results are limited to what the user can already open. Does not download file contents. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "query": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "required": ["query"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["query", "count", "results"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "query": { "type": "string" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "name", "driveId", "isFolder"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": "string" },
+                          "driveId": { "type": "string" },
+                          "siteId": { "type": ["string", "null"] },
+                          "webUrl": { "type": ["string", "null"] },
+                          "size": { "type": ["integer", "null"] },
+                          "lastModifiedDateTime": { "type": ["string", "null"] },
+                          "isFolder": { "type": "boolean" },
+                          "mimeType": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Files.Read.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "search",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"query":"quarterly","top":5}""",
+        },
+        new ToolDefinition
+        {
             Name = "m365_get_file_metadata",
+            SupportsSitesSelected = true,
             Title = "Get file metadata",
             Description = "Returns metadata for a single OneDrive or SharePoint drive item by drive and item ID. Never returns file content or download URLs.",
             InputSchema = """
@@ -242,6 +303,7 @@ public static class ToolCatalog
         new ToolDefinition
         {
             Name = "m365_get_site",
+            SupportsSitesSelected = true,
             Title = "Get SharePoint site",
             Description = "Returns metadata for one SharePoint site by site ID.",
             InputSchema = """
@@ -284,6 +346,7 @@ public static class ToolCatalog
         new ToolDefinition
         {
             Name = "m365_list_drives",
+            SupportsSitesSelected = true,
             Title = "List site document libraries",
             Description = "Lists the document libraries (drives) for a SharePoint site. Returns drive metadata only. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
             InputSchema = """

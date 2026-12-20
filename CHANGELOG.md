@@ -42,6 +42,10 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- **AGW-GRAPH-004: `m365_search_sharepoint_files`.** A new delegated tool that searches SharePoint and OneDrive through Microsoft Search (`POST /search/query`, entity `driveItem`). It requests `Files.Read.All`, returns metadata only (no hit summary and no file contents), and pages with the sealed cursor. `m365_search_files` is unchanged and no agent receives the new tool by default. The mock provider returns the same shape. Not live-verified.
+- **AGW-SPO-003: Sites.Selected for application connections (opt-in).** `POST /api/admin/connections` accepts `sitesSelected` for application connections only. It defaults to `false` and is fixed at creation. On such a connection `m365_list_sites` is hidden from `tools/list` and refused with `policy_denied` before any token request, and the connection test reports it as `not_supported`. `m365_get_site`, `m365_list_drives` and `m365_get_file_metadata` stay offered and report `unknown` until a granted site is read. The gateway grants no site; the administrator steps are in docs/OPERATIONS.md. Per-site enforcement and the approved-site allowlist (`resource_not_allowed`) are not implemented.
+- Database: migration `AddConnectionSitesSelected` adds `Connections.SitesSelected` (default `false`). Existing connections keep it off.
+
 - Lookup tools for recipient and Teams destination resolution (AGW-GRAPH-006, AGW-TMO-004): `m365_find_people`
   (`User.ReadBasic.All`, a display-name `$search` on `GET /users`), `m365_list_joined_teams` (`Team.ReadBasic.All`,
   `GET /me/joinedTeams`) and `m365_list_team_channels` (`Channel.ReadBasic.All`, requires `team_id`). All three are

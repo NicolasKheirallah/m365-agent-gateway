@@ -147,6 +147,7 @@ public sealed class PolicySimulationService(
         if (!agentTools.Contains(tool.Name)) return Deny("tool_not_assigned_to_agent", "The tool is not enabled for this agent.");
         if (!agentTenants.Contains(tenantId)) return Deny("tenant_not_allowed_by_agent", "The simulated tenant is not enabled for this agent.");
         if (!tool.SupportedAuthenticationModes.Contains(mode)) return Deny("auth_mode_not_supported_by_tool", "The tool does not support the connection's authentication mode.");
+        if (connection.UsesSitesSelected && !tool.SupportsSitesSelected) return Deny("tool_not_supported_on_sites_selected_connection", "The connection uses Sites.Selected, which Microsoft documents as unsupported for this tool.");
         if (tool.RequiredPermissionsFor(mode).Count == 0) return Deny("no_permission_contract", "The tool has no permission contract for this authentication mode.");
 
         var context = new PolicyEvaluationContext

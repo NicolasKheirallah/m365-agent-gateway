@@ -210,6 +210,12 @@ Consequences to plan for:
   The test requests one app-only token, reads its `roles` claim and makes no Graph call. It does not change consent.
   Delegated and On-Behalf-Of tools stay `unknown` because their consent is per user. Check those with a read-only
   tool run through a registered agent. A passing test does not prove that Conditional Access or a Graph call will succeed.
+- **Sites.Selected application connections (opt-in, off by default).** Set `sitesSelected: true` when the connection is created with `POST /api/admin/connections`. It applies to application mode only and cannot be changed through the API afterwards; create a new connection to change it. The gateway grants no site. A Microsoft Entra and SharePoint administrator must do these steps out of band:
+  1. Grant the app registration the `Sites.Selected` application permission in Microsoft Entra, with admin consent. The permissions reference lists admin consent as required.
+  2. For each site the agent may use, grant the app access to that site with `POST https://graph.microsoft.com/v1.0/sites/{siteId}/permissions`, setting `roles` and `grantedToIdentities`. See [Overview of Selected Permissions](https://learn.microsoft.com/en-us/graph/permissions-selected-overview).
+  3. Run the connection test. `m365_list_sites` shows `not_supported`, because Microsoft documents that site search does not support Sites.Selected. `m365_get_site`, `m365_list_drives` and `m365_get_file_metadata` show `unknown` with `sites_selected_grants_unverified`, since the test cannot see per-site grants. Confirm with a read of a granted site.
+  Consent only `Sites.Selected` to this app registration. For these tools the gateway requires only `Sites.Selected`, so a registration that also holds a tenant-wide SharePoint role, such as `Sites.Read.All` or `Files.Read.All`, could reach every site that role covers. The flag narrows what the gateway offers; it does not limit the token.
+  The gateway does not check per-site grants before a call. A site without a grant should fail at Microsoft Graph, and a 403 becomes `permission_denied`. This has not been verified against a tenant. The gateway also does not restrict calls to a list of approved sites; that allowlist is not implemented. Delegated connections are not affected.
 - Data Protection keys are persisted to `<DataDirectory>/keys`. Restrict directory permissions;
   losing or exposing this key ring affects encrypted approval arguments and Mode A delegated session
   caches.

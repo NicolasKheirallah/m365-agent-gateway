@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Graph;
 using Microsoft.Graph.Me.SendMail;
+using Microsoft.Graph.Search.Query;
 using Microsoft.Graph.Models;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Authentication;
@@ -112,6 +113,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             {
                 "m365_user_profile" => await GetProfileAsync(graph, identity.TenantId, cancellationToken),
                 "m365_search_files" => await SearchFilesAsync(graph, identity, baseUrl, arguments, cancellationToken),
+                "m365_search_sharepoint_files" => await SearchSharePointFilesAsync(graph, identity, arguments, cancellationToken),
                 "m365_get_file_metadata" => await GetFileMetadataAsync(graph, arguments, cancellationToken),
                 "m365_list_sites" => await ListSitesAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 "m365_get_site" => await GetSiteAsync(graph, arguments, cancellationToken),
@@ -198,6 +200,41 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         var files = response?.Value ?? [];
         var results = files.Select(FileSummary).ToArray();
         return ToElement(new { query, count = results.Length, results, nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath), hasMore = response?.OdataNextLink is not null });
+    }
+
+    /// <summary>
+    /// AGW-GRAPH-004. Microsoft Search over SharePoint and OneDrive driveItems through <c>POST /search/query</c>. The
+    /// search runs as the signed-in user, so Graph returns only items that user can open. The query text is sent as
+    /// one JSON string in the body and never in the URL. Output is metadata only: the hit summary is a content snippet,
+    /// so it is dropped, and no file content is read.
+    /// </summary>
+    private async Task<JsonElement> SearchSharePointFilesAsync(GraphServiceClient graph, IdentityContext identity, JsonElement args, CancellationToken ct)
+    {
+        var query = RequiredString(args, "query").Trim();
+        if (query.Length is < 1 or > 200) throw Invalid("query must be 1-200 characters.");
+        var top = OptionalTop(args, 10);
+        var from = LocalOffsetFor(identity, args);
+        var response = await graph.Search.Query.PostAsQueryPostResponseAsync(new QueryPostRequestBody
+        {
+            Requests =
+            [
+                new SearchRequest
+                {
+                    EntityTypes = [EntityType.DriveItem],
+                    Query = new SearchQuery { QueryString = query },
+                    From = from,
+                    Size = top,
+                },
+            ],
+        }, cancellationToken: ct);
+        var containers = (response?.Value ?? []).SelectMany(r => r.HitsContainers ?? []).ToArray();
+        var hits = containers.SelectMany(c => c.Hits ?? []).ToArray();
+        var results = hits.Select(h => h.Resource).OfType<DriveItem>().Select(FileSummary).ToArray();
+        // The next offset counts every hit Graph returned, so a page of hits without a driveItem still advances.
+        // A "more results" flag with no hits yields no cursor, so a client cannot loop on an empty page.
+        var moreAvailable = containers.Any(c => c.MoreResultsAvailable == true);
+        var nextCursor = moreAvailable && hits.Length > 0 ? SealOffset(identity, args, from + hits.Length) : null;
+        return ToElement(new { query, count = results.Length, results, nextCursor, hasMore = nextCursor is not null });
     }
 
     private static async Task<JsonElement> GetFileMetadataAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)

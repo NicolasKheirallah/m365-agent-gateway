@@ -48,6 +48,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         {
             "m365_user_profile" => Profile(dataset, identity),
             "m365_search_files" => SearchFiles(dataset, identity, arguments),
+            "m365_search_sharepoint_files" => SearchFiles(dataset, identity, arguments),
             "m365_get_file_metadata" => GetFileMetadata(dataset, arguments),
             "m365_list_sites" => ListSites(dataset, identity, arguments),
             "m365_get_site" => GetSite(dataset, arguments),

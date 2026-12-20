@@ -102,6 +102,7 @@ public sealed class ToolExecutionPipeline(
         foreach (var tool in ToolCatalog.All)
         {
             if (!agentTools.Contains(tool.Name)) continue;
+            if (connection.UsesSitesSelected && !tool.SupportsSitesSelected) continue;
             if (!allowedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
             if (deniedPatterns.Any(p => PolicyToolPatterns.IsValidPattern(p) && PolicyToolPatterns.Matches(p, tool.Name))) continue;
             if (!(document.AllowedAuthModes ?? []).Contains(mode)) continue;
@@ -583,7 +584,7 @@ public sealed class ToolExecutionPipeline(
         }
 
         // 8. Downstream token acquisition and effective-permission verification. No fallback mode exists.
-        var requiredPermissions = tool.RequiredPermissionsFor(authMode.Value);
+        var requiredPermissions = tool.RequiredPermissionsFor(authMode.Value, connection.UsesSitesSelected);
         DownstreamCredential? downstream = null;
         HashSet<string> granted = new(StringComparer.OrdinalIgnoreCase);
         switch (authMode.Value)
@@ -836,6 +837,8 @@ public sealed class ToolExecutionPipeline(
         if (!agentTools.Contains(tool.Name)) return "tool_not_assigned_to_agent";
         if (!agentTenants.Contains(connection.TenantId)) return "tenant_not_allowed_by_agent";
         if (!tool.SupportedAuthenticationModes.Contains(connection.AuthenticationMode)) return "auth_mode_not_supported_by_tool";
+        // AGW-SPO-003: site search is documented as unsupported with Sites.Selected, so the tool is refused, not called.
+        if (connection.UsesSitesSelected && !tool.SupportsSitesSelected) return "tool_not_supported_on_sites_selected_connection";
         if (tool.RequiredPermissionsFor(connection.AuthenticationMode).Count == 0) return "no_permission_contract";
         if (!(document.AllowedAuthModes ?? []).Contains(connection.AuthenticationMode)) return "auth_mode_not_allowed_by_policy";
         return null;

@@ -62,12 +62,13 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Equal(5, applied.Length);
+                Assert.Equal(6, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
                 Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
                 Assert.EndsWith("_M1EmergencyControlsAndAgentCredentials", applied[2]);
                 Assert.EndsWith("_RemoveAgentEnhancedAudit", applied[3]);
                 Assert.EndsWith("_AddAgentKeyExpiry", applied[4]);
+                Assert.EndsWith("_AddConnectionSitesSelected", applied[5]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -118,6 +119,31 @@ public sealed class ReadinessAndMigrationTests
         }
     }
 
+    /// <summary>
+    /// Inserts a connection with the columns an install has before AddConnectionSitesSelected. The current entity maps
+    /// SitesSelected, so EF would write a column that the older schema does not have. Values are the InitialCreate
+    /// defaults: mock mode and the active status are both zero.
+    /// </summary>
+    private static async Task InsertConnectionAtPreSitesSelectedSchemaAsync(GatewayDbContext db, string id, string name)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = """
+            INSERT INTO Connections (Id, Name, Description, Provider, TenantId, TenantName, ClientId, AuthenticationMode,
+                CredentialReference, GraphBaseUrl, SimulatedDelegatedPermissionsJson, Status, CreatedAt, UpdatedAt)
+            VALUES ($id, $name, '', 'mock', '11111111-1111-4111-8111-111111111111', '', '22222222-2222-4222-8222-222222222222', 0,
+                '', 'https://graph.microsoft.com/v1.0', '[]', 0, 639317160000000000, 639317160000000000);
+            """;
+        var idParameter = command.CreateParameter();
+        idParameter.ParameterName = "$id";
+        idParameter.Value = id;
+        command.Parameters.Add(idParameter);
+        var nameParameter = command.CreateParameter();
+        nameParameter.ParameterName = "$name";
+        nameParameter.Value = name;
+        command.Parameters.Add(nameParameter);
+        await command.ExecuteNonQueryAsync();
+    }
+
     [Fact]
     public async Task Upgrading_an_existing_agent_leaves_its_key_without_per_key_expiry()
     {
@@ -134,15 +160,6 @@ public sealed class ReadinessAndMigrationTests
             {
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 await db.GetService<IMigrator>().MigrateAsync("20261220083657_RemoveAgentEnhancedAudit");
-                db.Connections.Add(new ConnectionEntity
-                {
-                    Id = "conn_key_upgrade_fixture",
-                    Name = "Key upgrade fixture connection",
-                    Provider = "mock",
-                    TenantId = "11111111-1111-4111-8111-111111111111",
-                    ClientId = "22222222-2222-4222-8222-222222222222",
-                    AuthenticationMode = AuthenticationMode.MockDelegated,
-                });
                 db.Policies.Add(new PolicyEntity
                 {
                     Id = "pol_key_upgrade_fixture",
@@ -152,6 +169,7 @@ public sealed class ReadinessAndMigrationTests
                 await db.SaveChangesAsync();
 
                 await db.Database.OpenConnectionAsync();
+                await InsertConnectionAtPreSitesSelectedSchemaAsync(db, "conn_key_upgrade_fixture", "Key upgrade fixture connection");
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
                 {
                     command.CommandText = """
@@ -218,15 +236,6 @@ public sealed class ReadinessAndMigrationTests
             {
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 await db.GetService<IMigrator>().MigrateAsync("20261219183623_M1EmergencyControlsAndAgentCredentials");
-                db.Connections.Add(new ConnectionEntity
-                {
-                    Id = "conn_upgrade_fixture",
-                    Name = "Upgrade fixture connection",
-                    Provider = "mock",
-                    TenantId = "11111111-1111-4111-8111-111111111111",
-                    ClientId = "22222222-2222-4222-8222-222222222222",
-                    AuthenticationMode = AuthenticationMode.MockDelegated,
-                });
                 db.Policies.Add(new PolicyEntity
                 {
                     Id = "pol_upgrade_fixture",
@@ -237,6 +246,7 @@ public sealed class ReadinessAndMigrationTests
 
                 // Raw SQL: the current entity no longer maps EnhancedAudit, but the old column is still NOT NULL.
                 await db.Database.OpenConnectionAsync();
+                await InsertConnectionAtPreSitesSelectedSchemaAsync(db, "conn_upgrade_fixture", "Upgrade fixture connection");
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
                 {
                     command.CommandText = """
@@ -261,7 +271,8 @@ public sealed class ReadinessAndMigrationTests
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.EndsWith("_AddAgentKeyExpiry", applied[^1]);
+                Assert.EndsWith("_AddAgentKeyExpiry", applied[^2]);
+                Assert.EndsWith("_AddConnectionSitesSelected", applied[^1]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -287,6 +298,8 @@ public sealed class ReadinessAndMigrationTests
                 Assert.Equal("m365agt_upgr", agent.KeyPrefix);
                 Assert.Equal(AgentStatus.Active, agent.Status);
                 Assert.Equal(1, await db.Connections.CountAsync(c => c.Id == "conn_upgrade_fixture"));
+                // Existing connections keep Sites.Selected off after the upgrade (AGW-SPO-003 default).
+                Assert.False((await db.Connections.AsNoTracking().SingleAsync(c => c.Id == "conn_upgrade_fixture")).SitesSelected);
                 Assert.Equal(1, await db.Policies.CountAsync(p => p.Id == "pol_upgrade_fixture"));
             }
         }

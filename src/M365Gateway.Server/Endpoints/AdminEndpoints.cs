@@ -403,11 +403,14 @@ public static class AdminEndpoints
         var allowedTools = ParseStrings(agent.AllowedToolsJson);
         var delegated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var application = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sitesSelected = connection?.UsesSitesSelected ?? false;
         foreach (var name in allowedTools)
         {
             if (!ToolCatalog.TryGet(name, out var tool)) continue;
             foreach (var permission in tool.RequiredDelegatedPermissions) delegated.Add(permission);
-            foreach (var permission in tool.RequiredApplicationPermissions) application.Add(permission);
+            // A tool that a Sites.Selected connection refuses contributes no application permission (AGW-SPO-003).
+            if (sitesSelected && !tool.SupportsSitesSelected) continue;
+            foreach (var permission in tool.RequiredPermissionsFor(AuthenticationMode.Application, sitesSelected)) application.Add(permission);
         }
         return new AgentView(
             agent.Id,
@@ -463,7 +466,8 @@ public static class AdminEndpoints
             request.TenantName ?? string.Empty,
             request.ClientId ?? string.Empty,
             request.AuthenticationMode,
-            request.CredentialReference), AdminId(http), ct);
+            request.CredentialReference,
+            request.SitesSelected ?? false), AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
             return Error(result.ErrorCode ?? "validation_failed", "The connection could not be created.", errors: result.Errors);
@@ -585,7 +589,7 @@ public static class AdminEndpoints
                 ToolReadinessPreflight.Unverified(mode, failureCode, test.SafeMessage)));
         }
 
-        var readiness = ToolReadinessPreflight.FromApplicationRoles(test.Credential.GrantedRoles);
+        var readiness = ToolReadinessPreflight.FromApplicationRoles(test.Credential.GrantedRoles, connection.UsesSitesSelected);
         var ready = readiness.Count(entry => entry.Status == ToolReadinessPreflight.StatusReady);
         var missing = readiness.Count(entry => entry.Status == ToolReadinessPreflight.StatusMissingPermission);
         return Results.Ok(new ConnectionTestResponse(connection.Id, "token_acquired", false,
@@ -608,6 +612,7 @@ public static class AdminEndpoints
             c.Status,
             isMock,
             LiveVerified: false,
+            SitesSelected: c.SitesSelected,
             isMock ? ParseStrings(c.SimulatedDelegatedPermissionsJson) : [],
             activeAgents,
             c.CreatedAt,
@@ -1171,6 +1176,7 @@ public static class AdminEndpoints
                 try { document = PolicyJson.Deserialize(policy.DocumentJson); } catch (JsonException) { }
             }
             var effectiveTools = allowedTools.Where(name => ToolCatalog.TryGet(name, out var tool) &&
+                !(connection.UsesSitesSelected && !tool.SupportsSitesSelected) &&
                 (document is null || ((document.AllowedTools ?? []).Any(p => PolicyToolPatterns.Matches(p, tool.Name)) && !(document.DeniedTools ?? []).Any(p => PolicyToolPatterns.Matches(p, tool.Name)))))
                 .Distinct(StringComparer.Ordinal).OrderBy(t => t, StringComparer.Ordinal).ToArray();
             var delegated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1183,7 +1189,7 @@ public static class AdminEndpoints
                 hasWrite |= tool.Operation == ToolOperation.Write;
                 hasHighData |= ToolClassification.Rank(tool.DataSensitivity) >= ToolClassification.Rank(DataSensitivity.Confidential);
                 foreach (var p in tool.RequiredDelegatedPermissions) delegated.Add(p);
-                foreach (var p in tool.RequiredApplicationPermissions) application.Add(p);
+                foreach (var p in tool.RequiredPermissionsFor(AuthenticationMode.Application, connection.UsesSitesSelected)) application.Add(p);
             }
             var risk = connection.AuthenticationMode == AuthenticationMode.Application ? "high" : hasWrite ? "medium" : hasHighData ? "medium" : "low";
             exposure.Add(new PermissionExposureView(agent.Id, agent.Name, connection.AuthenticationMode, connection.Id, risk, effectiveTools, delegated.OrderBy(p => p, StringComparer.Ordinal).ToArray(), application.OrderBy(p => p, StringComparer.Ordinal).ToArray()));

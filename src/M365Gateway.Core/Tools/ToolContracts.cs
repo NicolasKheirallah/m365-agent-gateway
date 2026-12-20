@@ -24,6 +24,12 @@ public enum DataSensitivity
 
 public static class ToolClassification
 {
+    /// <summary>
+    /// The application permission that scopes an app-only token to the sites an administrator granted (AGW-SPO-003).
+    /// Microsoft documents that it needs per-site grants in SharePoint Online and is admin-consented.
+    /// </summary>
+    public const string SitesSelectedPermission = "Sites.Selected";
+
     public static int Rank(ToolRisk risk) => risk switch
     {
         ToolRisk.Low => 0,
@@ -122,6 +128,24 @@ public sealed class ToolDefinition
     /// catalog entry cannot omit it. The value is chosen by review, never inferred from the response data.
     /// </summary>
     public required ToolContentTrust ContentTrust { get; init; }
+
+    /// <summary>
+    /// Whether this tool may run on an application connection that uses <c>Sites.Selected</c> (AGW-SPO-003). False hides
+    /// the tool from tools/list and refuses it on such connections. True means the operation is not documented as
+    /// unsupported with Sites.Selected. For the three reviewed reads, the Microsoft permission tables do not list
+    /// Sites.Selected at all, so their support is unconfirmed (docs/research/MICROSOFT_PERMISSIONS.md).
+    /// </summary>
+    public bool SupportsSitesSelected { get; init; }
+
+    /// <summary>
+    /// The permissions the token must carry for this call. On an application connection that uses <c>Sites.Selected</c>,
+    /// a supporting tool needs <c>Sites.Selected</c> in place of its declared application permissions. Per-site grants are
+    /// set by an administrator in SharePoint Online and are not checked here.
+    /// </summary>
+    public IReadOnlyList<string> RequiredPermissionsFor(Auth.AuthenticationMode mode, bool sitesSelected) =>
+        mode == Auth.AuthenticationMode.Application && sitesSelected && SupportsSitesSelected
+            ? [ToolClassification.SitesSelectedPermission]
+            : RequiredPermissionsFor(mode);
 
     public IReadOnlyList<string> RequiredPermissionsFor(Auth.AuthenticationMode mode) =>
         ToolClassification.IsDelegatedMode(mode)

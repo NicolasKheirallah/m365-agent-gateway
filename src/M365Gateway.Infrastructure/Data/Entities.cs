@@ -17,9 +17,18 @@ public sealed class ConnectionEntity
     public string CredentialReference { get; set; } = string.Empty;
     public string GraphBaseUrl { get; set; } = "https://graph.microsoft.com/v1.0";
     public string SimulatedDelegatedPermissionsJson { get; set; } = "[]";
+    /// <summary>
+    /// Set at creation and never changed by the API (AGW-SPO-003). The application token is scoped to
+    /// <c>Sites.Selected</c>, so tools that Microsoft documents as unsupported for it are hidden and refused. It only
+    /// narrows what the gateway offers and never grants a site: the per-site grants are made by an administrator.
+    /// </summary>
+    public bool SitesSelected { get; set; }
     public ConnectionStatus Status { get; set; } = ConnectionStatus.Active;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>True when the Sites.Selected model applies: the flag is set and the connection is an application connection.</summary>
+    public bool UsesSitesSelected => SitesSelected && AuthenticationMode == AuthenticationMode.Application;
 }
 
 public sealed class AgentEntity

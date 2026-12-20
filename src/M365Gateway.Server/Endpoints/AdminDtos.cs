@@ -79,6 +79,8 @@ public sealed class CreateConnectionRequest
     public string? ClientId { get; set; }
     public AuthenticationMode AuthenticationMode { get; set; }
     public string? CredentialReference { get; set; }
+    /// <summary>Application connections only. Defaults to false. Set once at creation (AGW-SPO-003).</summary>
+    public bool? SitesSelected { get; set; }
 }
 
 public sealed class UpdateConnectionRequest
@@ -105,6 +107,7 @@ public sealed record ConnectionView(
     ConnectionStatus Status,
     bool IsSynthetic,
     bool LiveVerified,
+    bool SitesSelected,
     IReadOnlyList<string> SimulatedDelegatedPermissions,
     int ActiveAgentCount,
     DateTimeOffset CreatedAt,

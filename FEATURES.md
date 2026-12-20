@@ -44,6 +44,7 @@ validation), least-privilege permission declarations, risk, sensitivity, rate ca
 |---|---|---|---|---|---|
 | `m365_user_profile` | Read | Low / Internal | `User.Read` | — | No |
 | `m365_search_files` | Read | Medium / Confidential | `Files.Read` | — | No |
+| `m365_search_sharepoint_files` | Read | Medium / Confidential | `Files.Read.All` | — | No |
 | `m365_get_file_metadata` | Read | Medium / Confidential | `Files.Read` | `Files.Read.All` | No |
 | `m365_list_sites` | Read | Low / Internal | `Sites.Read.All` (requires `query`) | `Sites.Read.All` | No |
 | `m365_get_site` | Read | Low / Internal | `Sites.Read.All` | `Sites.Read.All` | No |

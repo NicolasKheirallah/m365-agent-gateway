@@ -18,12 +18,16 @@ public sealed class ScriptedGraphTransport(params ScriptedGraphStep[] script) : 
     /// <summary>The ConsistencyLevel header of each request, in order; null when the request did not carry it.</summary>
     public List<string?> ConsistencyLevels { get; } = [];
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <summary>The body of each request, in order; null when the request carried no body.</summary>
+    public List<string?> Bodies { get; } = [];
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var clientRequestId = request.Headers.TryGetValues("client-request-id", out var ids) ? ids.Single() : null;
         var prefer = request.Headers.TryGetValues("Prefer", out var preferValues) ? preferValues.Single() : null;
         Requests.Add((request.Method, request.RequestUri!, clientRequestId, prefer));
         ConsistencyLevels.Add(request.Headers.TryGetValues("ConsistencyLevel", out var levels) ? levels.Single() : null);
+        Bodies.Add(request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken));
         var step = script[Math.Min(_next, script.Length - 1)];
         _next++;
         var response = new HttpResponseMessage(step.Status)
@@ -38,6 +42,6 @@ public sealed class ScriptedGraphTransport(params ScriptedGraphStep[] script) : 
         {
             response.Headers.TryAddWithoutValidation("request-id", step.RequestId);
         }
-        return Task.FromResult(response);
+        return response;
     }
 }

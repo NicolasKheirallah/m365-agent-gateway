@@ -217,6 +217,16 @@ public sealed class FixtureGraphProvider : IMicrosoft365Provider
                 },
             });
         }
+        else if (identity.Operation == "m365_get_site")
+        {
+            data = JsonSerializer.SerializeToElement(new
+            {
+                id = arguments.TryGetProperty("site_id", out var siteId) ? siteId.GetString() : null,
+                name = "fixture",
+                displayName = "Fixture Site",
+                webUrl = "https://contoso.example/sites/fixture",
+            });
+        }
         else if (identity.Operation == "m365_send_email" && ReturnInvalidWriteOutput)
         {
             // Deliberately violates the reviewed Mail.Send output contract after a write was accepted.
