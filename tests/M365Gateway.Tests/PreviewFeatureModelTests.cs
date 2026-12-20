@@ -29,6 +29,8 @@ public sealed class PreviewFeatureModelTests
     [InlineData(PreviewFeature.FileWrite, "Gateway:FileWrite:Enabled")]
     [InlineData(PreviewFeature.MailBody, "Gateway:MailBody:Enabled")]
     [InlineData(PreviewFeature.DelegatedOAuth, "Gateway:DelegatedOAuth:Enabled")]
+    [InlineData(PreviewFeature.WorkIq, "Gateway:WorkIq:Enabled")]
+    [InlineData(PreviewFeature.WorkIqRetrieve, "Gateway:WorkIqRetrieve:Enabled")]
     public void Each_feature_has_the_configuration_key_the_gateway_already_binds(PreviewFeature feature, string key)
     {
         Assert.Equal(key, PreviewFeatures.ConfigurationKey(feature));

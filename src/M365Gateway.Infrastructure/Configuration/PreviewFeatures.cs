@@ -18,6 +18,15 @@ public enum PreviewFeature
 
     /// <summary>Interactive delegated OAuth sign-in, Mode A. Session-gated, not tool-gated.</summary>
     DelegatedOAuth,
+
+    /// <summary>
+    /// Work IQ MCP client (AGW-WIQ-001). Off by default. Nothing reaches the client while it is off, and it is the parent
+    /// of <see cref="WorkIqRetrieve"/>. Not tool-gated: no catalogue tool uses the client yet.
+    /// </summary>
+    WorkIq,
+
+    /// <summary>Work IQ MCP <c>retrieve</c>, which Microsoft lists as public preview (AGW-WIQ-004). Off by default.</summary>
+    WorkIqRetrieve,
 }
 
 /// <summary>
@@ -35,6 +44,8 @@ public static class PreviewFeatures
         PreviewFeature.FileWrite,
         PreviewFeature.MailBody,
         PreviewFeature.DelegatedOAuth,
+        PreviewFeature.WorkIq,
+        PreviewFeature.WorkIqRetrieve,
     ];
 
     /// <summary>The features that gate catalogue tools, in the order their refusals are checked.</summary>
@@ -52,6 +63,8 @@ public static class PreviewFeatures
         PreviewFeature.FileWrite => "Gateway:FileWrite:Enabled",
         PreviewFeature.MailBody => "Gateway:MailBody:Enabled",
         PreviewFeature.DelegatedOAuth => "Gateway:DelegatedOAuth:Enabled",
+        PreviewFeature.WorkIq => "Gateway:WorkIq:Enabled",
+        PreviewFeature.WorkIqRetrieve => "Gateway:WorkIqRetrieve:Enabled",
         _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Unknown preview feature."),
     };
 
@@ -65,6 +78,8 @@ public static class PreviewFeatures
             PreviewFeature.FileWrite => settings.FileWrite.Enabled,
             PreviewFeature.MailBody => settings.MailBody.Enabled,
             PreviewFeature.DelegatedOAuth => settings.DelegatedOAuth.Enabled,
+            PreviewFeature.WorkIq => settings.WorkIq.Enabled,
+            PreviewFeature.WorkIqRetrieve => settings.WorkIqRetrieve.Enabled,
             _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Unknown preview feature."),
         };
     }

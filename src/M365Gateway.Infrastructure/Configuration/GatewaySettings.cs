@@ -28,6 +28,9 @@ public sealed class GatewaySettings
     public FileWriteSettings FileWrite { get; set; } = new();
 
     public MailBodySettings MailBody { get; set; } = new();
+
+    public WorkIqSettings WorkIq { get; set; } = new();
+    public WorkIqRetrieveSettings WorkIqRetrieve { get; set; } = new();
 }
 
 /// <summary>
@@ -433,4 +436,16 @@ public sealed class MailBodySettings
     public bool Enabled { get; set; }
 
     public int MaxCharacters { get; set; } = 8000;
+}
+
+/// <summary>AGW-WIQ-001: the Work IQ MCP client. Off by default; nothing reaches the client while it is off.</summary>
+public sealed class WorkIqSettings
+{
+    public bool Enabled { get; set; }
+}
+
+/// <summary>AGW-WIQ-004: Work IQ <c>retrieve</c>, a public-preview tool. Off by default, and needs <see cref="WorkIqSettings"/> too.</summary>
+public sealed class WorkIqRetrieveSettings
+{
+    public bool Enabled { get; set; }
 }
