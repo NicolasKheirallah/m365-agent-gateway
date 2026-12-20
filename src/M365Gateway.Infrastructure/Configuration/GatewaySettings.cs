@@ -23,6 +23,7 @@ public sealed class GatewaySettings
     public ShutdownSettings Shutdown { get; set; } = new();
     public AuditSettings Audit { get; set; } = new();
     public AuditSiemSettings AuditSiem { get; set; } = new();
+    public FileTextSettings FileText { get; set; } = new();
 }
 
 /// <summary>
@@ -203,6 +204,34 @@ public sealed class AgentKeyPolicySettings
 }
 
 /// <summary>Process-local in-flight request bound per agent. Zero disables it.</summary>
+/// <summary>
+/// Plain-text file retrieval (AGW-SPO-005). Off by default: the tool is hidden and refused until an operator enables it,
+/// and the tool itself is assigned to no agent by default. Caps are hard limits enforced while the body is streamed.
+/// </summary>
+public sealed class FileTextSettings
+{
+    public const int MaxBytesCeiling = 1048576;
+    public const int MaxCharactersCeiling = 65536;
+
+    public bool Enabled { get; set; }
+    /// <summary>Hard ceiling on the bytes read from a file. A larger file is refused and never read to its end.</summary>
+    public int MaxBytes { get; set; } = 262144;
+    /// <summary>Hard ceiling on the characters returned. Longer text is cut at this point and marked truncated.</summary>
+    public int MaxCharacters { get; set; } = 32768;
+    public SensitivityLabelSettings SensitivityLabels { get; set; } = new();
+}
+
+/// <summary>
+/// Sensitivity-label enforcement for file reads (AGW-SPO-007). When <see cref="Enforce"/> is true, a file whose label
+/// cannot be determined is refused, and so is a file carrying any label in <see cref="BlockedLabelIds"/>.
+/// </summary>
+public sealed class SensitivityLabelSettings
+{
+    public bool Enforce { get; set; } = true;
+    /// <summary>Label GUIDs, from the tenant's sensitivity labels, that the gateway refuses to read.</summary>
+    public string[] BlockedLabelIds { get; set; } = [];
+}
+
 public sealed class ConcurrencySettings
 {
     public int MaxInFlightPerAgent { get; set; }

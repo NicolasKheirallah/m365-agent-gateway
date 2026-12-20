@@ -157,11 +157,28 @@ public static class GatewayConfigurationValidator
         AddShutdownErrors(settings.Shutdown, errors);
         AddAuditErrors(settings.Audit, errors);
         AddAuditSiemErrors(settings.AuditSiem, errors);
+        AddFileTextErrors(settings.FileText, errors);
 
         return errors;
     }
 
     // AGW-FND-003. Messages name the setting and its range.
+    private static void AddFileTextErrors(FileTextSettings fileText, List<string> errors)
+    {
+        if (fileText.MaxBytes is < 1 or > FileTextSettings.MaxBytesCeiling)
+        {
+            errors.Add($"Gateway:FileText:MaxBytes must be between 1 and {FileTextSettings.MaxBytesCeiling}. Set a value in that range.");
+        }
+        if (fileText.MaxCharacters is < 1 or > FileTextSettings.MaxCharactersCeiling)
+        {
+            errors.Add($"Gateway:FileText:MaxCharacters must be between 1 and {FileTextSettings.MaxCharactersCeiling}. Set a value in that range.");
+        }
+        if (fileText.SensitivityLabels.BlockedLabelIds.Any(id => !Guid.TryParse(id, out _)))
+        {
+            errors.Add("Gateway:FileText:SensitivityLabels:BlockedLabelIds must contain only sensitivity label GUIDs. Correct or remove the invalid entry.");
+        }
+    }
+
     private static void AddShutdownErrors(ShutdownSettings shutdown, List<string> errors)
     {
         if (shutdown.DrainSeconds is < ShutdownSettings.MinDrainSeconds or > ShutdownSettings.MaxDrainSeconds)

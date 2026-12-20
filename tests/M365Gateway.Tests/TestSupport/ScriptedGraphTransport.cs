@@ -21,11 +21,15 @@ public sealed class ScriptedGraphTransport(params ScriptedGraphStep[] script) : 
     /// <summary>The body of each request, in order; null when the request carried no body.</summary>
     public List<string?> Bodies { get; } = [];
 
+    /// <summary>The Authorization header of each request, in order; null when the request carried none.</summary>
+    public List<string?> Authorizations { get; } = [];
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var clientRequestId = request.Headers.TryGetValues("client-request-id", out var ids) ? ids.Single() : null;
         var prefer = request.Headers.TryGetValues("Prefer", out var preferValues) ? preferValues.Single() : null;
         Requests.Add((request.Method, request.RequestUri!, clientRequestId, prefer));
+        Authorizations.Add(request.Headers.Authorization?.ToString());
         ConsistencyLevels.Add(request.Headers.TryGetValues("ConsistencyLevel", out var levels) ? levels.Single() : null);
         Bodies.Add(request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken));
         var step = script[Math.Min(_next, script.Length - 1)];
