@@ -30,7 +30,7 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 | Entra administrator tokens (`Gateway.Administrator` role) | **Live-validated 2026-12-19** (thirteenth and fourteenth runs) plus offline fixtures | Validated audience/issuer/tenant/allowed client/scope/role; role-bearing token accepted for admin API and refused by `/mcp`; removing the assignment led to `401` after token refresh propagation; live v2 token with separate audience, client, scope or tenant mismatch returned `401`; role required for admin API |
 | Entra administrator onboarding before first connection | **Live-validated 2026-12-19** (thirteenth run) plus offline fixtures | Explicit `Gateway:Entra:AllowedTenants` GUID allowlist lets role-bearing admin tokens register first Graph connection without bootstrap enabled; non-admin tokens gain no agent access; malformed entries ignored |
 | Mode A: interactive delegated OAuth sessions | Offline-verified plus **core flow live-validated 2026-12-19** ([sanitized report](docs/LIVE_VALIDATION.md)); disabled by default; consent denial live-validated in seventh run; five-minute session expiry rejection + background encrypted-cache scrub live-validated in eighth run; one-minute authorization-request expiry rejection live-validated in ninth run; CA/MFA challenge-denial/multi-node remain live-unverified | Auth-code + PKCE S256, `form_post` callback, one-time state (SHA-256), minimal scopes from policy-allowed assigned tools excluding unconditional deny rules, tenant/user/scope binding, encrypted per-session MSAL cache, opaque `m365dlg_` shown once (hash stored), singleton per-session refresh lock + scoped silent refresh + stored session-scope snapshot enforcement, trusted-proxy-aware rate limiting, revoke/expiry/agent-disable 401s, immediate revoke cache scrub + 1-minute expired-cache maintenance worker, correlated audit incl. replay/revocation, no fallback. 8 Mode A tests + IP resolver test; live private-tenant run exercised real consent/code exchange/refresh, five Graph reads, one approval-gated self-email, concurrent calls, and revoke/401/cache scrub. Admin API + Security console list/revoke confirm dialog and delegated sign-in link generator, with component tests |
-| Work IQ delegated tools | **Not implemented** | 24-tool gateway catalog has no Work IQ tool. Live unauthenticated discovery confirmed MCP metadata and protocol behavior on 2026-12-19; a temporary delegated `WorkIQAgent.Ask` client listed 12 upstream tools but no `tools/call` or billing action was performed. See [research](docs/research/WORK_IQ_LIMITATIONS.md) |
+| Work IQ delegated tools | **Not implemented** | 26-tool gateway catalog has no Work IQ tool. Live unauthenticated discovery confirmed MCP metadata and protocol behavior on 2026-12-19; a temporary delegated `WorkIQAgent.Ask` client listed 12 upstream tools but no `tools/call` or billing action was performed. See [research](docs/research/WORK_IQ_LIMITATIONS.md) |
 | Mock delegated mode | Synthetic-only | Mock provider only; fails closed if principal/credential does not match; every result labelled synthetic |
 | Directory, joined-team and channel lookup tools (AGW-GRAPH-006, AGW-TMO-004) | Offline-verified; Synthetic-only; Live-unverified | Scripted Graph tests for request shape, input refusal, nextLink and bounds; MCP end-to-end test with a new agent and policy; synthetic mock data. Not run against a live tenant. |
 | Planner task read tool (AGW-GRAPH-007) | Offline-verified; Synthetic-only; Live-unverified | Scripted Graph tests for the request shape (no query options), field projection, bounded local paging, nextLink refusal and error mapping; catalog, scope and readiness tests; MCP end-to-end test with a new agent and policy; synthetic mock data. Not run against a live tenant. |
@@ -43,39 +43,12 @@ but no credentialed Microsoft validation occurred. **Not implemented** means int
 | Group membership listing (AGW-GRAPH-009) | Offline-verified; Synthetic-only; Live-unverified | Scripted Graph tests for `GET /me/memberOf` with no query options, group-only filtering, null names when Graph returns only identifiers, paging and next-link handling, the 500-object bound and error mapping; MCP end-to-end test with a new agent that needs no approval; synthetic mock data. Not run against a live tenant |
 | Tenant isolation | Offline-verified | Token tenant must be registered/active; agent/connection tenant match; policy tenant bound; cross-tenant identity fixtures rejected |
 
-## Tool catalog (24 reviewed tools)
+## Tool catalog (26 tools)
 
-All tools have strict input/output schemas (additionalProperties false on input, NJsonSchema
-validation), least-privilege permission declarations, risk, sensitivity, rate category, and timeout.
-
-| Tool | Operation | Risk / sensitivity | Delegated permissions | Application permissions | Approval |
-|---|---|---|---|---|---|
-| `m365_user_profile` | Read | Low / Internal | `User.Read` | — | No |
-| `m365_search_files` | Read | Medium / Confidential | `Files.Read` | — | No |
-| `m365_search_sharepoint_files` | Read | Medium / Confidential | `Files.Read.All` | — | No |
-| `m365_get_file_metadata` | Read | Medium / Confidential | `Files.Read` | `Files.Read.All` | No |
-| `m365_list_sites` | Read | Low / Internal | `Sites.Read.All` (requires `query`) | `Sites.Read.All` | No |
-| `m365_get_site` | Read | Low / Internal | `Sites.Read.All` | `Sites.Read.All` | No |
-| `m365_list_drives` | Read | Low / Internal | `Files.Read` | `Files.Read.All` | No |
-| `m365_list_calendar_events` | Read | Medium / Confidential | `Calendars.ReadBasic` | — | No |
-| `m365_list_mail_metadata` | Read | Medium / Confidential | `Mail.ReadBasic` | — | No |
-| `m365_get_message_metadata` | Read | Medium / Confidential | `Mail.ReadBasic` | — | No |
-| `m365_send_email` | Write | High / Confidential | `Mail.Send` | — (delegated only) | **Always** |
-| `m365_post_teams_message` | Write | Medium / Confidential | `ChannelMessage.Send` | — (delegated only) | **Always** |
-| `m365_find_people` | Read | Low / Internal | `User.ReadBasic.All` | — (delegated only) | No |
-| `m365_list_joined_teams` | Read | Low / Internal | `Team.ReadBasic.All` | — (delegated only) | No |
-| `m365_list_team_channels` | Read | Low / Internal | `Channel.ReadBasic.All` | — (delegated only) | No |
-| `m365_list_planner_tasks` | Read | Medium / Confidential | `Tasks.Read` | — (delegated only) | No |
-| `m365_list_sharepoint_lists` | Read | Low / Internal | `Sites.Read.All` | — (delegated only) | No |
-| `m365_list_sharepoint_list_items` | Read | Medium / Confidential | `Sites.Read.All` | — (delegated only) | No |
-| `m365_get_free_busy` | Read | Medium / Confidential | `Calendars.ReadBasic` | — (delegated only) | No |
-| `m365_suggest_meeting_times` | Read | Medium / Confidential | `Calendars.Read.Shared` | — (delegated only) | No |
-| `m365_create_meeting` | Write | High / Confidential | `Calendars.ReadWrite` | — (delegated only) | **Always** |
-| `m365_create_planner_task` | Write | Medium / Confidential | `Tasks.ReadWrite` | — (delegated only) | **Always** |
-| `m365_list_my_groups` | Read | Medium / Confidential | `GroupMember.Read.All` | — (delegated only) | No |
-| `m365_read_file_text` | Read | High / Restricted | `Files.Read`, `Files.Read.All` | — (delegated only; off unless file text is enabled) | No |
-| `m365_upload_text_file` | Write | High / Confidential | `Files.ReadWrite` | — (delegated only; off unless file upload is enabled) | **Always** |
-| `m365_read_mail_body` | Read | High / Restricted | `Mail.ReadBasic` | — (delegated only; off unless mail body retrieval is enabled) | No |
+The per-tool reference (access, approval, provider, permissions, feature gates, and input and output schemas) is
+generated from the reviewed catalogue in [docs/TOOL_REFERENCE.md](docs/TOOL_REFERENCE.md). A test fails when that
+file no longer matches the catalogue. All tools have strict input/output schemas (additionalProperties false on
+input, NJsonSchema validation), least-privilege permission declarations, risk, sensitivity, rate category, and timeout.
 
 Provider behavior: **mock** returns synthetic data for all 26; **Graph adapter** is implemented with
 typed/metadata-only Graph SDK calls and one raw Kiota request for search. All eleven tools were live-exercised in the 2026-12-19 private-tenant runs, including one approval-gated

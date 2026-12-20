@@ -9,7 +9,8 @@ import { assert, fail, filesIn, root, stripFencedCode, walkFiles } from './lib/c
 const required = [
   ['README.md', 4500, [/not production-ready/i, /not implemented/i, /unverified/i, /Quick start/i, /Apache/i]],
   ['ARCHITECTURE.md', 3000, [/mermaid/i, /trust boundar/i, /ToolExecutionPipeline/i, /not .*verified|not verified|unverified/i]],
-  ['FEATURES.md', 3500, [/Offline-verified/, /Not implemented/, /Live-unverified/, /Synthetic-only/]],
+  ['FEATURES.md', 3500, [/Offline-verified/, /Not implemented/, /Live-unverified/, /Synthetic-only/, /docs\/TOOL_REFERENCE\.md/]],
+  ['docs/TOOL_REFERENCE.md', 50000, [/Generated from the tool catalogue/, /`m365_user_profile`/, /Feature gate/, /Gateway:MailBody:Enabled/]],
   ['ROADMAP.md', 2500, [/Phase 0/, /Phase 7/, /live-unverified/i]],
   ['CONTRIBUTING.md', 2500, [/DCO/, /Apache/, /verify-ui/]],
   ['SECURITY.md', 2000, [/report/i, /unverified/i, /not production-ready/i]],
