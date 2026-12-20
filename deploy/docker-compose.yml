@@ -31,7 +31,7 @@ services:
       AllowedHosts: "${AllowedHosts:-localhost;127.0.0.1;[::1]}"
       Gateway__DeploymentMode: DockerSingleNode
       Gateway__DataDirectory: /data
-      # Production also requires Gateway__Entra__AdminTenantIds__0, Gateway__AgentKeys__MaxAgeDays and
+      # Production also requires Gateway__PublicBaseUrl (https), Gateway__Entra__AdminTenantIds__0, Gateway__AgentKeys__MaxAgeDays and
       # Gateway__DataProtection__CertificatePassword in ../.env; the gateway refuses to start without them.
       Gateway__DataProtection__CertificatePath: /run/keyring/keyring.pfx
       Gateway__Policy__Engine: Opa

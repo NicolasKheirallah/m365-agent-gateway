@@ -108,9 +108,11 @@ delegatedOAuth:
   sessionTtlMinutes: 480
   authorizationRequestTtlMinutes: 10
 
-# Required in Production. The gateway refuses to start until all three protections are set, either
+# Required in Production. The gateway refuses to start until the public URL and all three protections are set, either
 # here or as the equivalent Gateway__* keys in existingSecret/extraEnv. See DEPLOYMENT.md.
 production:
+  # The HTTPS origin clients use to reach the gateway, for example https://gateway.example.com.
+  publicBaseUrl: ""
   # Microsoft Entra tenant IDs (GUIDs) whose tokens may administer the gateway.
   adminTenantIds: []
   # Maximum age of agent API keys in days (1-3650). Keys already older than this stop working at once.

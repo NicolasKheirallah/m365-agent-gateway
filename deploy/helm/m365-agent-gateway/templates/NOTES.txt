@@ -3,10 +3,10 @@ m365-agent-gateway {{ .Chart.AppVersion }} was rendered for release {{ .Release.
 This chart targets a SINGLE gateway replica with SQLite on a ReadWriteOnce volume.
 Do not increase replicaCount: rate limiting and approval coordination are process-local.
 
-The gateway refuses to start in Production until an administrator tenant, a key-ring certificate and
-an agent key lifetime are configured.
-{{- if not (and .Values.production.adminTenantIds .Values.production.agentKeyMaxAgeDays .Values.production.keyRingCertificate.secretName) }}
-WARNING: not all of production.adminTenantIds, production.agentKeyMaxAgeDays and
+The gateway refuses to start in Production until an HTTPS public URL, an administrator tenant, a
+key-ring certificate and an agent key lifetime are configured.
+{{- if not (and .Values.production.publicBaseUrl .Values.production.adminTenantIds .Values.production.agentKeyMaxAgeDays .Values.production.keyRingCertificate.secretName) }}
+WARNING: not all of production.publicBaseUrl, production.adminTenantIds, production.agentKeyMaxAgeDays and
 production.keyRingCertificate.secretName are set. Supply the missing ones here or through
 existingSecret/extraEnv, or the pod will exit at startup.
 {{- end }}

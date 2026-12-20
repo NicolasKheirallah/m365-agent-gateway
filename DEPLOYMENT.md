@@ -78,7 +78,8 @@ helm upgrade --install gateway deploy/helm/m365-agent-gateway -n m365-gateway --
   --set image.repository=<registry>/m365-agent-gateway --set image.tag=0.1.0-alpha \
   --set existingSecret=m365-gateway-secrets \
   --set production.adminTenantIds[0]=<admin-tenant-guid> --set production.agentKeyMaxAgeDays=90 \
-  --set production.keyRingCertificate.secretName=gateway-keyring
+  --set production.keyRingCertificate.secretName=gateway-keyring \
+  --set production.publicBaseUrl=https://gateway.example.com
 ```
 
 Supply tenant-specific settings without committing them:
@@ -145,6 +146,7 @@ and the error lists every problem, naming each setting and its fix. Messages nev
 
 | Protection | Setting | Helm value |
 |---|---|---|
+| HTTPS public origin | `Gateway__PublicBaseUrl` | `production.publicBaseUrl` |
 | Pinned administrator tenant (GUIDs only) | `Gateway__Entra__AdminTenantIds__0` | `production.adminTenantIds` |
 | Encrypted key ring | `Gateway__DataProtection__CertificatePath`, `Gateway__DataProtection__CertificatePassword` | `production.keyRingCertificate.secretName` |
 | Agent key expiry | `Gateway__AgentKeys__MaxAgeDays` (1-3650) | `production.agentKeyMaxAgeDays` |

@@ -73,6 +73,10 @@ spec:
               value: {{ $proxy | quote }}
             {{- end }}
             {{- with .Values.production }}
+            {{- if .publicBaseUrl }}
+            - name: Gateway__PublicBaseUrl
+              value: {{ .publicBaseUrl | quote }}
+            {{- end }}
             {{- range $index, $tenant := .adminTenantIds }}
             - name: Gateway__Entra__AdminTenantIds__{{ $index }}
               value: {{ $tenant | quote }}
