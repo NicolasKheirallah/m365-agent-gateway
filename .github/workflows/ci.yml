@@ -121,7 +121,7 @@ jobs:
       - name: Backup and restore tests (synthetic data)
         run: node --test scripts/test/backup-restore.test.mjs
       - name: Load harness helper tests (no server started)
-        run: node --test scripts/test/load-harness.test.mjs
+        run: node --test scripts/test/load-harness.test.mjs scripts/test/sbom-version.test.mjs scripts/test/doc-assertions.test.mjs
       - name: Validate quality scorecard
         run: node scripts/verify-scorecard.mjs
 
