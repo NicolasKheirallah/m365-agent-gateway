@@ -30,6 +30,13 @@ public sealed class ApprovalCapacityExceededException() : Exception("The pending
 
 public sealed record ApprovalDetails(ApprovalEntity Approval, string ArgumentsJson);
 
+/// <summary>The verified outcome an operator records for an Indeterminate write (AGW-APR-009).</summary>
+public enum ApprovalReconciliationOutcome
+{
+    ConfirmedExecuted,
+    ConfirmedNotExecuted,
+}
+
 public static class ApprovalCanonicalizer
 {
     public static (string Json, string Hash) Canonicalize(JsonElement arguments)
@@ -96,6 +103,7 @@ public sealed class ApprovalService(
 {
     private const string ArgumentPurpose = "approval-arguments-v1";
     public const int MaxPendingPerAgent = 20;
+    public const int MaxReconciliationNoteLength = 500;
 
     /// <summary>
     /// Application-mode calls carry a synthetic "application:" subject and calls without a signed-in
@@ -362,6 +370,106 @@ public sealed class ApprovalService(
             await AppendApprovalAudit(entity!, "approval.rejected", "rejected", correlationId, "human_rejected", ct, adminId, actorType);
             await transaction.CommitAsync(ct);
             return new ApprovalOperationResult(true, entity, "rejected", "Approval request rejected.");
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Records the verified outcome of an Indeterminate write (AGW-APR-009). It only records a verdict: nothing is
+    /// executed, the write is not retried, and the approval is final afterwards. The requesting user cannot reconcile
+    /// their own write, the same rule that applies to self-approval.
+    /// </summary>
+    public async Task<ApprovalOperationResult> ReconcileAsync(
+        string approvalId,
+        string adminId,
+        ApprovalReconciliationOutcome outcome,
+        string? note,
+        string correlationId,
+        CancellationToken cancellationToken,
+        string actorType = "Administrator")
+    {
+        // Input is checked before the lock is taken. The note is rejected rather than truncated, so the stored
+        // evidence is exactly what the operator wrote.
+        var trimmedNote = note?.Trim();
+        if (string.IsNullOrEmpty(trimmedNote))
+        {
+            return new ApprovalOperationResult(false, null, "reconciliation_note_required",
+                "A note describing how the outcome was verified is required.");
+        }
+        if (trimmedNote.Length > MaxReconciliationNoteLength)
+        {
+            return new ApprovalOperationResult(false, null, "reconciliation_note_too_long",
+                $"The reconciliation note must be {MaxReconciliationNoteLength} characters or fewer.");
+        }
+
+        return await audit.ExecuteSerializedAsync(async ct =>
+        {
+            var now = timeProvider.GetUtcNow();
+            var target = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, ct);
+            if (target is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+            if (target.Status != ApprovalStatus.Indeterminate)
+            {
+                return new ApprovalOperationResult(false, target, "approval_not_indeterminate",
+                    $"Only an Indeterminate approval can be reconciled. This approval is {target.Status.ToString().ToLowerInvariant()}.");
+            }
+            if (IsSelfApproval(target, adminId))
+            {
+                await AppendApprovalAudit(target, "approval.self_reconciliation_denied", "denied", correlationId,
+                    "self_reconciliation_forbidden", ct, adminId, actorType);
+                return new ApprovalOperationResult(false, target, "self_reconciliation_forbidden",
+                    "The requesting user cannot reconcile their own operation. A different administrator must record the outcome.");
+            }
+
+            var recorded = outcome == ApprovalReconciliationOutcome.ConfirmedExecuted
+                ? ApprovalStatus.ConfirmedExecuted
+                : ApprovalStatus.ConfirmedNotExecuted;
+            var auditOutcome = outcome == ApprovalReconciliationOutcome.ConfirmedExecuted ? "confirmed_executed" : "confirmed_not_executed";
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // The status condition is part of the write, so a decision that landed after the read above cannot be
+            // overwritten, and a reconciled approval can never be changed again.
+            var updated = await db.Approvals
+                .Where(a => a.Id == approvalId && a.Status == ApprovalStatus.Indeterminate)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(a => a.Status, recorded)
+                    .SetProperty(a => a.ReconciledAt, now)
+                    .SetProperty(a => a.ReconciledBy, adminId)
+                    .SetProperty(a => a.ReconciliationNote, trimmedNote), ct);
+
+            var entity = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalId, ct);
+            if (updated != 1)
+            {
+                await transaction.RollbackAsync(ct);
+                if (entity is null) return new ApprovalOperationResult(false, null, "not_found", "Approval request not found.");
+                return new ApprovalOperationResult(false, entity, "approval_not_indeterminate",
+                    $"Only an Indeterminate approval can be reconciled. This approval is {entity.Status.ToString().ToLowerInvariant()}.");
+            }
+
+            await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "approval.reconciled",
+                ActorType = actorType,
+                ActorId = adminId,
+                CorrelationId = correlationId,
+                AgentId = target.AgentId,
+                TenantId = target.TenantId,
+                UserObjectId = target.UserObjectId,
+                ToolName = target.ToolName,
+                Operation = "write",
+                AuthenticationMode = target.AuthenticationMode.ToString(),
+                PolicyId = target.PolicyId,
+                PolicyVersion = target.PolicyVersion,
+                ApprovalId = target.Id,
+                Outcome = auditOutcome,
+                ReasonCode = "operator_reconciled",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["previousStatus"] = ApprovalStatus.Indeterminate.ToString().ToLowerInvariant(),
+                    ["reconciliationNote"] = trimmedNote,
+                    ["toolVersion"] = target.ToolVersion,
+                },
+            }, ct);
+            await transaction.CommitAsync(ct);
+            return new ApprovalOperationResult(true, entity, "reconciled",
+                "Outcome recorded. Nothing was executed or retried, and the approval is now final.");
         }, cancellationToken);
     }
 

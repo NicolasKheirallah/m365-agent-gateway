@@ -141,7 +141,8 @@ Microsoft Graph throttling surfaces as `provider_error` with `error.code` `throt
 sent `Retry-After`, `error.details.retryAfterSeconds` carries the value. The gateway retries Graph
 reads (GET) that return `429`, `503` or `504` at most twice, within a 10-second total wait, before
 returning this result. Writes are never retried automatically; a throttled or unavailable write is
-`indeterminate`.
+`indeterminate`. An operator who has checked the target can record the verified outcome with
+`POST /api/admin/approvals/{id}/reconcile` (AGW-APR-009); the gateway never retries the write itself.
 
 Every terminal invocation writes a `tool.invocation` audit event with a safe outcome and reason
 code. Audit records never include arguments, message bodies, tokens, or raw Graph responses.
@@ -220,6 +221,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /approvals` (metadata list) | Yes | Yes | Yes | No (`403`) |
 | `GET /approvals/{id}` (decrypted arguments) | Yes | Yes | No (`403`) | No (`403`) |
 | `POST /approvals/{id}/approve` and `/reject` | Yes | Yes | No (`403`) | No (`403`) |
+| `POST /approvals/{id}/reconcile` (record the verified outcome of an `indeterminate` write, AGW-APR-009) | Yes | Yes | No (`403`) | No (`403`) |
 | `GET /audit`, `/audit/export`, `/audit/export/stream`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /openapi.json` (generated OpenAPI document, AGW-DX-002) | Yes | No (`403`) | No (`403`) | No (`403`) |
 | `GET /controls` (emergency control state) | Yes | No (`403`) | Yes | No (`403`) |
@@ -268,6 +270,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /approvals?status=pending\|history\|decided\|all` | Pending (unexpired), decided history, approved-unconsumed, or all |
 | `GET /approvals/{id}` | Approval view plus decrypted exact arguments for review (admin only) |
 | `POST /approvals/{id}/approve` / `reject` | Conditional decision with optional comment |
+| `POST /approvals/{id}/reconcile` | Record the verified outcome of an `indeterminate` write: `{ "outcome": "confirmedExecuted" \| "confirmedNotExecuted", "note": "..." }`. See [Reconciling indeterminate writes](#reconciling-indeterminate-writes-agw-apr-009) |
 | `GET /delegated-sessions` | Recent Mode A sessions (max 200) with status, bound user/agent/connection/client app, permission names, and timestamps. Never returns token hashes, upstream caches, or credentials. |
 | `POST /delegated-sessions/{id}/revoke` | Revoke an active Mode A session (`{ "reason": "optional" }`) and clear its encrypted upstream cache/account identifier; `409` if already revoked/expired, `404` if absent. Audit records `delegated.session_revoked`. |
 | `GET /audit` | Filtered audit query (`agentId`, `tool`, `decision`, `outcome`, `since`, `limit`≤200, `offset`) |
@@ -528,6 +531,43 @@ An agent can have a daily and a monthly call budget. Both are optional; the defa
   not returned by the API or shown in the console.
 - **Scope of verification.** Tested against a single gateway process with SQLite, including 20 concurrent calls
   against a budget of 5. Multi-replica enforcement is not verified.
+
+### Reconciling indeterminate writes (AGW-APR-009)
+
+When a write returns `indeterminate`, the gateway does not know whether the provider performed it. After checking the
+target (mailbox, calendar or Teams channel), an approver or administrator records the verified outcome:
+
+`POST /api/admin/approvals/{id}/reconcile` with `{ "outcome": "confirmedExecuted" | "confirmedNotExecuted", "note": "..." }`
+
+- **Who:** `Gateway.Approver` or `Gateway.Administrator`, the same roles as approve and reject. Agent keys get `403`.
+- **Note:** required, 1 to 500 characters after trimming. A longer note is rejected, not truncated.
+- **State:** only an approval whose status is `indeterminate` can be reconciled. An approval that is already
+  reconciled, or in any other state, gets `409 approval_not_indeterminate`.
+- **Self-reconciliation:** the user who requested the write cannot reconcile it. The identity comparison is the one
+  used for self-approval. The attempt is refused with `403 self_reconciliation_forbidden` and audited as
+  `approval.self_reconciliation_denied`.
+- **Result:** the approval becomes `confirmedExecuted` or `confirmedNotExecuted`. Its failure code is kept. The
+  response is `200` with `approval.status`, `approval.reconciledAt`, `approval.reconciledBy` and
+  `approval.reconciliationNote` (all nullable on other approvals).
+- **Nothing runs:** reconciliation never executes or retries the write. The reconciled approval is final: it cannot be
+  approved, rejected, consumed or reconciled again. Another attempt needs a new approval request.
+- **Audit:** `approval.reconciled` with outcome `confirmed_executed` or `confirmed_not_executed`, reason
+  `operator_reconciled`, and the note in `metadata.reconciliationNote`.
+- **Trust boundary:** the verdict is the operator's assertion. The gateway does not query the target system.
+
+Refusals:
+
+| HTTP | `reasonCode` | Meaning |
+|---|---|---|
+| `400` | `reconciliation_note_required` | Note missing, empty or only whitespace |
+| `400` | `reconciliation_note_too_long` | Note longer than 500 characters |
+| `400` | `invalid_reconciliation_outcome` | `outcome` is neither value (this refusal uses the standard error body with top-level `code`) |
+| `403` | `self_reconciliation_forbidden` | The requesting user is reconciling their own write |
+| `404` | `not_found` | No such approval |
+| `409` | `approval_not_indeterminate` | The approval is not `indeterminate` |
+
+Refusals other than `invalid_reconciliation_outcome` return `{ success, reasonCode, message, approval }` with
+`success` set to `false`. `GET /approvals?status=history` lists reconciled approvals; `pending` and `decided` are unchanged.
 
 ### Connection test and tool readiness
 

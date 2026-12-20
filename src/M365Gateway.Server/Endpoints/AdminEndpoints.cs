@@ -108,6 +108,7 @@ public static class AdminEndpoints
         approvers.MapGet("/approvals/{id}", GetApproval);
         approvers.MapPost("/approvals/{id}/approve", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, true, request, http, approvals, db, time, ct));
         approvers.MapPost("/approvals/{id}/reject", (string id, ApprovalDecisionRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => DecideApproval(id, false, request, http, approvals, db, time, ct));
+        approvers.MapPost("/approvals/{id}/reconcile", (string id, ApprovalReconcileRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider time, CancellationToken ct) => ReconcileApproval(id, request, http, approvals, db, time, ct));
 
         auditRead.MapGet("/audit", QueryAudit);
         auditRead.MapGet("/audit/export", ExportAudit);
@@ -1088,6 +1089,38 @@ public static class AdminEndpoints
         return Results.Ok(new ApprovalDecisionResponse(true, result.ReasonCode, result.Message, view));
     }
 
+    /// <summary>Records the verified outcome of an Indeterminate write (AGW-APR-009). Nothing is executed or retried.</summary>
+    private static async Task<IResult> ReconcileApproval(
+        string id, ApprovalReconcileRequest request, HttpContext http, ApprovalService approvals, GatewayDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    {
+        var requested = request.Outcome?.Trim();
+        ApprovalReconciliationOutcome outcome;
+        if (string.Equals(requested, "confirmedExecuted", StringComparison.OrdinalIgnoreCase)) outcome = ApprovalReconciliationOutcome.ConfirmedExecuted;
+        else if (string.Equals(requested, "confirmedNotExecuted", StringComparison.OrdinalIgnoreCase)) outcome = ApprovalReconciliationOutcome.ConfirmedNotExecuted;
+        else return Error("invalid_reconciliation_outcome", "Outcome must be confirmedExecuted or confirmedNotExecuted.", StatusCodes.Status400BadRequest);
+
+        var adminId = AdminId(http);
+        var actorType = (http.Items[GatewayPrincipalContext.ItemKey] as GatewayPrincipal)?.CredentialKind == CredentialKind.EntraApproverToken
+            ? "Approver"
+            : "Administrator";
+        var correlation = http.Request.Headers["X-Correlation-Id"].FirstOrDefault();
+        var result = await approvals.ReconcileAsync(id, adminId, outcome, request.Note, correlation ?? string.Empty, ct, actorType);
+        if (!result.Success || result.Approval is null)
+        {
+            var status = result.ReasonCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "self_reconciliation_forbidden" => StatusCodes.Status403Forbidden,
+                "approval_not_indeterminate" => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest,
+            };
+            var existing = result.Approval is null ? null : ToApprovalView(result.Approval, await AgentNameAsync(db, result.Approval.AgentId, ct), timeProvider.GetUtcNow());
+            return Results.Json(new ApprovalDecisionResponse(false, result.ReasonCode, result.Message, existing), statusCode: status);
+        }
+        var view = ToApprovalView(result.Approval, await AgentNameAsync(db, result.Approval.AgentId, ct), timeProvider.GetUtcNow());
+        return Results.Ok(new ApprovalDecisionResponse(true, result.ReasonCode, result.Message, view));
+    }
+
     private static async Task<string?> AgentNameAsync(GatewayDbContext db, string agentId, CancellationToken ct) =>
         await db.Agents.AsNoTracking().Where(a => a.Id == agentId).Select(a => a.Name).FirstOrDefaultAsync(ct);
 
@@ -1114,7 +1147,8 @@ public static class AdminEndpoints
         a.Id, a.Status, a.AgentId, agentName, a.ToolName, a.ToolVersion, a.TenantId, a.UserObjectId, a.UserPrincipalName,
         a.ClientAppId, a.AuthenticationMode, a.PolicyId, a.PolicyVersion, a.ConnectionId, a.ArgumentsHash,
         a.CreatedAt, a.ExpiresAt, a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now,
-        a.DecidedAt, a.DecidedBy, a.DecisionComment, a.ConsumedAt, a.CompletedAt, a.FailureCode);
+        a.DecidedAt, a.DecidedBy, a.DecisionComment, a.ConsumedAt, a.CompletedAt, a.FailureCode,
+        a.ReconciledAt, a.ReconciledBy, a.ReconciliationNote);
 
     // ---------------------------------------------------------------- Audit
 

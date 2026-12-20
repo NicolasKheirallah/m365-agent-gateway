@@ -24,4 +24,8 @@ public enum ApprovalStatus
     Cancelled,
     Failed,
     Indeterminate,
+    /// <summary>An operator verified that the Indeterminate write did run (AGW-APR-009). Final.</summary>
+    ConfirmedExecuted,
+    /// <summary>An operator verified that the Indeterminate write did not run (AGW-APR-009). Final.</summary>
+    ConfirmedNotExecuted,
 }

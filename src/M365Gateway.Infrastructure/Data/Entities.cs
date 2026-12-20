@@ -159,6 +159,11 @@ public sealed class ApprovalEntity
     public DateTimeOffset? ConsumedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public string? FailureCode { get; set; }
+    /// <summary>When an operator recorded the verified outcome of an Indeterminate write (AGW-APR-009). Null until then.</summary>
+    public DateTimeOffset? ReconciledAt { get; set; }
+    public string? ReconciledBy { get; set; }
+    /// <summary>The operator's required note for the verified outcome (at most 500 characters).</summary>
+    public string? ReconciliationNote { get; set; }
 }
 
 public sealed class AuditEventEntity

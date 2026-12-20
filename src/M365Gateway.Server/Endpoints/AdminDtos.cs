@@ -254,6 +254,13 @@ public sealed class ApprovalDecisionRequest
     public string? Comment { get; set; }
 }
 
+/// <summary>Verified outcome of an Indeterminate write (AGW-APR-009). Outcome is confirmedExecuted or confirmedNotExecuted.</summary>
+public sealed class ApprovalReconcileRequest
+{
+    public string? Outcome { get; set; }
+    public string? Note { get; set; }
+}
+
 public sealed record ApprovalView(
     string Id,
     ApprovalStatus Status,
@@ -278,7 +285,10 @@ public sealed record ApprovalView(
     string? DecisionComment,
     DateTimeOffset? ConsumedAt,
     DateTimeOffset? CompletedAt,
-    string? FailureCode);
+    string? FailureCode,
+    DateTimeOffset? ReconciledAt = null,
+    string? ReconciledBy = null,
+    string? ReconciliationNote = null);
 
 public sealed record ApprovalDetailView(ApprovalView Approval, JsonElement? Arguments, string? ArgumentsError);
 

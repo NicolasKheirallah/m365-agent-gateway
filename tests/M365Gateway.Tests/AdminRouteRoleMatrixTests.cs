@@ -80,6 +80,7 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
         ["GET /api/admin/approvals/{id}"] = AdministratorAndApprover,
         ["POST /api/admin/approvals/{id}/approve"] = AdministratorAndApprover,
         ["POST /api/admin/approvals/{id}/reject"] = AdministratorAndApprover,
+        ["POST /api/admin/approvals/{id}/reconcile"] = AdministratorAndApprover,
         ["GET /api/admin/audit"] = AdministratorAndAuditor,
         ["GET /api/admin/audit/export"] = AdministratorAndAuditor,
         ["GET /api/admin/audit/export/stream"] = AdministratorAndAuditor,

@@ -201,6 +201,15 @@ namespace M365Gateway.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("ReconciledAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReconciledBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReconciliationNote")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 

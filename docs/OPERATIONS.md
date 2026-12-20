@@ -24,7 +24,7 @@ been exercised in this environment.
 | Tool returns `denied` reason `tool_not_assigned_to_agent` / `auth_mode_not_allowed_by_policy` | Structural assignment/policy outer bound | Fix agent assignment or policy; do not widen casually. |
 | Tool returns `approval_required` repeatedly | No human approval yet, or arguments/binding changed | Compare exact arguments, agent/policy version, and identity; approve deliberately or start a new action. |
 | Approved request returns `denied` / approval unavailable | Approval expired (including approved-but-unconsumed), was rejected, consumed, superseded, or policy version changed | Submit a new request after review; never retry a completed write automatically. Expiry sweep marks both overdue pending and approved-unconsumed requests expired. |
-| Write returns `indeterminate` | Provider timeout/cancel/transient error or invalid provider response after execution | **Do not auto-retry.** Verify the mailbox/Teams target manually; record disposition. A fresh approval is required for another attempt. |
+| Write returns `indeterminate` | Provider timeout/cancel/transient error or invalid provider response after execution | **Do not auto-retry.** Verify the mailbox/Teams target manually, then record the verified outcome with `POST /api/admin/approvals/{id}/reconcile` (see [Reconciling indeterminate writes](#reconciling-indeterminate-writes-agw-apr-009)). A fresh approval is required for another attempt. |
 | Admin console shows 404 `admin_console_not_built` | UI was not built into `src/M365Gateway.Server/wwwroot/admin` | Run `pnpm --dir apps/admin-console build`; in Docker the build stage does this. |
 | Security findings: `connection_credential_missing` | Active Graph connection has no configured credential | Configure `Gateway:ConnectionCredentials:<id>` with explicit `Kind` and server-managed value, then restart/reload config per host. |
 | Approvals show expired pending count that persists | Approval expiry worker not running / error | Check logs for "Approval expiry sweep failed". Expired requests remain non-approvable regardless; restart or inspect the hosted worker. |
@@ -388,6 +388,22 @@ user assignment (Mode A and on-behalf-of) is set with `allowedUserObjectIds` on 
 `user_not_assigned` at sign-in, on existing sessions and on
 on-behalf-of tokens.
 
+## Reconciling indeterminate writes (AGW-APR-009)
+
+An `indeterminate` write may or may not have reached the provider. The gateway never retries it, so the decision
+belongs to an operator:
+
+1. List the approval with `GET /api/admin/approvals?status=history` and note the agent, tool, arguments and time.
+2. Check the target directly in Exchange, the calendar or the Teams channel, and keep the evidence.
+3. Record the verdict with `POST /api/admin/approvals/{id}/reconcile`, body `{ "outcome": "confirmedExecuted" | "confirmedNotExecuted", "note": "<what you checked and where>" }`.
+   The note is required (1 to 500 characters). Use a different approver or administrator from the person who requested the write.
+4. Confirm the record: the approval shows `confirmedExecuted` or `confirmedNotExecuted` with `reconciledBy` and `reconciliationNote`, and `approval.reconciled` appears in `GET /api/admin/audit`.
+
+Reconciliation records a verdict only. It does not run, retry or cancel the write. Once recorded, a verdict cannot be
+changed through the gateway, and the gateway has no correction path for a verdict recorded in error. Document any
+correction through your change process. A second attempt needs a new approval request. Only the approver and
+administrator roles can record a verdict, and the admin console does not offer this action yet; use the API.
+
 ## Call budgets (AGW-AGT-005)
 
 Use a budget to cap how much one agent can do in a UTC day or UTC month, for example to limit the reach of a
@@ -484,5 +500,5 @@ Open an agent and read **Effective access** to see every catalog tool for that a
 1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.
 2. Halt traffic or disable the affected connection/agent through admin API; revoke compromised keys.
 3. Rotate gateway client secrets/keys out of band; rotate agent keys; investigate OBO/app consent.
-4. For `indeterminate` writes, reconcile the target mailbox/channel manually and document.
+4. For `indeterminate` writes, reconcile the target mailbox/channel manually, then record the verdict with `POST /api/admin/approvals/{id}/reconcile` (AGW-APR-009) so the approval and the audit log show it.
 5. For audit-chain failure, do not "repair" history in place; preserve and investigate.
