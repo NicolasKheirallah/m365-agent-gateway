@@ -383,7 +383,7 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Fixed / hardened
 
-- The visual policy builder no longer turns a require-approval rule into an allow rule, or drops its constraints and groups, when the rule is edited or duplicated. Policies saved through the builder before this fix should be checked. It also accepts schema versions 2 and 3.
+- The visual policy builder no longer turns a require-approval rule into an allow rule, or drops its constraints and groups, when the rule is edited or duplicated. The builder is part of the unreleased console redesign; check any require-approval rule that was edited with it. It also accepts schema versions 2 and 3.
 - An identifier of `.` or `..` is now refused: it changed which Microsoft Graph path a tool called, including when posting a Teams message.
 - Three MCP error responses (unauthenticated, cancelled, internal error) now carry the request's correlation ID.
 - Recorded the actual test-project command (StaticWebAssetsEnabled=false) in scorecard executed evidence and added later backend-hardening snapshot to docs/product/FEATURE_INVENTORY.md (147/105) without rewriting historical product-audit 90-test snapshot; linked newer controls to architecture inventory/matrix. Static verifiers pass; no code/test change.
