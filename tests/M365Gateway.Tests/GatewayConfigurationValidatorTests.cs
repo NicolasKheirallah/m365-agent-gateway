@@ -259,4 +259,96 @@ public sealed class GatewayConfigurationValidatorTests
             s.DelegatedOAuth.AuthorizationRequestTtlMinutes = 31;
         }), "Gateway:DelegatedOAuth:AuthorizationRequestTtlMinutes");
     }
+
+    private const string WebhookSecret = "approval-webhook-test-secret-0123456789";
+
+    private static void EnableWebhook(GatewaySettings s, string url = "https://hooks.example.test/gateway")
+    {
+        s.ApprovalWebhook.Enabled = true;
+        s.ApprovalWebhook.Url = url;
+        s.ApprovalWebhook.Secret = WebhookSecret;
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Approval_webhook_disabled_by_default_ignores_its_other_settings()
+    {
+        Assert.Empty(Validate(s => s.ApprovalWebhook.Url = "http://not-checked.example.test"));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Approval_webhook_enabled_with_a_complete_configuration_has_no_errors()
+    {
+        Assert.Empty(Validate(s => EnableWebhook(s)));
+        Assert.Empty(Validate(s => { EnableWebhook(s); s.ApprovalWebhook.Format = "teamsWorkflow"; }));
+        Assert.Empty(Validate(s => { EnableWebhook(s, "https://127.0.0.1:8443/hook"); s.ApprovalWebhook.AllowPrivateAddresses = true; }));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("http://hooks.example.test/gateway")]
+    [InlineData("https://user-marker:password-marker@hooks.example.test/gateway")]
+    [InlineData("https://hooks.example.test/gateway#fragment-marker")]
+    [InlineData("https://localhost/gateway")]
+    [InlineData("https://127.0.0.1/gateway")]
+    [InlineData("https://10.0.0.5/gateway")]
+    [InlineData("https://169.254.169.254/latest")]
+    [InlineData("https://[::1]/gateway")]
+    [InlineData("not a url")]
+    public void Approval_webhook_url_must_be_public_https_without_credentials_or_fragment(string url)
+    {
+        var errors = Validate(s => EnableWebhook(s, url));
+        AssertSingleError(errors, "Gateway:ApprovalWebhook:Url");
+        Assert.DoesNotContain(errors, e => e.Contains("marker", StringComparison.Ordinal) || e.Contains(url, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Approval_webhook_private_destinations_need_explicit_permission()
+    {
+        Assert.Empty(Validate(s => { EnableWebhook(s, "https://10.0.0.5/gateway"); s.ApprovalWebhook.AllowPrivateAddresses = true; }));
+        Assert.Empty(Validate(s => { EnableWebhook(s, "https://localhost:8443/gateway"); s.ApprovalWebhook.AllowPrivateAddresses = true; }));
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(null)]
+    [InlineData("short-secret")]
+    public void Approval_webhook_secret_is_required_and_at_least_32_characters(string? secret)
+    {
+        var errors = Validate(s => { EnableWebhook(s); s.ApprovalWebhook.Secret = secret; });
+        AssertSingleError(errors, "Gateway:ApprovalWebhook:Secret");
+        Assert.DoesNotContain(errors, e => secret is not null && e.Contains(secret, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Approval_webhook_format_must_be_generic_or_teams_workflow()
+    {
+        AssertSingleError(Validate(s => { EnableWebhook(s); s.ApprovalWebhook.Format = "messagecard"; }), "Gateway:ApprovalWebhook:Format");
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("TimeoutSeconds", 0)]
+    [InlineData("TimeoutSeconds", 31)]
+    [InlineData("MaxAttempts", 0)]
+    [InlineData("MaxAttempts", 6)]
+    [InlineData("QueueCapacity", 0)]
+    [InlineData("QueueCapacity", 10001)]
+    public void Approval_webhook_delivery_bounds_are_enforced(string property, int value)
+    {
+        var errors = Validate(s =>
+        {
+            EnableWebhook(s);
+            switch (property)
+            {
+                case "TimeoutSeconds": s.ApprovalWebhook.TimeoutSeconds = value; break;
+                case "MaxAttempts": s.ApprovalWebhook.MaxAttempts = value; break;
+                case "QueueCapacity": s.ApprovalWebhook.QueueCapacity = value; break;
+            }
+        });
+        AssertSingleError(errors, "Gateway:ApprovalWebhook:" + property);
+    }
 }

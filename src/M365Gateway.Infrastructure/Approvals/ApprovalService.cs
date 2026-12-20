@@ -3,11 +3,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using M365Gateway.Core.Auth;
+using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Infrastructure.Security;
 
 namespace M365Gateway.Infrastructure.Approvals;
@@ -99,7 +102,9 @@ public sealed class ApprovalService(
     IPayloadProtector protector,
     TimeProvider timeProvider,
     IAuditService audit,
-    IOptions<GatewaySettings> settings)
+    IOptions<GatewaySettings> settings,
+    ApprovalNotificationQueue notifications,
+    ILogger<ApprovalService> logger)
 {
     private const string ArgumentPurpose = "approval-arguments-v1";
     public const int MaxPendingPerAgent = 20;
@@ -144,7 +149,8 @@ public sealed class ApprovalService(
         string canonicalArgumentsJson,
         int ttlMinutes,
         string correlationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ToolRisk? risk = null)
     {
         return await audit.ExecuteSerializedAsync(async ct =>
         {
@@ -211,8 +217,36 @@ public sealed class ApprovalService(
                 },
             }, ct);
             await transaction.CommitAsync(ct);
+            await NotifyNewPendingAsync(entity, binding, risk, ct);
             return entity;
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Queues the optional outbound notification for a newly created approval request (AGW-APR-004). It runs after the
+    /// commit and never throws, so a notification problem cannot fail the tool call that asked for approval.
+    /// </summary>
+    private async Task NotifyNewPendingAsync(ApprovalEntity entity, ApprovalBinding binding, ToolRisk? risk, CancellationToken cancellationToken)
+    {
+        if (!notifications.Enabled) return;
+        try
+        {
+            var agentName = await db.Agents.AsNoTracking()
+                .Where(a => a.Id == binding.AgentId)
+                .Select(a => a.Name)
+                .FirstOrDefaultAsync(cancellationToken) ?? binding.AgentId;
+            notifications.TryEnqueue(new ApprovalNotification(
+                entity.Id,
+                binding.ToolName,
+                agentName,
+                risk?.ToString().ToLowerInvariant() ?? "unknown",
+                entity.ExpiresAt,
+                settings.Value.PublicBaseUrl.TrimEnd('/') + "/admin/approvals"));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not queue the approval webhook notification for approval {ApprovalId}.", entity.Id);
+        }
     }
 
     public async Task<bool> TryConsumeAsync(string approvalId, ApprovalBinding binding, CancellationToken cancellationToken)

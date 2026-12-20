@@ -8,6 +8,7 @@ using M365Gateway.Core.Policy;
 using M365Gateway.Core.Tools;
 using M365Gateway.Infrastructure.Admin;
 using M365Gateway.Infrastructure.Approvals;
+using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Controls;
@@ -1603,6 +1604,7 @@ public static class AdminEndpoints
         IHostEnvironment environment,
         IConfiguration configuration,
         TimeProvider timeProvider,
+        ApprovalNotificationQueue approvalWebhook,
         CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow();
@@ -1623,6 +1625,7 @@ public static class AdminEndpoints
             deploymentMode = settings.Value.DeploymentMode,
             dataMode = connections.Any(c => c.Provider == "graph" && c.Status == ConnectionStatus.Active) ? "mixed-or-live-unverified" : "synthetic-demo",
             database = new { healthy = dbHealthy, provider = "sqlite", schemaMode = "migrations", journalMode = "wal" },
+            approvalWebhook = approvalWebhook.Snapshot(),
             policyEngine = new { configured = settings.Value.Policy.Engine, active = policyHealth.Engine, healthy = policyHealth.Healthy, summary = policyHealth.Summary },
             mcp = new { endpoint = "/mcp", transport = "Streamable HTTP", mode = "stateless", sdk = "ModelContextProtocol.AspNetCore 2.5.0", legacySseEnabled = false },
             authentication = new

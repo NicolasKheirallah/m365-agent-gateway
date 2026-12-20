@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Infrastructure.Security;
 
 namespace M365Gateway.Infrastructure.Configuration;
@@ -146,7 +147,53 @@ public static class GatewayConfigurationValidator
             errors.Add("Gateway:DelegatedOAuth:AuthorizationRequestTtlMinutes must be between 1 and 30 while delegated OAuth is enabled. Set a value in that range.");
         }
 
+        AddApprovalWebhookErrors(settings.ApprovalWebhook, errors);
+
         return errors;
+    }
+
+    // AGW-APR-004. Messages name the setting. They never include the URL or the secret.
+    private static void AddApprovalWebhookErrors(ApprovalWebhookSettings webhook, List<string> errors)
+    {
+        if (!webhook.Enabled) return;
+
+        if (!IsValidApprovalWebhookUrl(webhook.Url, webhook.AllowPrivateAddresses))
+        {
+            errors.Add("Gateway:ApprovalWebhook:Url must be an absolute HTTPS URL to a public host, without credentials or a fragment. Loopback, private and link-local destinations need Gateway:ApprovalWebhook:AllowPrivateAddresses=true.");
+        }
+        if (string.IsNullOrEmpty(webhook.Secret) || webhook.Secret.Length < ApprovalWebhookSettings.MinSecretLength)
+        {
+            errors.Add($"Gateway:ApprovalWebhook:Secret is required and must be at least {ApprovalWebhookSettings.MinSecretLength} characters while the webhook is enabled. Supply it from a secret store; it is never logged or returned.");
+        }
+        if (webhook.Format is not (ApprovalWebhookSettings.GenericFormat or ApprovalWebhookSettings.TeamsWorkflowFormat))
+        {
+            errors.Add("Gateway:ApprovalWebhook:Format must be generic or teamsWorkflow.");
+        }
+        if (webhook.TimeoutSeconds is < 1 or > 30)
+        {
+            errors.Add("Gateway:ApprovalWebhook:TimeoutSeconds must be between 1 and 30. Set a value in that range.");
+        }
+        if (webhook.MaxAttempts is < 1 or > 5)
+        {
+            errors.Add("Gateway:ApprovalWebhook:MaxAttempts must be between 1 and 5. Set a value in that range.");
+        }
+        if (webhook.QueueCapacity is < 1 or > 10000)
+        {
+            errors.Add("Gateway:ApprovalWebhook:QueueCapacity must be between 1 and 10000. Set a value in that range.");
+        }
+    }
+
+    private static bool IsValidApprovalWebhookUrl(string? value, bool allowPrivate)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment)) return false;
+        var host = uri.Host.Trim('[', ']');
+        if (string.IsNullOrEmpty(host)) return false;
+        if (!allowPrivate && (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+        return !System.Net.IPAddress.TryParse(host, out var address) || WebhookAddressPolicy.IsAllowed(address, allowPrivate);
     }
 
     private static bool IsHttpsOrigin(string? value) =>

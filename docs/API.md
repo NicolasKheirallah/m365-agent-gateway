@@ -279,7 +279,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
 | `GET /openapi.json` | OpenAPI 3 document for the `/api/admin` routes. Administrator only. See [OpenAPI document](#openapi-document-agw-dx-002) |
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |
-| `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections |
+| `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections, and `approvalWebhook` delivery counters (AGW-APR-004; never the URL or secret) |
 | `GET /settings` | Read-only settings, metering disclosure, and `agentKeyLifetime` (default, minimum and effective maximum key lifetime in days, and the global `MaxAgeDays`) |
 | `GET /controls` | Emergency control state (see below). Administrator or Auditor |
 | `PUT /controls` | Change the freeze, read-only mode, or disabled-tool list under optimistic concurrency. Administrator only |
@@ -568,6 +568,68 @@ Refusals:
 
 Refusals other than `invalid_reconciliation_outcome` return `{ success, reasonCode, message, approval }` with
 `success` set to `false`. `GET /approvals?status=history` lists reconciled approvals; `pending` and `decided` are unchanged.
+
+### Approval webhook notifications (AGW-APR-004)
+
+Off by default. When `Gateway:ApprovalWebhook:Enabled` is `true`, the gateway sends one HTTPS POST for each newly created
+approval request. Reused pending requests, decisions and expiries send nothing. The gateway sends no email or chat
+messages. Environment variables use `__`, for example `Gateway__ApprovalWebhook__Url`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Enabled` | `false` | Turns notifications on |
+| `Url` | none | Absolute HTTPS URL to a public host, without credentials or a fragment. Required when enabled |
+| `Secret` | none | HMAC key, at least 32 characters. Required when enabled. Never logged or returned |
+| `Format` | `generic` | `generic` (JSON) or `teamsWorkflow` (Adaptive Card for a Microsoft Teams Workflows webhook) |
+| `AllowPrivateAddresses` | `false` | Permits loopback, private and link-local destinations (see below) |
+| `TimeoutSeconds` | `5` | Per attempt, 1 to 30 |
+| `MaxAttempts` | `3` | Attempts per notification, 1 to 5 |
+| `QueueCapacity` | `256` | Pending notifications, 1 to 10000. When full, new notifications are dropped and counted |
+
+**Generic body.** Only these fields are sent:
+
+```json
+{"event":"approval.requested","approvalId":"apr_…","toolName":"m365_send_email","agentName":"…","risk":"high","expiresAt":"2026-12-18T21:15:00+00:00","consoleUrl":"https://gateway.example.com/admin/approvals"}
+```
+
+Tool arguments, recipients, message content, tokens and the requesting user's identity are never included. `risk` is the
+tool's risk level (`low`, `medium`, `high`, `critical`), or `unknown`.
+
+**Teams body (`teamsWorkflow`).** An Adaptive Card message in the envelope Microsoft documents for Workflows webhooks: `type`
+`message`, and `attachments[0]` with `contentType` `application/vnd.microsoft.card.adaptive`. The card shows the same fields as
+text, and the console link appears as plain text. See the [Create an Incoming Webhook](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook)
+page. Microsoft states that Office 365 connector webhooks were retired in May 2026, so use a Workflows webhook URL.
+
+**Headers.**
+
+| Header | Value |
+|---|---|
+| `Content-Type` | `application/json` |
+| `X-Gateway-Event` | `approval.requested` |
+| `X-Gateway-Delivery` | Random GUID, the same on every retry of one notification. Use it to deduplicate |
+| `X-Gateway-Timestamp` | Unix seconds when this attempt was sent |
+| `X-Gateway-Signature` | `sha256=` followed by lowercase hex HMAC-SHA256 of the bytes `timestamp + "." + raw body`, keyed with `Secret` |
+
+Verify by recomputing the HMAC over the exact received body, comparing in constant time, and rejecting timestamps outside
+your accepted window. For example: `printf '%s.' "$TIMESTAMP" | cat - body.json | openssl dgst -sha256 -hmac "$SECRET"`.
+The gateway does not prevent replay within the window; the delivery id lets a receiver deduplicate.
+
+**Delivery.** Each notification is queued in memory after the approval is saved. Queueing never waits, so a slow or unreachable
+endpoint never delays or fails a tool call. Queued notifications are not persisted: a restart loses those not yet sent.
+Transport errors, timeouts, `408`, `429` and `5xx` responses are retried with 1, 2, 4 and 8 second backoff, up to `MaxAttempts`.
+Any other response is final. A redirect (`3xx`) is a failure and is not followed. The response body is never read or logged.
+
+**Destinations.** The gateway resolves the host and checks every returned address when it connects, then connects to the checked
+address. Notifications do not use an HTTP proxy, so the checked address is the one connected to; a network that only allows
+egress through a proxy cannot use this feature. Unspecified, multicast and broadcast addresses are always refused. Loopback, private (RFC 1918 and unique-local IPv6),
+link-local (including the `169.254.169.254` metadata address), shared (`100.64.0.0/10`), benchmarking and other reserved
+ranges are refused unless `AllowPrivateAddresses` is `true`. Settings with a refused literal address or host are rejected at
+startup.
+
+**Visibility.** `GET /api/admin/diagnostics` returns `approvalWebhook` with `enabled`, `format`, `queueCapacity`, `queued`,
+`delivered`, `failed`, `dropped`, `lastFailureCategory`, `lastFailureStatus` and `lastFailureAt`. Failure categories are
+`http_status`, `timeout`, `transport_error`, `address_refused` and `unexpected_error`. Each failed attempt writes a warning
+log with the delivery id and category, never the URL or secret. Notifications are not written to the audit chain.
 
 ### Connection test and tool readiness
 

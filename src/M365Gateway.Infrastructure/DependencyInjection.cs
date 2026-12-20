@@ -11,6 +11,7 @@ using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Providers;
 using M365Gateway.Infrastructure.Quotas;
@@ -128,6 +129,12 @@ public static class DependencyInjection
         services.AddScoped<ApprovalService>();
         services.AddScoped<AgentQuotaService>();
         services.AddHostedService<ApprovalExpiryWorker>();
+        services.AddSingleton<ApprovalNotificationQueue>();
+        services.AddSingleton<IApprovalWebhookSender, ApprovalWebhookSender>();
+        services.AddHostedService<ApprovalWebhookWorker>();
+        services.AddHttpClient(ApprovalWebhookSender.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(sp => WebhookAddressPolicy.CreateHandler(
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewaySettings>>().Value.ApprovalWebhook.AllowPrivateAddresses));
         services.AddSingleton<IRateLimiter, InMemoryRateLimiter>();
         services.AddSingleton<IAgentConcurrencyLimiter, InMemoryAgentConcurrencyLimiter>();
 

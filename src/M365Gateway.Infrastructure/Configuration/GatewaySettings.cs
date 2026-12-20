@@ -19,6 +19,35 @@ public sealed class GatewaySettings
     public DataProtectionSettings DataProtection { get; set; } = new();
     public HttpSettings Http { get; set; } = new();
     public ApprovalSettings Approvals { get; set; } = new();
+    public ApprovalWebhookSettings ApprovalWebhook { get; set; } = new();
+}
+
+/// <summary>
+/// Optional outbound webhook for new approval requests (AGW-APR-004). Off by default. When enabled, the
+/// gateway sends one HTTPS POST per new approval request to the operator's endpoint. The payload carries only
+/// the approval id, tool name, agent name, risk, expiry and console link. The request is signed with Secret.
+/// </summary>
+public sealed class ApprovalWebhookSettings
+{
+    public const string GenericFormat = "generic";
+    public const string TeamsWorkflowFormat = "teamsWorkflow";
+    public const int MinSecretLength = 32;
+
+    public bool Enabled { get; set; }
+    /// <summary>Absolute HTTPS URL. No credentials or fragment. Required when Enabled.</summary>
+    public string? Url { get; set; }
+    /// <summary>HMAC-SHA256 key, at least 32 characters. Required when Enabled. Never logged or returned.</summary>
+    public string? Secret { get; set; }
+    /// <summary>generic (default) or teamsWorkflow (an Adaptive Card for a Microsoft Teams Workflows webhook).</summary>
+    public string Format { get; set; } = GenericFormat;
+    /// <summary>Permits loopback, private and link-local destinations. Off by default (SSRF guard).</summary>
+    public bool AllowPrivateAddresses { get; set; }
+    /// <summary>Per-attempt timeout, 1 to 30 seconds.</summary>
+    public int TimeoutSeconds { get; set; } = 5;
+    /// <summary>Attempts per notification, 1 to 5. Retries cover transport errors, timeouts, 408, 429 and 5xx.</summary>
+    public int MaxAttempts { get; set; } = 3;
+    /// <summary>Bounded in-memory queue. When full, new notifications are dropped and counted, never blocking a tool call.</summary>
+    public int QueueCapacity { get; set; } = 256;
 }
 
 /// <summary>

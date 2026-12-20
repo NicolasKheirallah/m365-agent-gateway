@@ -595,7 +595,7 @@ public sealed class ToolExecutionPipeline(
                 ApprovalEntity pending;
                 try
                 {
-                    pending = await approvals.CreatePendingAsync(binding, canonicalJson, document.ApprovalTtlMinutes, correlation, cancellationToken);
+                    pending = await approvals.CreatePendingAsync(binding, canonicalJson, document.ApprovalTtlMinutes, correlation, cancellationToken, tool.Risk);
                 }
                 catch (ApprovalCapacityExceededException)
                 {

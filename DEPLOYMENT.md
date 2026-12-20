@@ -271,6 +271,12 @@ Startup also refuses an expired certificate, so plan its renewal.
   exists; rehearse upgrades/restores on a copy first. Databases from pre-migration alpha builds
   (`EnsureCreated`, no migration history) must be recreated from configuration or manually
   baselined; do not point an old database at a new build without review.
+- **Approval notifications (AGW-APR-004, off by default):** `Gateway__ApprovalWebhook__Enabled=true` with
+  `Gateway__ApprovalWebhook__Url` (public HTTPS), `Gateway__ApprovalWebhook__Secret` (at least 32 characters, from your
+  secret store), and optionally `__Format` (`generic` or `teamsWorkflow`), `__TimeoutSeconds`, `__MaxAttempts`,
+  `__QueueCapacity`. `__AllowPrivateAddresses=true` is needed only for a trusted internal receiver. Requires outbound HTTPS
+  from the gateway to that receiver; no HTTP proxy is used. No database migration is involved. Queued notifications are not
+  persisted. See [API.md](docs/API.md#approval-webhook-notifications-agw-apr-004).
 - **Policy:** `Gateway__Policy__Engine=BuiltIn` (no external dependency) or `Opa` with
   `Gateway__Policy__OpaBaseUrl`, `OpaDecisionPath`, `OpaTimeoutMilliseconds`. OPA failure denies.
 - **Entra:** `Gateway__Entra__GatewayAudience` (optional exact `Gateway__Entra__GatewayAudienceAliases__0...`), `Gateway__Entra__AllowedClientIds__0...`,

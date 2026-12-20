@@ -388,6 +388,30 @@ user assignment (Mode A and on-behalf-of) is set with `allowedUserObjectIds` on 
 `user_not_assigned` at sign-in, on existing sessions and on
 on-behalf-of tokens.
 
+## Approval notifications (AGW-APR-004)
+
+Notifications are off by default. Turn them on only when a receiver is ready to verify signatures.
+
+1. Create the receiver: a generic HTTPS endpoint that verifies `X-Gateway-Signature`, or a Microsoft Teams Workflows webhook URL (`Format` = `teamsWorkflow`). Generate a random secret of at least 32 characters and store it in your secret store.
+2. Set `Gateway__ApprovalWebhook__Enabled=true`, `Url`, `Secret`, and `Format`, then restart. Startup refuses invalid settings and names the setting, never the value.
+3. Trigger an approval that needs review and confirm the receiver gets one POST. `GET /api/admin/diagnostics` shows `approvalWebhook.delivered` increase.
+
+When notifications do not arrive, read `approvalWebhook` in the diagnostics response first:
+
+| What you see | Likely cause and action |
+|---|---|
+| `queued` and `delivered` stay at 0 | Notifications are off, or the approval reused an existing pending request (only new requests notify). Check `enabled`. |
+| `lastFailureCategory` = `address_refused` | The host resolves to a loopback, private, link-local or reserved address. Fix DNS. Set `AllowPrivateAddresses=true` only for a trusted internal receiver. |
+| `http_status` with `lastFailureStatus` 3xx | The URL redirects, and redirects are not followed. Configure the final URL. |
+| `http_status` with 401, 403 or 404 | The receiver rejects the request. Check the URL and its signature check. |
+| `timeout` or `transport_error` | Check egress firewall rules, DNS, and TLS trust on the receiver. Proxies are not used. |
+| `dropped` keeps rising | The receiver is slower than approvals are created. Investigate the receiver, then raise `QueueCapacity` and restart. |
+| `unexpected_error` | Read the gateway log for the delivery worker error. |
+
+Operational limits: the queue is in memory, so a restart loses queued notifications that were not yet sent. Use one replica,
+as the rest of this deployment already requires; each replica would send its own notifications. To rotate the secret, update
+the receiver, then change `Secret` and restart. The gateway reads settings once at startup, so the new secret applies after the restart.
+
 ## Reconciling indeterminate writes (AGW-APR-009)
 
 An `indeterminate` write may or may not have reached the provider. The gateway never retries it, so the decision
