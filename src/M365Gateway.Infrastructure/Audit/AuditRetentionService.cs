@@ -24,7 +24,8 @@ public sealed class AuditRetentionService(
     TimeProvider timeProvider,
     AuditService audit,
     AuditChainOptions options,
-    AuditRetentionSettings settings)
+    AuditRetentionSettings settings,
+    AuditSiemSettings? siemSettings = null)
 {
     private static readonly ApprovalStatus[] UnresolvedStatuses =
         [ApprovalStatus.Pending, ApprovalStatus.Approved, ApprovalStatus.Consumed, ApprovalStatus.Indeterminate];
@@ -81,11 +82,23 @@ public sealed class AuditRetentionService(
             .Take(settings.MaxEventsPerRun)
             .ToListAsync(ct);
 
-        // Only a prefix is removed. The first event that is too recent, or that belongs to an unresolved approval, stops the run.
+        // With SIEM streaming on, nothing the sink has not acknowledged may be removed (AGW-OBS-003).
+        long? siemBound = null;
+        if (siemSettings?.Enabled == true)
+        {
+            siemBound = await db.AuditSiemCursors.AsNoTracking()
+                .Where(c => c.SinkId == AuditSiemDeliverer.SinkId)
+                .Select(c => (long?)c.LastEventId)
+                .FirstOrDefaultAsync(ct) ?? 0;
+        }
+
+        // Only a prefix is removed. The first event that is too recent, unacknowledged by the SIEM sink, or tied to an
+        // unresolved approval stops the run.
         var selected = new List<AuditEventEntity>();
         foreach (var candidate in candidates)
         {
             if (candidate.Timestamp >= cutoff) break;
+            if (siemBound is { } bound && candidate.Id > bound) break;
             if (candidate.ApprovalId is not null && pinnedApprovals.Contains(candidate.ApprovalId)) break;
             selected.Add(candidate);
         }

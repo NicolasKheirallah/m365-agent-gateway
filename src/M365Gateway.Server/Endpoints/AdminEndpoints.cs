@@ -1424,10 +1424,15 @@ public static class AdminEndpoints
         }
     }
 
-    private static AuditEventView ToAuditView(AuditEventEntity e) => new(
-        e.Id, e.Timestamp, e.CorrelationId, e.RequestId, e.EventType, e.ActorType, e.ActorId, e.AgentId, e.TenantId,
-        e.UserObjectId, e.ToolName, e.Operation, e.AuthenticationMode, e.PolicyId, e.PolicyVersion, e.PolicyDecision,
-        e.ReasonCode, e.ApprovalId, e.Outcome, e.ErrorCategory, e.LatencyMs, ParseObjectOrEmpty(e.MetadataJson), e.PreviousHash, e.EventHash);
+    // The redaction boundary is AuditEventRecord, which the SIEM stream also uses (AGW-OBS-003).
+    private static AuditEventView ToAuditView(AuditEventEntity e)
+    {
+        var r = AuditEventRecord.From(e);
+        return new AuditEventView(
+            r.Id, r.Timestamp, r.CorrelationId, r.RequestId, r.EventType, r.ActorType, r.ActorId, r.AgentId, r.TenantId,
+            r.UserObjectId, r.ToolName, r.Operation, r.AuthenticationMode, r.PolicyId, r.PolicyVersion, r.PolicyDecision,
+            r.ReasonCode, r.ApprovalId, r.Outcome, r.ErrorCategory, r.LatencyMs, r.Metadata, r.PreviousHash, r.EventHash);
+    }
 
     // ---------------------------------------------------------------- Security & diagnostics
 
@@ -1812,19 +1817,6 @@ public static class AdminEndpoints
         catch (JsonException) { return []; }
     }
 
-    private static JsonElement ParseObjectOrEmpty(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return JsonSerializer.SerializeToElement(new { });
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return JsonSerializer.SerializeToElement(new { });
-        }
-    }
 
     private static JsonElement? ParseNullableJson(string? json)
     {

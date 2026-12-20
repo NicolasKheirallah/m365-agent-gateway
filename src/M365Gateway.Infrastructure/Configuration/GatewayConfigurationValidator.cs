@@ -151,6 +151,7 @@ public static class GatewayConfigurationValidator
         AddApprovalWebhookErrors(settings.ApprovalWebhook, errors);
         AddShutdownErrors(settings.Shutdown, errors);
         AddAuditErrors(settings.Audit, errors);
+        AddAuditSiemErrors(settings.AuditSiem, errors);
 
         return errors;
     }
@@ -165,6 +166,31 @@ public static class GatewayConfigurationValidator
         if (shutdown.ForceStopGraceSeconds is < ShutdownSettings.MinForceStopGraceSeconds or > ShutdownSettings.MaxForceStopGraceSeconds)
         {
             errors.Add($"Gateway:Shutdown:ForceStopGraceSeconds must be between {ShutdownSettings.MinForceStopGraceSeconds} and {ShutdownSettings.MaxForceStopGraceSeconds}. Set a value in that range.");
+        }
+    }
+
+    // AGW-OBS-003. Off by default. The URL follows the approval webhook rules. Messages name the setting and never echo the token.
+    private static void AddAuditSiemErrors(AuditSiemSettings siem, List<string> errors)
+    {
+        if (siem.Enabled && !WebhookAddressPolicy.IsValidHttpsUrl(siem.Url, siem.AllowPrivateAddresses))
+        {
+            errors.Add("Gateway:AuditSiem:Url must be an absolute HTTPS URL to a public host, without credentials or a fragment. Loopback, private and link-local destinations need Gateway:AuditSiem:AllowPrivateAddresses=true.");
+        }
+        if (!string.IsNullOrEmpty(siem.BearerToken) && !Regex.IsMatch(siem.BearerToken, @"^[\x21-\x7E]{16,512}$", RegexOptions.CultureInvariant))
+        {
+            errors.Add("Gateway:AuditSiem:BearerToken must be 16 to 512 printable characters without spaces. Supply it from a secret store; it is never logged or returned.");
+        }
+        if (siem.TimeoutSeconds is < AuditSiemSettings.MinTimeoutSeconds or > AuditSiemSettings.MaxTimeoutSeconds)
+        {
+            errors.Add($"Gateway:AuditSiem:TimeoutSeconds must be between {AuditSiemSettings.MinTimeoutSeconds} and {AuditSiemSettings.MaxTimeoutSeconds}. Set a value in that range.");
+        }
+        if (siem.BatchSize is < AuditSiemSettings.MinBatchSize or > AuditSiemSettings.MaxBatchSize)
+        {
+            errors.Add($"Gateway:AuditSiem:BatchSize must be between {AuditSiemSettings.MinBatchSize} and {AuditSiemSettings.MaxBatchSize}. Set a value in that range.");
+        }
+        if (siem.PollSeconds is < AuditSiemSettings.MinPollSeconds or > AuditSiemSettings.MaxPollSeconds)
+        {
+            errors.Add($"Gateway:AuditSiem:PollSeconds must be between {AuditSiemSettings.MinPollSeconds} and {AuditSiemSettings.MaxPollSeconds}. Set a value in that range.");
         }
     }
 
@@ -239,18 +265,8 @@ public static class GatewayConfigurationValidator
         }
     }
 
-    private static bool IsValidApprovalWebhookUrl(string? value, bool allowPrivate)
-    {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
-        if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment)) return false;
-        var host = uri.Host.Trim('[', ']');
-        if (string.IsNullOrEmpty(host)) return false;
-        if (!allowPrivate && (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-        return !System.Net.IPAddress.TryParse(host, out var address) || WebhookAddressPolicy.IsAllowed(address, allowPrivate);
-    }
+    private static bool IsValidApprovalWebhookUrl(string? value, bool allowPrivate) =>
+        WebhookAddressPolicy.IsValidHttpsUrl(value, allowPrivate);
 
     private static bool IsHttpsOrigin(string? value) =>
         value is not null &&

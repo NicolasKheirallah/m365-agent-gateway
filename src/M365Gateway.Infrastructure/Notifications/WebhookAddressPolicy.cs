@@ -47,6 +47,23 @@ public static class WebhookAddressPolicy
     /// Builds the production handler. Automatic redirects and proxies are off, and every new connection is checked, so
     /// the address that is checked is the address that is connected to.
     /// </summary>
+    /// <summary>
+    /// True when the value is an absolute HTTPS URL with no credentials or fragment, and its host is public unless
+    /// <paramref name="allowPrivate"/> is set. Shared by the approval webhook and the SIEM stream (AGW-APR-004, AGW-OBS-003).
+    /// </summary>
+    public static bool IsValidHttpsUrl(string? value, bool allowPrivate)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment)) return false;
+        var host = uri.Host.Trim('[', ']');
+        if (string.IsNullOrEmpty(host)) return false;
+        if (!allowPrivate && (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+        return !IPAddress.TryParse(host, out var address) || IsAllowed(address, allowPrivate);
+    }
+
     public static SocketsHttpHandler CreateHandler(bool allowPrivate) => new()
     {
         AllowAutoRedirect = false,

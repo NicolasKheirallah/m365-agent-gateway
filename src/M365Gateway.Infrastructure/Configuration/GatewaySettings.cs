@@ -22,6 +22,39 @@ public sealed class GatewaySettings
     public ApprovalWebhookSettings ApprovalWebhook { get; set; } = new();
     public ShutdownSettings Shutdown { get; set; } = new();
     public AuditSettings Audit { get; set; } = new();
+    public AuditSiemSettings AuditSiem { get; set; } = new();
+}
+
+/// <summary>
+/// Streams audit events to a SIEM collector as OTLP/HTTP JSON log records (AGW-OBS-003). Off by default. Only the
+/// redacted audit projection is sent. Delivery resumes from a persisted cursor, so an outage delays events but does not drop them.
+/// </summary>
+public sealed class AuditSiemSettings
+{
+    public const int MinTimeoutSeconds = 1;
+    public const int MaxTimeoutSeconds = 30;
+    public const int MinBatchSize = 1;
+    public const int MaxBatchSize = 1000;
+    public const int MinPollSeconds = 1;
+    public const int MaxPollSeconds = 60;
+
+    public bool Enabled { get; set; }
+
+    /// <summary>Full HTTPS URL of an OTLP/HTTP logs endpoint, for example https://collector.example/v1/logs.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>Optional bearer token for the collector. Supply it from a secret store; it is never logged or returned.</summary>
+    public string? BearerToken { get; set; }
+
+    public bool AllowPrivateAddresses { get; set; }
+
+    public int TimeoutSeconds { get; set; } = 10;
+
+    /// <summary>Most events in one request. 1 to 1,000.</summary>
+    public int BatchSize { get; set; } = 200;
+
+    /// <summary>Seconds between delivery passes while the sink is healthy. 1 to 60.</summary>
+    public int PollSeconds { get; set; } = 5;
 }
 
 /// <summary>Audit chain checkpoints and retention (AGW-OBS-002, AGW-OBS-004). Retention is off by default.</summary>

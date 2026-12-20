@@ -194,6 +194,14 @@ public sealed class AuditEventEntity
     public required string EventHash { get; set; }
 }
 
+/// <summary>Last audit event a SIEM sink acknowledged (AGW-OBS-003). Delivery resumes after LastEventId.</summary>
+public sealed class AuditSiemCursorEntity
+{
+    public required string SinkId { get; set; }
+    public long LastEventId { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 /// <summary>
 /// One recorded anchor of the audit chain (AGW-OBS-002, AGW-OBS-004). LastEventId and LastEventHash name the newest event the
 /// checkpoint covers. Kind "checkpoint" is written by checkpointing. Kind "retention" also names the archive segment that holds

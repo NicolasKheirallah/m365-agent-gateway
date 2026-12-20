@@ -405,6 +405,23 @@ namespace M365Gateway.Infrastructure.Migrations
                     b.ToTable("AuditEvents", (string)null);
                 });
 
+            modelBuilder.Entity("M365Gateway.Infrastructure.Data.AuditSiemCursorEntity", b =>
+                {
+                    b.Property<string>("SinkId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("LastEventId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("SinkId");
+
+                    b.ToTable("AuditSiemCursors", (string)null);
+                });
+
             modelBuilder.Entity("M365Gateway.Infrastructure.Data.ConnectionEntity", b =>
                 {
                     b.Property<string>("Id")

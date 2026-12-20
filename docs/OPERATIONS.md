@@ -601,6 +601,38 @@ Any failure leaves every row in place, deletes the partial segment, and records 
 
 **What this does not guarantee.** Checkpoints and archives make removal and alteration visible to someone who checks. They do not protect against a person who can write to the database and read or write the key file. Without a signing key, that person can recompute every hash and every checkpoint, and the full check reports the chain valid. With a key, that person can re-sign checkpoints if they hold the key. The gateway keeps no copy outside the database. Record verification results and archive hashes somewhere the database writer cannot reach if you need evidence that survives such a person. See [THREAT_MODEL.md](../THREAT_MODEL.md), rows T10 and T30.
 
+## Streaming audit events to a SIEM (AGW-OBS-003)
+
+Off by default. With `Gateway:AuditSiem:Enabled` set to true, a background worker sends new audit events to a collector that accepts OTLP/HTTP JSON logs (`POST` of an `ExportLogsServiceRequest`), for example an OpenTelemetry Collector `/v1/logs` receiver or a SIEM ingest that accepts that format. The gateway adds no package for this; it uses its own HTTP client, and TLS is the `https` scheme.
+
+**What is sent.** Each event is one log record. Its body is the redacted JSON that `/api/admin/audit/export` returns for that event, built from the same projection in code (`AuditEventRecord`): the allowlisted fields and the stored metadata. Tool arguments, keys and tokens are not stored in the audit table and are not sent. Attributes carry `audit.event_id`, `audit.event_type`, `audit.outcome` and `audit.event_hash`. Nothing else leaves the gateway.
+
+**Settings.**
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| `Gateway:AuditSiem:Enabled` | `false` | | Turns streaming on |
+| `Gateway:AuditSiem:Url` | none | | Full HTTPS URL of the logs endpoint, for example `https://collector.example/v1/logs`. Same rules as the approval webhook: HTTPS only, no credentials or fragment, and a public host unless `AllowPrivateAddresses` is set |
+| `Gateway:AuditSiem:BearerToken` | none | 16 to 512 printable characters, no spaces | Sent as `Authorization: Bearer`. Supply it from a secret store. It is never logged or returned |
+| `Gateway:AuditSiem:AllowPrivateAddresses` | `false` | | Permits loopback, private and link-local destinations |
+| `Gateway:AuditSiem:TimeoutSeconds` | 10 | 1 to 30 | Per request |
+| `Gateway:AuditSiem:BatchSize` | 200 | 1 to 1,000 | Events per request. Bounds memory and request size |
+| `Gateway:AuditSiem:PollSeconds` | 5 | 1 to 60 | Pause between passes while the sink is healthy |
+
+**Delivery.** Events go in id order. A persisted cursor (table `AuditSiemCursors`, sink `otlp-logs`) moves past a batch only after the sink answers 2xx. A timeout, a refused connection, a non-2xx response or a refused private address leaves the cursor where it was, and the next pass sends again from there. Nothing is dropped, so a sink that stays down makes events accumulate in the database. Delivery is at least once: if the sink stores a batch but its 2xx is lost, the batch is sent again, and the collector may see the same `audit.event_id` twice. Use `audit.event_id` to de-duplicate.
+
+**Failures.** A failed pass is logged with its reason (`transport_error`, or `http_` and the status code) and retried after a backoff that doubles from 2 seconds to a maximum of 60 seconds. The log never contains the token or a payload.
+
+**What it does not block.** Recording an audit event never waits for the sink. The worker reads committed rows in bounded batches and holds no audit gate during a request, so a slow or hanging collector delays only the stream. Tool calls are not affected.
+
+**Destinations.** The gateway does not follow redirects and does not use a proxy. Each connection checks every resolved address against the approval webhook's policy at connect time, so a name that resolves to a private address is refused.
+
+**Retention interaction.** When streaming is on, retention (AGW-OBS-004) does not remove an event the sink has not acknowledged. A long sink outage therefore keeps events in the database and retention waits. Watch the table size during an outage.
+
+**Enabling later.** A gateway that starts streaming after retention has already removed older events sends only the events it still holds; the removed range is not sent and is not replayed from the archive.
+
+**Limits.** Each record carries its event's previous and own hash, as the export does, but not the checkpoints or archive hashes. The collector cannot check the chain by itself, and a SIEM copy is not a verified copy. Use `/api/admin/audit/verify` on the gateway for that. The collector's storage, retention and access control are outside the gateway.
+
 ## Incident response (high level)
 
 1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.

@@ -142,6 +142,14 @@ public static class DependencyInjection
         services.AddScoped<AuditCheckpointService>();
         services.AddScoped<AuditRetentionService>();
         services.AddHostedService<AuditMaintenanceWorker>();
+        // SIEM streaming (AGW-OBS-003). Off by default. Its client uses the approval webhook's address policy: no redirects,
+        // no proxy, and every resolved address checked at connect time.
+        var siemSettings = configuration.GetSection($"{GatewaySettings.SectionName}:AuditSiem").Get<AuditSiemSettings>() ?? new AuditSiemSettings();
+        services.AddSingleton(siemSettings);
+        services.AddScoped<AuditSiemDeliverer>();
+        services.AddHostedService<AuditSiemWorker>();
+        services.AddHttpClient(AuditSiemDeliverer.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(siemSettings.TimeoutSeconds))
+            .ConfigurePrimaryHttpMessageHandler(() => WebhookAddressPolicy.CreateHandler(siemSettings.AllowPrivateAddresses));
         services.AddScoped<ApprovalService>();
         services.AddScoped<AgentQuotaService>();
         services.AddHostedService<ApprovalExpiryWorker>();

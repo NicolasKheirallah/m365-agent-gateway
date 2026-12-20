@@ -14,6 +14,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     public DbSet<AgentQuotaCounterEntity> AgentQuotaCounters => Set<AgentQuotaCounterEntity>();
     public DbSet<AuditEventEntity> AuditEvents => Set<AuditEventEntity>();
     public DbSet<AuditCheckpointEntity> AuditCheckpoints => Set<AuditCheckpointEntity>();
+    public DbSet<AuditSiemCursorEntity> AuditSiemCursors => Set<AuditSiemCursorEntity>();
     public DbSet<DelegatedSessionEntity> DelegatedSessions => Set<DelegatedSessionEntity>();
     public DbSet<DelegatedOAuthRequestEntity> DelegatedOAuthRequests => Set<DelegatedOAuthRequestEntity>();
     public DbSet<GatewayControlStateEntity> GatewayControlStates => Set<GatewayControlStateEntity>();
@@ -139,6 +140,13 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.HasIndex(x => x.ToolName);
             e.HasIndex(x => x.PolicyDecision);
             e.HasIndex(x => x.Outcome);
+        });
+
+        modelBuilder.Entity<AuditSiemCursorEntity>(e =>
+        {
+            e.ToTable("AuditSiemCursors");
+            e.HasKey(x => x.SinkId);
+            e.Property(x => x.SinkId).HasMaxLength(32);
         });
 
         modelBuilder.Entity<AuditCheckpointEntity>(e =>
