@@ -4,6 +4,12 @@
   "description": "Guardrails for the supported single-node topology and security-sensitive deployment defaults.",
   "type": "object",
   "properties": {
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 40,
+      "maximum": 600,
+      "description": "Seconds Kubernetes waits after SIGTERM. Must be at least the gateway shutdown budget (DrainSeconds + ForceStopGraceSeconds + 10, default 40)."
+    },
     "replicaCount": {
       "type": "integer",
       "const": 1,

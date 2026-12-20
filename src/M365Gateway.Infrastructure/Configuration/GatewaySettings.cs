@@ -20,6 +20,24 @@ public sealed class GatewaySettings
     public HttpSettings Http { get; set; } = new();
     public ApprovalSettings Approvals { get; set; } = new();
     public ApprovalWebhookSettings ApprovalWebhook { get; set; } = new();
+    public ShutdownSettings Shutdown { get; set; } = new();
+}
+
+/// <summary>
+/// Graceful shutdown bounds (AGW-FND-003). On stop the gateway refuses new tool calls at once, lets in-flight calls
+/// finish for DrainSeconds, then cancels the rest. Calls still running after that end Indeterminate and are never re-executed.
+/// </summary>
+public sealed class ShutdownSettings
+{
+    public const int MinDrainSeconds = 1;
+    public const int MaxDrainSeconds = 60;
+    public const int MinForceStopGraceSeconds = 1;
+    public const int MaxForceStopGraceSeconds = 30;
+
+    /// <summary>Seconds in-flight tool calls may keep running after the gateway starts refusing new ones. 1 to 60.</summary>
+    public int DrainSeconds { get; set; } = 20;
+    /// <summary>Seconds allowed for cancelled calls to record their outcome after the drain budget. 1 to 30.</summary>
+    public int ForceStopGraceSeconds { get; set; } = 10;
 }
 
 /// <summary>

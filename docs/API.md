@@ -147,6 +147,14 @@ returning this result. Writes are never retried automatically; a throttled or un
 Every terminal invocation writes a `tool.invocation` audit event with a safe outcome and reason
 code. Audit records never include arguments, message bodies, tokens, or raw Graph responses.
 
+During shutdown (AGW-FND-003) a new call is refused with `denied` and `error.code` `gateway_shutting_down`. Nothing is
+evaluated or run, and the refusal is audited with `reasonCode` `gateway_shutting_down`. A call still running at the drain
+deadline is cancelled. A write then ends `indeterminate` with `error.code` `gateway_shutdown_deadline`, and its approval
+is recorded `indeterminate` with failure code `shutdown_deadline`; a read ends `cancelled`. A call cancelled before its
+approval was consumed ends `cancelled` and the approval stays `approved`. An approval left `consumed` by a crash is
+recorded `indeterminate` with failure code `interrupted_by_restart` at the next start. None of these is re-executed. See
+[OPERATIONS.md](OPERATIONS.md#graceful-shutdown-agw-fnd-003).
+
 ### Tool catalog highlights
 
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,

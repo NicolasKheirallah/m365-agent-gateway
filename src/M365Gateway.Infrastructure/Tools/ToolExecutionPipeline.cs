@@ -15,6 +15,7 @@ using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Lifecycle;
 using M365Gateway.Infrastructure.Observability;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Providers;
@@ -57,6 +58,7 @@ public sealed class ToolExecutionPipeline(
     IOptions<GatewaySettings> settings,
     GatewayControlStateService controlState,
     PolicyDocumentCache policyDocuments,
+    GatewayShutdownCoordinator shutdown,
     ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
 {
     public async Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken)
@@ -136,6 +138,73 @@ public sealed class ToolExecutionPipeline(
         JsonElement arguments,
         string? correlationId,
         CancellationToken cancellationToken)
+    {
+        // Admission (AGW-FND-003). Once shutdown has begun, no new call starts. The lease keeps this call in flight until
+        // its outcome is recorded, and its forced-stop token is cancelled when the shutdown deadline passes.
+        using var call = shutdown.TryBeginCall();
+        if (call is null) return await RefuseDuringShutdownAsync(principal, toolName, correlationId);
+        return await ExecuteAdmittedAsync(principal, toolName, arguments, correlationId, cancellationToken, call.ForcedStop);
+    }
+
+    /// <summary>Refuses a call that arrives during shutdown. Nothing is evaluated or executed, and the refusal is audited.</summary>
+    private async Task<ToolResultEnvelope> RefuseDuringShutdownAsync(GatewayPrincipal principal, string toolName, string? correlationId)
+    {
+        var requestId = "req_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+        var correlation = NormalizeCorrelation(correlationId) ?? requestId;
+        long? auditId = null;
+        using var auditCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var entry = await audit.AppendAsync(new AuditDraft
+            {
+                EventType = "tool.invocation",
+                ActorType = string.IsNullOrWhiteSpace(principal.AgentId) ? "Unknown" : "Agent",
+                ActorId = principal.AgentId ?? "unauthenticated",
+                CorrelationId = correlation,
+                RequestId = requestId,
+                AgentId = principal.AgentId,
+                TenantId = principal.TenantId,
+                UserObjectId = principal.UserObjectId,
+                ToolName = toolName.Length <= 100 ? toolName : toolName[..100],
+                Operation = "tool",
+                PolicyDecision = "not_evaluated",
+                ReasonCode = "gateway_shutting_down",
+                Outcome = "denied",
+                ErrorCategory = "gateway_shutting_down",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["dataSource"] = "gateway",
+                    ["isSynthetic"] = "false",
+                    ["provider"] = "gateway",
+                },
+            }, auditCts.Token);
+            auditId = entry.Id;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogCritical("A tool call refused during shutdown could not be audited ({ErrorType}).", ex.GetType().Name);
+        }
+
+        ToolContentTrust? contentTrust = ToolCatalog.TryGet(toolName, out var catalogEntry) ? catalogEntry.ContentTrust : null;
+        return new ToolResultEnvelope
+        {
+            Ok = false,
+            Status = ToolResultStatuses.Denied,
+            Error = new ToolError(
+                "gateway_shutting_down",
+                "The gateway is shutting down and accepts no new tool calls. Retry after it restarts. Do not assume the call ran.",
+                "gateway_control"),
+            Meta = new ToolResultMeta(requestId, "gateway", false, null, 0, correlation, auditId?.ToString(CultureInfo.InvariantCulture), null, null, contentTrust),
+        };
+    }
+
+    private async Task<ToolResultEnvelope> ExecuteAdmittedAsync(
+        GatewayPrincipal principal,
+        string toolName,
+        JsonElement arguments,
+        string? correlationId,
+        CancellationToken cancellationToken,
+        CancellationToken forcedStop)
     {
         var stopwatch = Stopwatch.StartNew();
         var requestId = "req_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
@@ -731,6 +800,19 @@ public sealed class ToolExecutionPipeline(
         // 9. Atomically consume the approved operation immediately before the provider call.
         if (approvedToConsume is not null && binding is not null)
         {
+            // The shutdown deadline passed before consumption: nothing ran, so the approval stays Approved and is not spent.
+            if (forcedStop.IsCancellationRequested)
+            {
+                if (quotaReserved)
+                {
+                    await quotas.ReleaseAsync(agent.Id, quotaLimits, quotaReservedAt, CancellationToken.None);
+                }
+                reasonCode = "gateway_shutdown_deadline";
+                return await FinishAsync(
+                    ToolResultStatuses.Cancelled,
+                    new ToolError("gateway_shutdown_deadline", "The gateway stopped before the approved operation started. It did not run, and the approval remains available."),
+                    null, null, "gateway", false, null, "cancelled");
+            }
             var consumed = await approvals.TryConsumeAsync(approvedToConsume.Id, binding, cancellationToken);
             if (!consumed)
             {
@@ -749,7 +831,7 @@ public sealed class ToolExecutionPipeline(
         }
 
         // 10. Provider execution with a hard per-tool timeout. No automatic retries.
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, forcedStop);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(tool.TimeoutSeconds, 1, 120)));
         ProviderResult? providerResult;
         providerStarted = true;
@@ -762,6 +844,20 @@ public sealed class ToolExecutionPipeline(
             await HandleExecutionFailureAsync(markIndeterminate: true, "cancelled");
             reasonCode = "client_cancelled";
             return await FinishAsync(ToolResultStatuses.Cancelled, new ToolError("cancelled", "The tool call was cancelled."), null, null, "gateway", false, provider.ProviderId, "cancelled", bestEffortAudit: approvedToConsume is not null);
+        }
+        catch (OperationCanceledException) when (forcedStop.IsCancellationRequested)
+        {
+            // The shutdown deadline cancelled the call (AGW-FND-003). Writes are never retried, and an approved write is
+            // recorded Indeterminate, because it may already have reached the provider.
+            var uncertainShutdown = tool.Operation == ToolOperation.Write || approvedToConsume is not null;
+            await HandleExecutionFailureAsync(markIndeterminate: true, "shutdown_deadline");
+            reasonCode = "gateway_shutdown_deadline";
+            return await FinishAsync(
+                uncertainShutdown ? ToolResultStatuses.Indeterminate : ToolResultStatuses.Cancelled,
+                new ToolError("gateway_shutdown_deadline", "The gateway stopped before the operation finished. Writes are never retried; verify the target resource first.", "gateway"),
+                null, null, "gateway", false, provider.ProviderId,
+                uncertainShutdown ? "indeterminate" : "cancelled",
+                bestEffortAudit: approvedToConsume is not null);
         }
         catch (OperationCanceledException)
         {

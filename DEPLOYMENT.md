@@ -193,6 +193,11 @@ Startup also refuses an expired certificate, so plan its renewal.
 
 ### Settings
 
+- **Graceful shutdown (AGW-FND-003):** `Gateway__Shutdown__DrainSeconds` (default 20, 1 to 60) is how long in-flight
+  tool calls may run after the gateway starts refusing new ones. `Gateway__Shutdown__ForceStopGraceSeconds` (default 10,
+  1 to 30) is the time cancelled calls get to record their outcome. The host waits at most the sum plus 10 seconds.
+  Compose sets `stop_grace_period: 60s` and the Helm chart sets `terminationGracePeriodSeconds: 60`; keep the runtime's
+  grace period at least as long as that budget. See [OPERATIONS.md](docs/OPERATIONS.md#graceful-shutdown-agw-fnd-003).
 - **Two-person review of policy changes (AGW-POL-004):** `Gateway__Policy__TwoPersonReview=true` holds policy creates, policy updates and agent moves between policies until a different administrator approves them. Default `false`, read at startup. See [API.md](docs/API.md#two-person-review-of-policy-changes-agw-pol-004).
 - **Data Protection key ring (certificate encryption is required in Production):**
   `Gateway__DataProtection__CertificatePath` (PKCS#12 with private key; absolute or content-root

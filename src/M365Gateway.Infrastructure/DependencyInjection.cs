@@ -11,6 +11,7 @@ using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Controls;
 using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Lifecycle;
 using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Infrastructure.Policy;
 using M365Gateway.Infrastructure.Providers;
@@ -125,6 +126,12 @@ public static class DependencyInjection
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPayloadProtector, DataProtectionPayloadProtector>();
         services.AddSingleton<AuditChainGate>();
+        services.AddSingleton<GatewayShutdownCoordinator>();
+        services.AddHostedService<GatewayShutdownService>();
+        // The host waits at most this long for every hosted service to stop. It covers the drain, the forced stop and a margin.
+        var shutdown = configuration.GetSection($"{GatewaySettings.SectionName}:Shutdown").Get<ShutdownSettings>() ?? new ShutdownSettings();
+        services.Configure<Microsoft.Extensions.Hosting.HostOptions>(options =>
+            options.ShutdownTimeout = TimeSpan.FromSeconds(shutdown.DrainSeconds + shutdown.ForceStopGraceSeconds + 10));
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<ApprovalService>();
         services.AddScoped<AgentQuotaService>();

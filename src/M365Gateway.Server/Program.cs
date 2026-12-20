@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using M365Gateway.Infrastructure;
+using M365Gateway.Infrastructure.Approvals;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Dev;
@@ -123,6 +124,8 @@ var bootstrapAdmin = app.Services.GetRequiredService<BootstrapAdminProvider>();
 bootstrapAdmin.Initialize(app.Environment, app.Services.GetRequiredService<IOptions<GatewaySettings>>());
 await DevDataSeeder.EnsureDatabaseAsync(app.Services);
 await DevDataSeeder.SeedAsync(app.Services, app.Environment, app.Configuration);
+// AGW-FND-003: approvals left Consumed by a crash are settled Indeterminate before any call is accepted.
+await InterruptedApprovalRecovery.RecoverAsync(app.Services, CancellationToken.None);
 await LogCredentialHealthWarningsAsync(app);
 
 app.UseExceptionHandler(errorApp =>

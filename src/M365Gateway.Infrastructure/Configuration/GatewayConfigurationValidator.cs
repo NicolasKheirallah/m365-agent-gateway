@@ -148,8 +148,22 @@ public static class GatewayConfigurationValidator
         }
 
         AddApprovalWebhookErrors(settings.ApprovalWebhook, errors);
+        AddShutdownErrors(settings.Shutdown, errors);
 
         return errors;
+    }
+
+    // AGW-FND-003. Messages name the setting and its range.
+    private static void AddShutdownErrors(ShutdownSettings shutdown, List<string> errors)
+    {
+        if (shutdown.DrainSeconds is < ShutdownSettings.MinDrainSeconds or > ShutdownSettings.MaxDrainSeconds)
+        {
+            errors.Add($"Gateway:Shutdown:DrainSeconds must be between {ShutdownSettings.MinDrainSeconds} and {ShutdownSettings.MaxDrainSeconds}. Set a value in that range.");
+        }
+        if (shutdown.ForceStopGraceSeconds is < ShutdownSettings.MinForceStopGraceSeconds or > ShutdownSettings.MaxForceStopGraceSeconds)
+        {
+            errors.Add($"Gateway:Shutdown:ForceStopGraceSeconds must be between {ShutdownSettings.MinForceStopGraceSeconds} and {ShutdownSettings.MaxForceStopGraceSeconds}. Set a value in that range.");
+        }
     }
 
     // AGW-APR-004. Messages name the setting. They never include the URL or the secret.

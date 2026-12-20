@@ -519,6 +519,54 @@ Open an agent and read **Effective access** to see every catalog tool for that a
 - **Not in this view.** Delegated sign-in sessions and each user's consent are not shown. The recent activity list on
   the same agent view shows the agent's events.
 
+## Graceful shutdown (AGW-FND-003)
+
+On `SIGTERM` (`docker stop`, a Kubernetes rollout, `systemctl stop`) the gateway does this, in order:
+
+1. **Refuses new tool calls at once.** The drain starts when the host begins stopping, so a call that arrives
+   during the drain gets `denied` with `error.code` `gateway_shutting_down`. Nothing is evaluated or run, and the
+   refusal is audited with `reasonCode` `gateway_shutting_down`. The admin API keeps answering during the drain.
+2. **Waits for in-flight calls** for `Gateway:Shutdown:DrainSeconds` (default 20). A write that is already running
+   usually finishes inside that window and records `completed` as normal.
+3. **Cancels what is still running** after the drain. The cancellation reaches the provider call. A write that
+   was running then ends `indeterminate` with `error.code` `gateway_shutdown_deadline`, and its approval is recorded
+   `indeterminate` with failure code `shutdown_deadline`. A read ends `cancelled`. An approval that was not yet
+   consumed stays `approved`, is not spent, and can be used after the restart.
+4. **Gives cancelled calls** `Gateway:Shutdown:ForceStopGraceSeconds` (default 10) to write their audit records, then
+   the host stops.
+
+Nothing is re-executed. The gateway never retries a write during shutdown or after a restart.
+
+### After an unclean stop
+
+A process killed before step 3 (`SIGKILL`, power loss, a crash) leaves any approved write it was running in status
+`consumed`. At the next start, before it accepts calls, the gateway records each such approval `indeterminate` with
+failure code `interrupted_by_restart` and audits it as `approval.execution_failed`. Check the target resource, then
+record the verified outcome as described in "Reconciling indeterminate writes (AGW-APR-009)". Startup logs a warning
+with the count when this happens.
+
+### Budgets and orchestration
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| `Gateway:Shutdown:DrainSeconds` | 20 | 1 to 60 | Step 2: time in-flight calls may run after new ones are refused |
+| `Gateway:Shutdown:ForceStopGraceSeconds` | 10 | 1 to 30 | Step 4: time cancelled calls get to record their outcome |
+
+The host's shutdown timeout is set to the sum plus 10 seconds. The container runtime must wait at least that long:
+Compose sets `stop_grace_period: 60s`, and the Helm chart sets `terminationGracePeriodSeconds: 60`. Docker's own
+default is 10 seconds, which would kill the process during the drain; a process killed that way is handled by the
+startup recovery above.
+
+### Limits
+
+- The drain covers tool calls (`/mcp`). Admin requests are not refused during shutdown.
+- Cancellation reaches a call at its provider step and at approval consumption. Policy evaluation, quota and token
+  acquisition run to their own bounds (for example the OPA timeout) and are stopped before any write.
+- The gateway is single-node (ADR-0006). A second process on the same database would see its own in-flight writes
+  recorded `indeterminate` at its startup; that is conservative, and nothing is re-executed.
+- Background workers (approval expiry, webhook delivery, delegated session maintenance) stop with the host and do not
+  wait for the drain.
+
 ## Incident response (high level)
 
 1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.

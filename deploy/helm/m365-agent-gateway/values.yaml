@@ -4,6 +4,10 @@
 
 replicaCount: 1
 
+# Seconds Kubernetes waits after SIGTERM before killing the pod. Must exceed the gateway's shutdown budget:
+# Gateway:Shutdown:DrainSeconds + ForceStopGraceSeconds + 10 (AGW-FND-003). Default budget 20 + 10 + 10 = 40 seconds.
+terminationGracePeriodSeconds: 60
+
 image:
   repository: m365-agent-gateway
   tag: "0.1.0-alpha"
