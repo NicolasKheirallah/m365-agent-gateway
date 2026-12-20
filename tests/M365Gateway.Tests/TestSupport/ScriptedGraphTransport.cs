@@ -3,7 +3,8 @@ using System.Text;
 
 namespace M365Gateway.Tests.TestSupport;
 
-public sealed record ScriptedGraphStep(HttpStatusCode Status, string? Body, string? RetryAfter, string? RequestId);
+/// <summary>One scripted reply. <paramref name="Location"/> sets the Location header, for redirects such as a file download.</summary>
+public sealed record ScriptedGraphStep(HttpStatusCode Status, string? Body, string? RetryAfter, string? RequestId, string? Location = null);
 
 /// <summary>
 /// Replays scripted Graph responses in order (the last step repeats) and records each request's method,
@@ -45,6 +46,10 @@ public sealed class ScriptedGraphTransport(params ScriptedGraphStep[] script) : 
         if (step.RequestId is not null)
         {
             response.Headers.TryAddWithoutValidation("request-id", step.RequestId);
+        }
+        if (step.Location is not null)
+        {
+            response.Headers.Location = new Uri(step.Location, UriKind.Absolute);
         }
         return response;
     }

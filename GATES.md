@@ -71,6 +71,9 @@ Scope: Phase 0 research/architecture plus the first production-shaped, testable 
 - Passing G0–G2 above validates the **offline-verifiable slice and statically checked assets only**.
   No gate here substitutes fixtures/mocks for live Microsoft 365 verification. See the explicit
   non-claims below, [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md), and [ROADMAP.md](ROADMAP.md) Phase 2.
+- The recorded Graph contract tests (AGW-TOOL-008) replay Graph v1.0 response shapes written from the
+  documentation, not captured from a tenant. They check request shape and output contracts offline; they
+  are not live Microsoft Graph evidence.
 - `quality scorecard and evidence audit regenerated from tested commit state`: the scorecard and
   gate evidence were refreshed after the final test/E2E runs and committed together; no source
   changes follow the recorded runs except committing the evidence. If any source changes later,
