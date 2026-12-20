@@ -136,8 +136,9 @@ no downgrade path.
 
 ### Rollback
 
-There is no automatic rollback. The migration `Down()` methods exist in the migration files, but
-nothing runs them and they are not rehearsed.
+There is no automatic rollback. The gateway never runs a migration `Down()` method on its own. Each
+`Down()` is rehearsed by the test suite (see "Migration rehearsal" below), but no operator runs one
+against a live database. A rollback in production is the restore procedure below.
 
 1. Stop the new gateway.
 2. Run `restore.mjs` from the checkout of the build you are rolling back to, using the bundles taken
@@ -161,6 +162,26 @@ Consequences to plan for:
   restore, is **unverified** and is not supported.
 - If the new build migrated cleanly and the defect is in code, a forward fix is usually safer than a
   rollback. Restoring discards the data written since the bundle.
+
+#### Migration rehearsal (AGW-FND-007)
+
+`tests/M365Gateway.Tests/MigrationRehearsalTests.cs` runs on every test pass. It creates a SQLite install at the
+first migration, writes a hash-linked audit chain, and then for each later migration applies the step, rolls it
+back, and applies it again. After each step it checks:
+
+- the schema (tables, columns, indexes, views and triggers, compared independently of column order) equals the
+  schema recorded for that step, after a rollback and after a re-apply;
+- every audit row is still there;
+- at the head, `VerifyChainAsync` reports the full chain valid.
+
+One rollback deviation is recorded on purpose. `RemoveAgentEnhancedAudit` restores `Agents.EnhancedAudit` with
+`DEFAULT 0`. SQLite cannot add a NOT NULL column without a default to a populated table, and rebuilding `Agents`
+to drop the default is riskier than the default. The previous build always writes the column, so its behaviour
+does not change. Any other drift fails the test.
+
+Not covered: PostgreSQL or SQL Server (not supported), a copy of a real production database (the rehearsal uses
+generated data), and the `restore.mjs` bundle path. Run a restore rehearsal on a copy of real data before any
+upgrade of a populated install.
 
 ### Compose, Helm and other hosts
 
