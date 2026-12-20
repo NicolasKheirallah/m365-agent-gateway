@@ -19,6 +19,7 @@ Authorization: Bearer <credential>
 | Credential | Prefix / format | Allowed surfaces | Notes |
 |---|---|---|---|
 | Agent API key | `m365agt_…` | `/mcp` only | Shown once at creation/rotation; stored as SHA-256 hash. Rejected for `OnBehalfOf`, `Delegated`, and `WorkIqDelegated` connections. |
+| Agent assertion (private_key_jwt) | JWS compact, `typ` `m365agt+jwt`, signed RS256, PS256 or ES256 | `/mcp` only | Opt-in per agent. One fresh assertion per request; `aud` must equal `Gateway:AgentAssertions:Audience` exactly. Refused with the same generic 401 as other credentials. Rejected for `OnBehalfOf`, `Delegated` and `WorkIqDelegated` connections. See "Agent assertion authentication (AGW-AUTH-006)". |
 | Bootstrap admin key | `m365adm_…` | `/api/admin/*` only | Local operator key; disabled by default in Production unless explicitly enabled with a high-entropy value. Not an Entra identity. |
 | Microsoft Entra user token | JWT (RS256) | `/mcp` when `azp` matches an OBO-bound agent; `/api/admin/*` when the `Gateway.Administrator` role is present and the client/tenant are allowed | Validated locally against tenant OpenID metadata. Core validation, administrator role, audience/client/scope/tenant allowlist mismatches and role-removal denial were live-validated in one private tenant on 2026-12-19; MFA/Conditional Access denial, genuine second-tenant/wrong-issuer tokens and key rollover against live Entra remain unverified. |
 | Interactive delegated session token | `m365dlg_…` | `/mcp` only when `DelegatedOAuth` is enabled | Issued once by the Mode A callback; SHA-256 stored; bound to user, agent, connection, tenant, client app, and scopes; revoke/expiry/disabled agent return `401`. Rejected on `/api/admin/*`. |
@@ -391,7 +392,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /controls` (emergency control state) | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /agents`, `GET /agents/{id}`, `GET /agents/{id}/effective-access` (AGW-ADM-005), `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
 | `GET /policy-changes`, `GET /policy-changes/{id}`, `POST /policy-changes/{id}/approve`, `/reject`, `/withdraw` (AGW-POL-004) | Yes | No (`403`) | No (`403`) |
-| All other `/api/admin/*` reads and all mutations (policies, agent create/update/revoke/rotate-key, connections, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) | No (`403`) |
+| All other `/api/admin/*` reads and all mutations (policies, agent create/update/revoke/rotate-key/assertion-keys, connections, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) | No (`403`) |
 
 Decisions made by a dedicated approver token are audited with `actorType=Approver` and the token
 object ID as `actorId`; admin token decisions use `actorType=Administrator` (bootstrap admin uses its
@@ -414,7 +415,8 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /agents/{id}/effective-access` | Each catalog tool for this agent: assignment, policy decision, approval, permission readiness and the one blocking reason (AGW-ADM-005, AGW-AGT-010). Read-only; see [Agent effective access](#agent-effective-access-agw-adm-005-agw-agt-010) |
 | `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding. Omitting `allowedUserObjectIds` keeps the stored list; an explicit `[]` clears it |
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
-| `POST /agents/{id}/rotate-key` | Rotate and return new key once. Optional JSON body `{ "keyLifetimeDays": n }`; omitted or an empty body uses the default. A refused lifetime is `400` and the current key stays valid |
+| `PUT /agents/{id}/assertion-keys` | Opt the agent into `private_key_jwt` and register its public keys. Body `{ "keys": [{ "kid", "alg", "publicKeyPem" }] }`: 1 to 4 keys, each `RS256` or `PS256` (RSA, at least 2048 bits) or `ES256` (P-256), public PEM only; a private key is refused with `400`. Calling it again replaces the keys, which is how keys rotate. The agent's bearer key hash is replaced with an unguessable value, so its key stops working at once. Returns the agent view. `409` for `OnBehalfOf`, `Delegated` and `WorkIqDelegated` connections. |
+| `POST /agents/{id}/rotate-key` | Rotate and return new key once. Refused with `409` (`agent_uses_private_key_jwt`) for an agent that uses `private_key_jwt`. Optional JSON body `{ "keyLifetimeDays": n }`; omitted or an empty body uses the default. A refused lifetime is `400` and the current key stays valid |
 | `GET /connections` | Connection views including credential-configured status and active agent count |
 | `POST /connections` | Create explicit Graph connection (`onBehalfOf`, `application`, or `delegated` only when delegated OAuth is enabled with an absolute redirect URI). Optional `sitesSelected` (application mode only, default `false`, fixed at creation; see OPERATIONS.md) |
 | `PUT /connections/{id}` | Update display name/description/tenant name only |
@@ -669,6 +671,51 @@ assignment is not implemented.
 
 The agent list also applies to Entra on-behalf-of user tokens. It has no effect on agents that use an API
 key (application-only and mock), because those calls carry no user identity.
+
+### Agent assertion authentication (AGW-AUTH-006)
+
+An agent may prove its identity with a signed assertion instead of a bearer key. It is opt-in per agent: an administrator
+registers the agent's public keys with `PUT /api/admin/agents/{id}/assertion-keys`. Existing agents keep their key and
+see no change. This is not an OAuth token endpoint. The gateway issues no token. The agent signs a new assertion for
+each request and sends it as the `Authorization: Bearer` value on `/mcp`.
+
+The gateway accepts an assertion only when all of these hold:
+
+- The JOSE header `typ` is `m365agt+jwt`. Entra access tokens carry `typ` `JWT`, so they never take this path.
+- The header `alg` is `RS256`, `PS256` or `ES256`, and equals the algorithm registered for the header `kid`. `none` and
+  HMAC algorithms are never accepted.
+- The header `kid` is one of the agent's registered keys. The signature verifies with that public key.
+- `iss` and `sub` both equal the agent id.
+- `aud` equals `Gateway:AgentAssertions:Audience` exactly. An empty value refuses every assertion.
+- `iat` and `exp` are present, `exp` minus `iat` is greater than zero and at most
+  `Gateway:AgentAssertions:MaxLifetimeSeconds` (default 300, capped at 300), and the times fall within
+  `Gateway:AgentAssertions:ClockSkewSeconds` (default 60, capped at 60) of the gateway clock. `nbf`, when present, is
+  checked the same way.
+- `jti` is present, at most 128 characters, and not used before by this agent. Each accepted `jti` is recorded by a
+  SHA-256 hash in the `AgentAssertionReplays` table after the assertion verifies, so a second use is refused, including
+  after a restart. A row is pruned once it is past its `exp` plus the skew window.
+
+The gateway does not fetch a JWKS URL. Keys are registered as PEM public keys only. Registration refuses private keys,
+RSA keys under 2048 bits, ES256 keys that are not P-256, more than four keys, and duplicate or unsafe key ids.
+
+Every refusal returns the same `401` body as other failed credentials (`{"error":"unauthorized","message":"Authentication is required."}`).
+The `auth.failure` audit event records one of these reason codes: `assertion_audience_not_configured`,
+`assertion_malformed`, `assertion_type_not_allowed`, `assertion_algorithm_not_allowed`, `invalid_agent_assertion`
+(unknown agent, agent not opted in, unknown `kid`, wrong signature, or issuer or subject mismatch),
+`assertion_audience_mismatch`, `assertion_lifetime_missing`, `assertion_lifetime_invalid`, `assertion_lifetime_too_long`,
+`assertion_expired`, `assertion_not_yet_valid`, `assertion_jwt_id_missing`, `assertion_jwt_id_invalid`,
+`assertion_replayed`, `assertion_replay_check_failed`, `agent_inactive`, `agent_source_not_allowed` and
+`connection_unavailable`. A bearer key presented for an agent that uses `private_key_jwt` is refused with
+`agent_key_not_allowed_for_auth_method`. No token, signature or key material is written to the audit log or to logs.
+
+Assertion agents use the same tool and connection rules as bearer-key agents. They may use `MockDelegated` and
+`Application` connections. They are refused on `OnBehalfOf`, `Delegated` and `WorkIqDelegated` connections. Switching an
+agent to `private_key_jwt` is one-way through the API. Returning it to bearer keys needs a new agent.
+
+Learn documents the same client-assertion pattern for Entra (signed `client_assertion`, `aud`, `iss` and `sub` equal to the
+client id, a short `exp`, a unique `jti`, and PS256 as the recommended algorithm). See Microsoft Learn,
+[Microsoft identity platform certificate credentials](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials).
+The gateway's assertion is its own format for its own agents, not an Entra token request. Mutual TLS is not implemented.
 
 ### Agent key expiry
 

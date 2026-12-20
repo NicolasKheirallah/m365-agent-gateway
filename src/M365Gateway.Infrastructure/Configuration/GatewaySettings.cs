@@ -9,6 +9,7 @@ public sealed class GatewaySettings
     public string DeploymentMode { get; set; } = "LocalDeveloper";
     public AdminSettings Admin { get; set; } = new();
     public AgentKeyPolicySettings AgentKeys { get; set; } = new();
+    public AgentAssertionSettings AgentAssertions { get; set; } = new();
     public ConcurrencySettings Concurrency { get; set; } = new();
     public EmailPolicySettings Email { get; set; } = new();
     public EntraSettings Entra { get; set; } = new();
@@ -203,7 +204,20 @@ public sealed class AgentKeyPolicySettings
     public string[] AllowedSourceCidrs { get; set; } = [];
 }
 
-/// <summary>Process-local in-flight request bound per agent. Zero disables it.</summary>
+/// <summary>
+/// Agent private_key_jwt assertions (AGW-AUTH-006). An agent uses them only when an administrator opts it in and
+/// registers its public keys. An empty audience refuses every assertion, so the gateway fails closed until it is set.
+/// </summary>
+public sealed class AgentAssertionSettings
+{
+    /// <summary>The exact <c>aud</c> an assertion must carry. Empty refuses every assertion.</summary>
+    public string Audience { get; set; } = string.Empty;
+    /// <summary>The longest allowed <c>exp</c> minus <c>iat</c>, in seconds. Capped at 300 by the validator.</summary>
+    public int MaxLifetimeSeconds { get; set; } = 300;
+    /// <summary>Clock skew allowed on <c>iat</c>, <c>nbf</c> and <c>exp</c>, in seconds. Capped at 60 by the validator.</summary>
+    public int ClockSkewSeconds { get; set; } = 60;
+}
+
 /// <summary>
 /// Plain-text file retrieval (AGW-SPO-005). Off by default: the tool is hidden and refused until an operator enables it,
 /// and the tool itself is assigned to no agent by default. Caps are hard limits enforced while the body is streamed.
@@ -232,6 +246,7 @@ public sealed class SensitivityLabelSettings
     public string[] BlockedLabelIds { get; set; } = [];
 }
 
+/// <summary>Process-local in-flight request bound per agent. Zero disables it.</summary>
 public sealed class ConcurrencySettings
 {
     public int MaxInFlightPerAgent { get; set; }

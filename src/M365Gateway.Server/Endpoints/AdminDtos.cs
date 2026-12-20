@@ -92,6 +92,9 @@ public sealed record AgentView(
 
 public sealed record AgentSecretResponse(AgentView Agent, string ApiKey, string Warning);
 
+/// <summary>Public keys for an agent's private_key_jwt authentication (AGW-AUTH-006). Each entry is a public key in PEM form.</summary>
+public sealed record AgentAssertionKeysRequest(List<M365Gateway.Infrastructure.Security.AgentAssertionKey>? Keys);
+
 public sealed class CreateConnectionRequest
 {
     public string? Name { get; set; }

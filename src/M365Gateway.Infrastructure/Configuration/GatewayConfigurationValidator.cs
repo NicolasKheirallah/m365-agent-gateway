@@ -158,8 +158,25 @@ public static class GatewayConfigurationValidator
         AddAuditErrors(settings.Audit, errors);
         AddAuditSiemErrors(settings.AuditSiem, errors);
         AddFileTextErrors(settings.FileText, errors);
+        AddAgentAssertionErrors(settings.AgentAssertions, errors);
 
         return errors;
+    }
+
+    private static void AddAgentAssertionErrors(AgentAssertionSettings assertions, List<string> errors)
+    {
+        if (assertions.Audience.Length > 512)
+        {
+            errors.Add("Gateway:AgentAssertions:Audience must be at most 512 characters.");
+        }
+        if (assertions.MaxLifetimeSeconds is < 1 or > 300)
+        {
+            errors.Add("Gateway:AgentAssertions:MaxLifetimeSeconds must be between 1 and 300.");
+        }
+        if (assertions.ClockSkewSeconds is < 0 or > 60)
+        {
+            errors.Add("Gateway:AgentAssertions:ClockSkewSeconds must be between 0 and 60.");
+        }
     }
 
     // AGW-FND-003. Messages name the setting and its range.

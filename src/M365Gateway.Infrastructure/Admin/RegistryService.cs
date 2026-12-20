@@ -365,11 +365,58 @@ public sealed partial class RegistryService(
             }, ct), ct);
     }
 
+    private static readonly System.Text.Json.JsonSerializerOptions AssertionKeyJsonOptions = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Opts an agent into private_key_jwt (AGW-AUTH-006) and replaces its registered public keys. Calling it again rotates
+    /// the keys. The agent's bearer key hash is replaced with an unguessable value, so no key it held authenticates again.
+    /// </summary>
+    public async Task<RegistryResult<AgentEntity>> SetAgentAssertionKeysAsync(
+        string agentId, IReadOnlyList<AgentAssertionKey> keys, string adminId, CancellationToken ct)
+    {
+        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        if (agent is null) return RegistryResult<AgentEntity>.Fail("not_found", "Agent not found.");
+        if (agent.Status == AgentStatus.Revoked) return RegistryResult<AgentEntity>.Fail("agent_revoked", "A revoked agent cannot receive new keys.");
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, ct);
+        if (connection is not null && connection.AuthenticationMode is AuthenticationMode.OnBehalfOf or AuthenticationMode.Delegated or AuthenticationMode.WorkIqDelegated)
+        {
+            // An assertion proves the agent, not a signed-in user, so it cannot stand in for user-bound modes.
+            return RegistryResult<AgentEntity>.Fail("agent_assertion_not_allowed_for_mode", "This agent's connection mode cannot use key-pair authentication.");
+        }
+        var validation = AgentAssertionKeyRegistration.Validate(keys);
+        if (validation.Errors.Count > 0) return RegistryResult<AgentEntity>.Fail([.. validation.Errors]);
+
+        var now = timeProvider.GetUtcNow();
+        agent.AuthMethod = AgentAuthMethods.PrivateKeyJwt;
+        agent.AssertionKeysJson = System.Text.Json.JsonSerializer.Serialize(keys, AssertionKeyJsonOptions);
+        agent.KeyHash = AgentKeyService.HashKey(AgentKeyService.GenerateAgentKey());
+        agent.UpdatedAt = now;
+        var keyCount = keys.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return await PersistWithAuditAsync(async () =>
+            {
+                await db.SaveChangesAsync(ct);
+                return RegistryResult<AgentEntity>.Ok(agent);
+            },
+            () => audit.AppendAsync(new AuditDraft
+            {
+                EventType = "agent.assertion_keys_set",
+                ActorType = "Administrator",
+                ActorId = adminId,
+                AgentId = agent.Id,
+                Outcome = "registered",
+                Metadata = new Dictionary<string, string> { ["authMethod"] = AgentAuthMethods.PrivateKeyJwt, ["keyCount"] = keyCount },
+            }, ct), ct);
+    }
+
     public async Task<RegistryResult<AgentSecret>> RotateAgentKeyAsync(string agentId, string adminId, CancellationToken ct, int? keyLifetimeDays = null)
     {
         var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null) return RegistryResult<AgentSecret>.Fail("not_found", "Agent not found.");
         if (agent.Status == AgentStatus.Revoked) return RegistryResult<AgentSecret>.Fail("agent_revoked", "A revoked agent cannot receive a new key.");
+        if (agent.AuthMethod == AgentAuthMethods.PrivateKeyJwt)
+        {
+            return RegistryResult<AgentSecret>.Fail("agent_uses_private_key_jwt", "This agent authenticates with registered public keys. Replace those keys instead of rotating a bearer key.");
+        }
         // Validate before touching the tracked entity so a refused lifetime leaves the current key in place.
         var errors = new List<string>();
         var lifetimeDays = ResolveKeyLifetime(keyLifetimeDays, errors);

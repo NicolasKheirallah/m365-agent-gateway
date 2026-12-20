@@ -54,6 +54,7 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
         ["POST /api/admin/agents/{id}/enable"] = AdministratorAndOperator,
         ["POST /api/admin/agents/{id}/revoke"] = AdministratorOnly,
         ["POST /api/admin/agents/{id}/rotate-key"] = AdministratorOnly,
+        ["PUT /api/admin/agents/{id}/assertion-keys"] = AdministratorOnly,
         ["GET /api/admin/connections"] = AdministratorOnly,
         ["POST /api/admin/connections"] = AdministratorOnly,
         ["PUT /api/admin/connections/{id}"] = AdministratorOnly,

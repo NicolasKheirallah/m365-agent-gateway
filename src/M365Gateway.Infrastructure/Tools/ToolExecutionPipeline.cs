@@ -453,7 +453,7 @@ public sealed class ToolExecutionPipeline(
         switch (authMode.Value)
         {
             case AuthenticationMode.MockDelegated:
-                if (connection.Provider != "mock" || principal.CredentialKind != CredentialKind.AgentApiKey)
+                if (connection.Provider != "mock" || principal.CredentialKind is not (CredentialKind.AgentApiKey or CredentialKind.AgentAssertion))
                 {
                     return await DenyAuthContextAsync();
                 }
@@ -481,7 +481,7 @@ public sealed class ToolExecutionPipeline(
                 break;
 
             case AuthenticationMode.Application:
-                if (connection.Provider != "graph" || principal.CredentialKind != CredentialKind.AgentApiKey)
+                if (connection.Provider != "graph" || principal.CredentialKind is not (CredentialKind.AgentApiKey or CredentialKind.AgentAssertion))
                 {
                     // An Entra user token must never be silently upgraded to application identity.
                     return await DenyAuthContextAsync();
@@ -1056,8 +1056,8 @@ public sealed class ToolExecutionPipeline(
         mode = connection.AuthenticationMode;
         return mode switch
         {
-            AuthenticationMode.MockDelegated => connection.Provider == "mock" && principal.CredentialKind == CredentialKind.AgentApiKey,
-            AuthenticationMode.Application => connection.Provider == "graph" && principal.CredentialKind == CredentialKind.AgentApiKey,
+            AuthenticationMode.MockDelegated => connection.Provider == "mock" && principal.CredentialKind is CredentialKind.AgentApiKey or CredentialKind.AgentAssertion,
+            AuthenticationMode.Application => connection.Provider == "graph" && principal.CredentialKind is CredentialKind.AgentApiKey or CredentialKind.AgentAssertion,
             AuthenticationMode.OnBehalfOf => connection.Provider == "graph" && principal.CredentialKind == CredentialKind.EntraUserToken &&
                 principal.AuthenticationMode == AuthenticationMode.OnBehalfOf && principal.AgentId == agent.Id &&
                 string.Equals(principal.TenantId, connection.TenantId, StringComparison.Ordinal) &&

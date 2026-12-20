@@ -21,6 +21,17 @@ public enum CredentialKind
     EntraApproverToken,
     DelegatedSession,
     EntraOperatorToken,
+    /// <summary>A per-request private_key_jwt assertion signed by a registered agent key (AGW-AUTH-006).</summary>
+    AgentAssertion,
+}
+
+/// <summary>How an agent proves its identity to the gateway (AGW-AUTH-006). Stored as these exact strings.</summary>
+public static class AgentAuthMethods
+{
+    /// <summary>The existing hashed local API key. The default for every agent.</summary>
+    public const string Key = "key";
+    /// <summary>A signed assertion checked against the agent's registered public keys. Opt-in per agent.</summary>
+    public const string PrivateKeyJwt = "private_key_jwt";
 }
 
 public static class GatewayRoles

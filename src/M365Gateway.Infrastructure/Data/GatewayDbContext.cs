@@ -7,6 +7,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
 {
     public DbSet<ConnectionEntity> Connections => Set<ConnectionEntity>();
     public DbSet<AgentEntity> Agents => Set<AgentEntity>();
+    public DbSet<AgentAssertionReplayEntity> AgentAssertionReplays => Set<AgentAssertionReplayEntity>();
     public DbSet<PolicyEntity> Policies => Set<PolicyEntity>();
     public DbSet<PolicyRevisionEntity> PolicyRevisions => Set<PolicyRevisionEntity>();
     public DbSet<PolicyChangeEntity> PolicyChanges => Set<PolicyChangeEntity>();
@@ -55,6 +56,8 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.Property(x => x.KeyPrefix).HasMaxLength(40);
             e.Property(x => x.EntraClientId).HasMaxLength(128);
             e.Property(x => x.AllowedUserObjectIdsJson).HasMaxLength(4000).HasDefaultValue("[]");
+            e.Property(x => x.AuthMethod).HasMaxLength(32).HasDefaultValue("key");
+            e.Property(x => x.AssertionKeysJson).HasMaxLength(8000).HasDefaultValue("[]");
             e.HasIndex(x => x.KeyHash).IsUnique();
             // SQLite permits multiple NULLs in a unique index, so optional bindings stay optional
             // while concurrent registrations cannot claim the same application identity twice.
@@ -63,6 +66,16 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.HasIndex(x => x.PolicyId);
             e.HasOne<ConnectionEntity>().WithMany().HasForeignKey(x => x.ConnectionId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<PolicyEntity>().WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AgentAssertionReplayEntity>(e =>
+        {
+            // The composite key is the replay guard: a second insert of the same (agent, jti hash) is a constraint violation.
+            e.ToTable("AgentAssertionReplays");
+            e.HasKey(x => new { x.AgentId, x.JwtIdHash });
+            e.Property(x => x.AgentId).HasMaxLength(64);
+            e.Property(x => x.JwtIdHash).HasMaxLength(64);
+            e.HasIndex(x => x.ExpiresAt);
         });
 
         modelBuilder.Entity<AgentQuotaCounterEntity>(e =>

@@ -91,7 +91,127 @@ public sealed class GatewayAuthenticationHandler(
             return await AuthenticateDelegatedSessionAsync(token);
         }
 
+        // Routed on the JOSE typ header alone (AGW-AUTH-006). Entra access tokens never carry the gateway's typ, so they
+        // keep the existing path below unchanged.
+        if (AgentAssertionVerifier.IsAgentAssertion(token))
+        {
+            return await AuthenticateAgentAssertionAsync(token);
+        }
+
         return await AuthenticateEntraTokenAsync(token);
+    }
+
+    /// <summary>
+    /// Authenticates an agent with a private_key_jwt assertion (AGW-AUTH-006). The signature, audience, issuer, subject,
+    /// lifetime and key are checked before the jti is recorded, so an unsigned or forged token never reaches the replay
+    /// store. Every refusal returns the same generic 401 and writes an auth.failure audit with a reason code.
+    /// </summary>
+    private async Task<AuthenticateResult> AuthenticateAgentAssertionAsync(string token)
+    {
+        const string category = "agent-assertion";
+        var assertionSettings = settings.Value.AgentAssertions;
+        if (string.IsNullOrWhiteSpace(assertionSettings.Audience))
+        {
+            // Fail closed until an operator names the audience the gateway accepts.
+            return await RejectAsync("assertion_audience_not_configured", category, category);
+        }
+        if (!AgentAssertionVerifier.TryReadRouting(token, out var routing) || routing.Issuer is null)
+        {
+            return await RejectAsync("assertion_malformed", category, category);
+        }
+
+        var registry = await registryCache.GetAsync(db, Context.RequestAborted);
+        var agent = registry.AgentById(routing.Issuer);
+        if (agent is null || agent.AuthMethod != AgentAuthMethods.PrivateKeyJwt)
+        {
+            // Unknown agents and agents that have not opted in get the same reason, so the audit reveals no registry detail.
+            return await RejectAsync("invalid_agent_assertion", category, category);
+        }
+        if (agent.Status != AgentStatus.Active)
+        {
+            return await RejectAsync("agent_inactive", category, category);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var options = new AgentAssertionOptions(
+            assertionSettings.Audience,
+            TimeSpan.FromSeconds(Math.Clamp(assertionSettings.MaxLifetimeSeconds, 1, 300)),
+            TimeSpan.FromSeconds(Math.Clamp(assertionSettings.ClockSkewSeconds, 0, 60)));
+        var verification = await AgentAssertionVerifier.VerifyAsync(token, agent.Id, ParseAssertionKeys(agent.AssertionKeysJson), options, now);
+        if (!verification.Success || verification.JwtId is null)
+        {
+            return await RejectAsync(verification.ReasonCode ?? "invalid_agent_assertion", category, category);
+        }
+
+        // Spent as soon as the signature and claims verify, before any later refusal. A verified assertion that a
+        // source or connection check then refuses is therefore not reusable from another source within its lifetime.
+        // A failure to record refuses the request (fail closed).
+        bool fresh;
+        try
+        {
+            fresh = await AgentAssertionReplayStore.TryRecordAsync(db, agent.Id, verification.JwtId, verification.ExpiresAt, now, options.ClockSkew, Context.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning("Agent assertion replay check could not complete ({ErrorType}).", ex.GetType().Name);
+            return await RejectAsync("assertion_replay_check_failed", category, category);
+        }
+        if (!fresh)
+        {
+            return await RejectAsync("assertion_replayed", category, category);
+        }
+
+        var allowedSources = settings.Value.AgentKeys.AllowedSourceCidrs.Where(entry => !string.IsNullOrWhiteSpace(entry)).ToArray();
+        if (allowedSources.Length > 0)
+        {
+            var source = clientIpResolver.Resolve(Context);
+            if (!allowedSources.Any(entry => ClientIpResolver.MatchesCidr(source, entry)))
+            {
+                return await RejectAsync("agent_source_not_allowed", category, category);
+            }
+        }
+
+        var connection = registry.ConnectionById(agent.ConnectionId);
+        if (connection is null || connection.Status != ConnectionStatus.Active)
+        {
+            return await RejectAsync("connection_unavailable", category, category);
+        }
+        if (connection.AuthenticationMode is AuthenticationMode.OnBehalfOf or AuthenticationMode.Delegated or AuthenticationMode.WorkIqDelegated)
+        {
+            return await RejectAsync("agent_assertion_not_allowed_for_mode", category, category);
+        }
+
+        var principal = new GatewayPrincipal
+        {
+            CredentialKind = CredentialKind.AgentAssertion,
+            AgentId = agent.Id,
+            TenantId = connection.TenantId,
+            AuthenticationMode = connection.AuthenticationMode,
+            Roles = new HashSet<string>(StringComparer.Ordinal) { GatewayRoles.Agent },
+            // The key id identifies the credential without carrying any key or token material.
+            CredentialId = verification.KeyId,
+        };
+        await TouchAgentLastUsedAsync(agent);
+        return Success(principal,
+        [
+            new Claim(ClaimTypes.NameIdentifier, agent.Id),
+            new Claim(ClaimTypes.Role, GatewayRoles.Agent),
+            new Claim("agent_id", agent.Id),
+        ]);
+    }
+
+    private static IReadOnlyList<AgentAssertionKey> ParseAssertionKeys(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<AgentAssertionKey[]>(json, JsonOptions) ?? [];
+        }
+        catch (JsonException)
+        {
+            // Stored keys that no longer parse refuse every assertion for the agent. They never fall back to another key.
+            return [];
+        }
     }
 
     private async Task<AuthenticateResult> AuthenticateDelegatedSessionAsync(string token)
@@ -222,6 +342,11 @@ public sealed class GatewayAuthenticationHandler(
         if (agent is null || !AgentKeyService.VerifyHash(token, agent.KeyHash))
         {
             return await RejectAsync("invalid_agent_key", "agent-key", "agent-key");
+        }
+        if (agent.AuthMethod == AgentAuthMethods.PrivateKeyJwt)
+        {
+            // An agent that moved to private_key_jwt (AGW-AUTH-006) no longer accepts its bearer key.
+            return await RejectAsync("agent_key_not_allowed_for_auth_method", "agent-key", "agent-key");
         }
         if (agent.Status != AgentStatus.Active)
         {

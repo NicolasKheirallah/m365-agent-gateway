@@ -78,6 +78,8 @@ public static class AdminEndpoints
         operators.MapPost("/agents/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "enable", http, db, registry, time, ct));
         admin.MapPost("/agents/{id}/revoke", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "revoke", http, db, registry, time, ct));
         admin.MapPost("/agents/{id}/rotate-key", RotateAgentKey);
+        // AGW-AUTH-006. Opts the agent into private_key_jwt and registers its public keys. Calling it again rotates them.
+        admin.MapPut("/agents/{id}/assertion-keys", SetAgentAssertionKeys);
 
         admin.MapGet("/connections", ListConnections);
         admin.MapPost("/connections", CreateConnection);
@@ -467,6 +469,25 @@ public static class AdminEndpoints
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == result.Value.Agent.ConnectionId, ct);
         var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == result.Value.Agent.PolicyId, ct);
         return Results.Ok(new AgentSecretResponse(ToAgentView(result.Value.Agent, connection, policy), result.Value.ApiKey, "The previous key is invalid immediately. Store this new key now; it is shown once."));
+    }
+
+    private static async Task<IResult> SetAgentAssertionKeys(
+        string id, AgentAssertionKeysRequest? request, HttpContext http, GatewayDbContext db, RegistryService registry, CancellationToken ct)
+    {
+        var result = await registry.SetAgentAssertionKeysAsync(id, request?.Keys ?? new List<AgentAssertionKey>(), AdminId(http), ct);
+        if (!result.Success || result.Value is null)
+        {
+            var status = result.ErrorCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "validation_error" => StatusCodes.Status400BadRequest,
+                _ => StatusCodes.Status409Conflict,
+            };
+            return Error(result.ErrorCode ?? "assertion_keys_failed", "The public keys could not be registered.", status, result.Errors);
+        }
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == result.Value.ConnectionId, ct);
+        var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == result.Value.PolicyId, ct);
+        return Results.Ok(ToAgentView(result.Value, connection, policy));
     }
 
     private static AgentView ToAgentView(AgentEntity agent, ConnectionEntity? connection, PolicyEntity? policy)

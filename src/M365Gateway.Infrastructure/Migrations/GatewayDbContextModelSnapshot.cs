@@ -16,6 +16,26 @@ namespace M365Gateway.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("M365Gateway.Infrastructure.Data.AgentAssertionReplayEntity", b =>
+                {
+                    b.Property<string>("AgentId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("JwtIdHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ExpiresAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("AgentId", "JwtIdHash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("AgentAssertionReplays", (string)null);
+                });
+
             modelBuilder.Entity("M365Gateway.Infrastructure.Data.AgentEntity", b =>
                 {
                     b.Property<string>("Id")
@@ -36,6 +56,20 @@ namespace M365Gateway.Infrastructure.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("TEXT")
                         .HasDefaultValue("[]");
+
+                    b.Property<string>("AssertionKeysJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<string>("AuthMethod")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("key");
 
                     b.Property<string>("BackupOwnerObjectId")
                         .HasMaxLength(36)

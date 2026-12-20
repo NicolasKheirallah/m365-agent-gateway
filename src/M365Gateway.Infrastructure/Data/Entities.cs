@@ -58,10 +58,26 @@ public sealed class AgentEntity
     public DateTimeOffset? KeyRotatedAt { get; set; }
     /// <summary>When the current local API key stops authenticating (AGW-AUTH-005). Null for keys issued before per-key expiry existed.</summary>
     public DateTimeOffset? KeyExpiresAt { get; set; }
+    /// <summary>How the agent authenticates: <c>key</c> (default) or <c>private_key_jwt</c> (AGW-AUTH-006). Opt-in per agent.</summary>
+    public string AuthMethod { get; set; } = Core.Auth.AgentAuthMethods.Key;
+    /// <summary>JSON array of registered public keys (kid, alg, publicKeyPem) for <c>private_key_jwt</c>. Public keys only.</summary>
+    public string AssertionKeysJson { get; set; } = "[]";
     /// <summary>Optional call budget per UTC day (AGW-AGT-005). Null means no daily limit.</summary>
     public int? DailyCallQuota { get; set; }
     /// <summary>Optional call budget per UTC calendar month (AGW-AGT-005). Null means no monthly limit.</summary>
     public int? MonthlyCallQuota { get; set; }
+}
+
+/// <summary>
+/// One accepted private_key_jwt assertion, keyed by agent and a SHA-256 of its jti (AGW-AUTH-006). The row is inserted
+/// only after the signature and claims pass, so the composite key makes a second use of the same jti fail, including
+/// across restarts. Rows are pruned once they are past their expiry plus the clock-skew window.
+/// </summary>
+public sealed class AgentAssertionReplayEntity
+{
+    public required string AgentId { get; set; }
+    public required string JwtIdHash { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
 }
 
 /// <summary>
