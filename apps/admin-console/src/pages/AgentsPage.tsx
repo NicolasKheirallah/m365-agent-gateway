@@ -24,7 +24,6 @@ import {
   MessageBarBody,
   Option,
   OverlayDrawer,
-  Switch,
   Table,
   TableBody,
   TableCell,
@@ -94,7 +93,6 @@ interface AgentFormState {
   allowedTools: string[];
   allowedUserObjectIds: string[];
   entraClientId: string;
-  enhancedAudit: boolean;
 }
 
 type AgentAction = { kind: 'disable' | 'enable' | 'revoke' | 'rotate'; agent: AgentView };
@@ -106,7 +104,7 @@ const WIZARD_STEPS = [
   { title: 'Client configuration', hint: 'Client type used by the agent' },
   { title: 'Authentication', hint: 'Connection, mode, and client binding' },
   { title: 'Tenant access & tools', hint: 'Tenant scope and least-privilege tools' },
-  { title: 'Policy & audit', hint: 'Policy assignment and audit metadata' },
+  { title: 'Policy & audit', hint: 'Policy assignment' },
   { title: 'Review & create', hint: 'Confirm effective access' },
 ] as const;
 
@@ -316,7 +314,6 @@ export function AgentsPage() {
       allowedTools: [...agent.allowedTools],
       allowedUserObjectIds: [...agent.allowedUserObjectIds],
       entraClientId: agent.entraClientId ?? '',
-      enhancedAudit: agent.enhancedAudit,
     });
     setFormError(undefined);
     setDialogOpen(true);
@@ -389,7 +386,6 @@ export function AgentsPage() {
         allowedTools: form.allowedTools,
         allowedTenants: selectedConnection ? [selectedConnection.tenantId] : [],
         entraClientId: form.entraClientId.trim() || null,
-        enhancedAudit: form.enhancedAudit,
         ...(userListChanged ? { allowedUserObjectIds: form.allowedUserObjectIds } : {}),
       };
       if (editing) {
@@ -1148,16 +1144,6 @@ export function AgentsPage() {
                           </span>
                         )}
                       </div>
-                      <div className="form-row form-row-wide">
-                        <Switch
-                          checked={form.enhancedAudit}
-                          onChange={(_, data) => setForm({ ...form, enhancedAudit: data.checked })}
-                          label="Enhanced audit metadata for this agent"
-                        />
-                        <span className="field-help">
-                          Reserved for extended metadata retention; the default audit chain is always recorded. Audit records never store credentials or raw resource content.
-                        </span>
-                      </div>
                     </div>
                   )}
 
@@ -1241,10 +1227,6 @@ export function AgentsPage() {
                                 ? form.allowedTools.map((name) => toolByTitle.get(name) ?? name).join(', ')
                                 : 'No tools assigned'}
                             </dd>
-                          </div>
-                          <div>
-                            <dt>Enhanced audit</dt>
-                            <dd>{form.enhancedAudit ? 'Requested' : 'Default audit chain'}</dd>
                           </div>
                         </dl>
                       </SummaryBlock>
@@ -1665,7 +1647,7 @@ function wizardStepDescription(step: number, editing: boolean): string {
     case 3:
       return 'Confirm tenant scope and assign only the tools this agent needs. Writes always remain human-approval gated.';
     case 4:
-      return 'Assign the policy that bounds access and choose whether extended audit metadata is requested.';
+      return 'Assign the policy that bounds access.';
     default:
       return editing ? 'Review changes before saving.' : 'Review the effective configuration. The API key is issued only after creation.';
   }
@@ -1682,7 +1664,6 @@ function emptyForm(): AgentFormState {
     allowedTools: [],
     allowedUserObjectIds: [],
     entraClientId: '',
-    enhancedAudit: false,
   };
 }
 

@@ -96,7 +96,6 @@ function agentView(overrides: Partial<AgentView> = {}): AgentView {
     allowedUserObjectIds: [USER_A],
     entraClientId: null,
     status: 'active',
-    enhancedAudit: false,
     keyPrefix: 'm365agt_fixt',
     toolCount: 1,
     delegatedPermissions: ['Mail.Read'],

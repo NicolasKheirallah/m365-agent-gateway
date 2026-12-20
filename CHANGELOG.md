@@ -13,6 +13,12 @@ schemas, and behavior may change. This is **not** a production release.
   (`Gateway:AgentKeys:MaxAgeDays`) are configured. See "Required in Production" in DEPLOYMENT.md before
   upgrading. The Helm chart gains `production.*` values and Compose mounts `secrets/keyring`. The
   security findings for the last two are removed, because that state can no longer occur.
+- The agent `enhancedAudit` switch is removed (AGW-AGT-003). It was stored and returned but never read,
+  so it had no effect. `POST /api/admin/agents`, `PUT /api/admin/agents/{id}` and agent responses no
+  longer read or return `enhancedAudit`. An older client that still sends it is not rejected: the
+  property is ignored and the request succeeds, so only a client that reads the field from a response
+  is affected. The admin console control is removed. The migration `RemoveAgentEnhancedAudit` drops
+  `Agents.EnhancedAudit`; existing agent rows and other data are kept. See docs/API.md.
 
 ### Changed
 

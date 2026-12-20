@@ -305,7 +305,6 @@ public static class AdminEndpoints
             request.AllowedTools,
             request.AllowedTenants,
             request.EntraClientId,
-            request.EnhancedAudit,
             request.AllowedUserObjectIds), AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
@@ -336,7 +335,6 @@ public static class AdminEndpoints
             request.AllowedTools,
             request.AllowedTenants,
             request.EntraClientId,
-            request.EnhancedAudit,
             request.AllowedUserObjectIds), AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
@@ -420,7 +418,6 @@ public static class AdminEndpoints
             ParseStrings(agent.AllowedTenantsJson),
             agent.EntraClientId,
             agent.Status,
-            agent.EnhancedAudit,
             agent.KeyPrefix,
             allowedTools.Count(t => ToolCatalog.TryGet(t, out _)),
             delegated.OrderBy(p => p, StringComparer.Ordinal).ToArray(),

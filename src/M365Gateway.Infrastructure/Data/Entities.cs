@@ -39,7 +39,6 @@ public sealed class AgentEntity
     public required string KeyHash { get; set; }
     public required string KeyPrefix { get; set; }
     public AgentStatus Status { get; set; } = AgentStatus.Active;
-    public bool EnhancedAudit { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? LastUsedAt { get; set; }

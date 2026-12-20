@@ -223,7 +223,6 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
             allowedTools = new[] { "m365_user_profile" },
             allowedTenants = new[] { ToolCatalog.MockTenantId },
             entraClientId = TestGatewayFactory.TestClientId,
-            enhancedAudit = false,
         });
         Assert.Equal(HttpStatusCode.Created, oboAgent.StatusCode);
         await Expect("on-behalf-of user token for a registered agent", () => Bearer(EntraToken()), HttpStatusCode.Forbidden);

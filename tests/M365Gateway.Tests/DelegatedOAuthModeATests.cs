@@ -275,7 +275,6 @@ public sealed class DelegatedOAuthModeATests
             allowedTools = tools,
             allowedTenants = new[] { tenantId },
             entraClientId = (string?)null,
-            enhancedAudit = false,
         });
         var agentText = await agentResponse.Content.ReadAsStringAsync();
         Assert.True(agentResponse.StatusCode == HttpStatusCode.Created, agentText);

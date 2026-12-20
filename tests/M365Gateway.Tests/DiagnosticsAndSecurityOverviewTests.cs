@@ -449,7 +449,7 @@ public sealed class DiagnosticsAndSecurityOverviewTests
         var registry = scope.ServiceProvider.GetRequiredService<RegistryService>();
         var draft = new AgentDraft(
             "Rollback audit fixture", "Rollback fixture", "tests", "mcp-client",
-            connection.Id, policy.Id, ["m365_user_profile"], [connection.TenantId], null, false);
+            connection.Id, policy.Id, ["m365_user_profile"], [connection.TenantId], null);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => registry.CreateAgentAsync(draft, "fixture-admin", CancellationToken.None));
         db.ChangeTracker.Clear();

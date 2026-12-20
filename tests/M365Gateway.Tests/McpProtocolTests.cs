@@ -384,7 +384,6 @@ public sealed class McpProtocolTests
             policyId,
             allowedTools = new[] { "m365_user_profile" },
             allowedTenants = new[] { "11111111-1111-1111-1111-111111111111" },
-            enhancedAudit = false,
         });
         Assert.Equal(HttpStatusCode.Created, createAgent.StatusCode);
         using var agentJson = JsonDocument.Parse(await createAgent.Content.ReadAsStringAsync());

@@ -62,7 +62,7 @@ Creating an agent uses a six-step Fluent dialog instead of one long form:
    and guidance.
 4. **Tenant access & tools** — effective tenant/permissions context and tool selection with
    incompatible tools disabled and explained.
-5. **Policy & audit** — policy assignment, enhanced audit option, and policy/AI boundary copy.
+5. **Policy & audit** — policy assignment and policy/AI boundary copy.
 6. **Review & create** — grouped summary of profile, identity/authentication, policy/tools, and
    the one-time key notice before creation.
 

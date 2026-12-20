@@ -28,7 +28,7 @@ data, not the tables.
   [docs/architecture/FEATURE_INVENTORY.md](../architecture/FEATURE_INVENTORY.md) and the threat test
   matrix.
 - Documentation claims were cross-checked against code. Where they disagree, code wins and the
-  disagreement is recorded (for example `LastUsedAt`, `EnhancedAudit`, `PolicyOutcome.RequireApproval`).
+  disagreement is recorded (for example `LastUsedAt`, `PolicyOutcome.RequireApproval`).
 
 Status codes:
 
@@ -59,7 +59,7 @@ Scores rank work **within** a MoSCoW class. They never move a security Must down
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. Gateway foundation | 10 | 2 | 0 | 6 | 0 | 1 | 1 | 0 | 0 |
 | B. Authentication and identity | 19 | 2 | 2 | 1 | 1 | 3 | 10 | 0 | 0 |
-| C. Agent identity and registration | 10 | 1 | 0 | 3 | 2 | 0 | 4 | 0 | 0 |
+| C. Agent identity and registration | 10 | 2 | 0 | 3 | 1 | 0 | 4 | 0 | 0 |
 | D. MCP gateway | 11 | 4 | 0 | 2 | 0 | 0 | 5 | 0 | 0 |
 | E. Tool registry and routing | 10 | 1 | 1 | 3 | 0 | 0 | 5 | 0 | 0 |
 | F. Microsoft Graph integration | 10 | 1 | 0 | 2 | 0 | 0 | 7 | 0 | 0 |
@@ -78,7 +78,7 @@ Scores rank work **within** a MoSCoW class. They never move a security Must down
 | S. Open source and maintainability | 6 | 0 | 2 | 0 | 0 | 0 | 4 | 0 | 0 |
 | T. Differentiating features | 10 | 0 | 0 | 4 | 0 | 0 | 6 | 0 | 0 |
 | U. Explicitly out of scope | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 0 | 0 |
-| **Total** | **197** | **25** | **10** | **43** | **5** | **12** | **102** | **0** | **0** |
+| **Total** | **197** | **26** | **10** | **43** | **4** | **12** | **102** | **0** | **0** |
 
 
 ## Inventory by domain
@@ -128,7 +128,7 @@ Scores rank work **within** a MoSCoW class. They never move a security Must down
 |---|---|---|---|---|---:|---|---|---|---|
 | <a id="agw-agt-001"></a>AGW-AGT-001 | Agent registry lifecycle (create, disable, enable, revoke, rotate key) | V | Done | XS | 74 | Shipped | — | src/M365Gateway.Server/Endpoints/AdminEndpoints.cs; src/M365Gateway.Infrastructure/Admin/RegistryService.cs; AdminOnboardingTests.cs | Keep. |
 | <a id="agw-agt-002"></a>AGW-AGT-002 | Record agent last-used time | B | Should | XS | 57 | M1 | — | AgentEntity.LastUsedAt is returned by the admin API but never written anywhere in src/ | The console shows a field that is always empty; stale-agent detection depends on it. |
-| <a id="agw-agt-003"></a>AGW-AGT-003 | Remove or implement the EnhancedAudit flag | B | Could | XS | 38 | M1 | — | AgentEntity.EnhancedAudit is stored and editable but never read by the pipeline or audit service | A visible setting that does nothing misleads administrators. Remove it unless a concrete enhanced-audit behaviour is defined. |
+| <a id="agw-agt-003"></a>AGW-AGT-003 | Remove or implement the EnhancedAudit flag | V | Done | XS | 38 | M1 | — | Removed: migration RemoveAgentEnhancedAudit drops Agents.EnhancedAudit; tests/M365Gateway.Tests/ReadinessAndMigrationTests.cs (upgrade keeps agent rows) and tests/M365Gateway.Tests/AgentEnhancedAuditRemovalTests.cs (legacy field ignored) | A visible setting that does nothing misleads administrators. Removed; an older client that still sends enhancedAudit is accepted and the field is ignored (docs/API.md). |
 | <a id="agw-agt-004"></a>AGW-AGT-004 | Agent ownership bound to Entra objects (owner, backup owner) | P | Should | S | 59 | M6 | AGW-AUTH-017 | AgentEntity.Owner is free text | Ownership drives approvals routing, reviews and incident contact. |
 | <a id="agw-agt-005"></a>AGW-AGT-005 | Agent quotas (daily and monthly call budgets) | M | Should | S | 64 | M6 | — | src/M365Gateway.Infrastructure/RateLimiting/InMemoryRateLimiter.cs is per-minute only | Per-minute limits do not stop slow, sustained exfiltration. |
 | <a id="agw-agt-006"></a>AGW-AGT-006 | Agent labels, groups and trust tiers for policy targeting | M | Could | M | 53 | M8 | AGW-POL-003 | Policies attach one-per-agent only | Helps at 20+ agents; premature for current scale. |

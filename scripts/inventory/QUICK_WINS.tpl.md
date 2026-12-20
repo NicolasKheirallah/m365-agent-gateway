@@ -15,7 +15,7 @@ day 4.
 |---|---|---|
 | 1 | AGW-APR-002 self-approval block; AGW-APR-003 pending caps | Two guard clauses in `ApprovalService.cs` plus tests |
 | 2 | AGW-MCP-002 Origin validation; AGW-SEC-005 secret scanning; AGW-OSS-003 templates | Middleware for `/mcp`; workflow step |
-| 3 | AGW-AGT-002 write `LastUsedAt` (throttled to once a minute); AGW-AGT-003 remove `EnhancedAudit` from UI and API | Avoid a DB write per request |
+| 3 | AGW-AGT-002 write `LastUsedAt` (throttled to once a minute) | Avoid a DB write per request |
 | 4 | AGW-AUTH-001 admin home tenant | New setting + handler check + signed-fixture tests |
 | 5 | AGW-UX-004 shell rail; AGW-GRAPH-003 `client-request-id` | Screenshot refresh |
 

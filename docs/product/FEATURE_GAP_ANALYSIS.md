@@ -26,7 +26,7 @@ each links to its record in [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md). Securi
 
 - **Existing:** lifecycle create/disable/enable/revoke/rotate (AGT-001); per-agent allowed tools and tenants; one connection per agent (DEC-007).
 - **Missing:** emergency stop (AGT-009); ownership (AGT-004); quotas (AGT-005); labels/trust tiers (AGT-006); client config export and onboarding wizard (AGT-007, AGT-008).
-- **Debt:** `LastUsedAt` never written (AGT-002); unused `EnhancedAudit` (AGT-003).
+- **Debt:** `LastUsedAt` never written (AGT-002). The unused `EnhancedAudit` flag was removed (AGT-003).
 - **Security:** agent credentials are possession-only bearer keys (AUTH-005, AUTH-006).
 
 ## D. MCP gateway (MCP)

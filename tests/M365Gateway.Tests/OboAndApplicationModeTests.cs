@@ -168,7 +168,6 @@ public sealed class OboAndApplicationModeTests
             allowedTools = tools,
             allowedTenants = new[] { tenantId },
             entraClientId,
-            enhancedAudit = false,
         });
         var agentText = await agentResponse.Content.ReadAsStringAsync();
         Assert.True(agentResponse.StatusCode == HttpStatusCode.Created, agentText);

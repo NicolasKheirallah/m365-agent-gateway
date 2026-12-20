@@ -25,7 +25,6 @@ public sealed record AgentDraft(
     IReadOnlyList<string>? AllowedTools,
     IReadOnlyList<string>? AllowedTenants,
     string? EntraClientId,
-    bool EnhancedAudit,
     IReadOnlyList<string>? AllowedUserObjectIds = null);
 
 public sealed record AgentUpdateDraft(
@@ -37,7 +36,6 @@ public sealed record AgentUpdateDraft(
     IReadOnlyList<string>? AllowedTools,
     IReadOnlyList<string>? AllowedTenants,
     string? EntraClientId,
-    bool EnhancedAudit,
     IReadOnlyList<string>? AllowedUserObjectIds = null);
 
 public sealed record GatewayControlsDraft(bool Frozen, bool ReadOnly, IReadOnlyList<string> DisabledTools, int ExpectedVersion);
@@ -123,7 +121,6 @@ public sealed partial class RegistryService(
             KeyHash = AgentKeyService.HashKey(rawKey),
             KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey),
             Status = AgentStatus.Active,
-            EnhancedAudit = draft.EnhancedAudit,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -186,7 +183,6 @@ public sealed partial class RegistryService(
         var previousEntraClientId = agent.EntraClientId;
         var nextEntraClientId = NormalizeGuidNullable(draft.EntraClientId);
         agent.EntraClientId = nextEntraClientId;
-        agent.EnhancedAudit = draft.EnhancedAudit;
         agent.UpdatedAt = timeProvider.GetUtcNow();
         return await PersistWithAuditAsync(async () =>
             {

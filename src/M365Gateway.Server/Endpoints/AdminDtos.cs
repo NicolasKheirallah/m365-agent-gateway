@@ -15,7 +15,6 @@ public sealed class CreateAgentRequest
     public List<string>? AllowedTools { get; set; }
     public List<string>? AllowedTenants { get; set; }
     public string? EntraClientId { get; set; }
-    public bool EnhancedAudit { get; set; }
     public List<string>? AllowedUserObjectIds { get; set; }
 }
 
@@ -29,7 +28,6 @@ public sealed class UpdateAgentRequest
     public List<string>? AllowedTools { get; set; }
     public List<string>? AllowedTenants { get; set; }
     public string? EntraClientId { get; set; }
-    public bool EnhancedAudit { get; set; }
     public List<string>? AllowedUserObjectIds { get; set; }
 }
 
@@ -48,7 +46,6 @@ public sealed record AgentView(
     IReadOnlyList<string> AllowedTenants,
     string? EntraClientId,
     AgentStatus Status,
-    bool EnhancedAudit,
     string KeyPrefix,
     int ToolCount,
     IReadOnlyList<string> DelegatedPermissions,

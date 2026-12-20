@@ -100,7 +100,7 @@ Rules for every package:
 
 ### WP-9 Quick fixes bundle
 
-AGW-AGT-002 (write `LastUsedAt`, throttled), AGW-AGT-003 (remove EnhancedAudit), AGW-UX-004
+AGW-AGT-002 (write `LastUsedAt`, throttled), AGW-AGT-003 (EnhancedAudit removed), AGW-UX-004
 (full-height nav rail), AGW-SEC-005 (gitleaks in CI), AGW-OSS-003 (templates), AGW-SEC-012
 (pre-auth limiter), AGW-OPS-001 (build and run the container in CI, hit `/health/ready`).
 See [QUICK_WINS.md](../planning/QUICK_WINS.md).

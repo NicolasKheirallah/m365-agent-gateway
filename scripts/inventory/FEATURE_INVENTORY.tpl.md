@@ -20,8 +20,15 @@ data, not the tables.
   `pnpm --dir apps/admin-console test` → 25 passed. Playwright E2E, OPA, Helm and live-tenant runs
   were **not** re-run for this audit; their status comes from
   [docs/LIVE_VALIDATION.md](../LIVE_VALIDATION.md) and [GATES.md](../../GATES.md).
+- **Later backend hardening snapshot (2026-12-19):** subsequent scoped approvals/audit/roles,
+  agent-key lifecycle/CIDR, Data Protection key-ring certificate, global allowlist and concurrency
+  tests raised the backend suite to **147 passed (105 Security)** using the test-project command
+  with `-p:StaticWebAssetsEnabled=false`; the feature status rows below reflect the earlier
+  product audit and the newer controls are tracked in
+  [docs/architecture/FEATURE_INVENTORY.md](../architecture/FEATURE_INVENTORY.md) and the threat test
+  matrix.
 - Documentation claims were cross-checked against code. Where they disagree, code wins and the
-  disagreement is recorded (for example `LastUsedAt`, `EnhancedAudit`, `PolicyOutcome.RequireApproval`).
+  disagreement is recorded (for example `LastUsedAt`, `PolicyOutcome.RequireApproval`).
 
 Status codes:
 

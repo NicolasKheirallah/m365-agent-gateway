@@ -2,8 +2,11 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using M365Gateway.Core.Auth;
 using M365Gateway.Core.Policy;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Policy;
@@ -59,10 +62,11 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Equal(3, applied.Length);
+                Assert.Equal(4, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
                 Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
                 Assert.EndsWith("_M1EmergencyControlsAndAgentCredentials", applied[2]);
+                Assert.EndsWith("_RemoveAgentEnhancedAudit", applied[3]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -101,6 +105,103 @@ public sealed class ReadinessAndMigrationTests
                 command.CommandText = "PRAGMA journal_mode;";
                 Assert.Equal("wal", (await command.ExecuteScalarAsync())?.ToString()?.ToLowerInvariant());
                 await db.Database.CloseConnectionAsync();
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                if (File.Exists(dbPath + suffix)) File.Delete(dbPath + suffix);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Upgrading_an_existing_database_drops_enhanced_audit_and_keeps_other_agent_data()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"m365-upgrade-{Guid.NewGuid():N}.db");
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddDbContext<GatewayDbContext>(options =>
+                options.UseSqlite($"Data Source={dbPath};Pooling=False;Foreign Keys=True;Default Timeout=30"));
+            await using var provider = services.BuildServiceProvider();
+
+            // Stand at the schema an existing install has, holding an agent that set the removed flag.
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+                await db.GetService<IMigrator>().MigrateAsync("20261219183623_M1EmergencyControlsAndAgentCredentials");
+                db.Connections.Add(new ConnectionEntity
+                {
+                    Id = "conn_upgrade_fixture",
+                    Name = "Upgrade fixture connection",
+                    Provider = "mock",
+                    TenantId = "11111111-1111-4111-8111-111111111111",
+                    ClientId = "22222222-2222-4222-8222-222222222222",
+                    AuthenticationMode = AuthenticationMode.MockDelegated,
+                });
+                db.Policies.Add(new PolicyEntity
+                {
+                    Id = "pol_upgrade_fixture",
+                    Name = "Upgrade fixture policy",
+                    DocumentJson = "{}",
+                });
+                await db.SaveChangesAsync();
+
+                // Raw SQL: the current entity no longer maps EnhancedAudit, but the old column is still NOT NULL.
+                await db.Database.OpenConnectionAsync();
+                await using (var command = db.Database.GetDbConnection().CreateCommand())
+                {
+                    command.CommandText = """
+                        INSERT INTO Agents (Id, Name, Description, Owner, ClientType, ConnectionId, PolicyId,
+                            AllowedToolsJson, AllowedTenantsJson, AllowedUserObjectIdsJson, EntraClientId,
+                            KeyHash, KeyPrefix, Status, EnhancedAudit, CreatedAt, UpdatedAt, LastUsedAt, KeyRotatedAt)
+                        VALUES ('agt_upgrade_fixture', 'Upgrade fixture agent', '', 'tests', 'mcp-client',
+                            'conn_upgrade_fixture', 'pol_upgrade_fixture', '["m365_user_profile"]', '[]', '[]', NULL,
+                            'hash-upgrade-fixture', 'm365agt_upgr', 0, 1,
+                            '2026-12-19 10:00:00.0000000+00:00', '2026-12-19 10:00:00.0000000+00:00', NULL, NULL);
+                        """;
+                    await command.ExecuteNonQueryAsync();
+                }
+                await db.Database.CloseConnectionAsync();
+            }
+
+            // Upgrade exactly as startup does: versioned migrations, then WAL.
+            await GatewayDatabaseBootstrapper.MigrateAsync(provider);
+
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+                Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+                var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+                Assert.EndsWith("_RemoveAgentEnhancedAudit", applied[^1]);
+
+                await db.Database.OpenConnectionAsync();
+                await using (var command = db.Database.GetDbConnection().CreateCommand())
+                {
+                    command.CommandText = "PRAGMA table_info('Agents')";
+                    var columns = new HashSet<string>(StringComparer.Ordinal);
+                    await using (var reader = await command.ExecuteReaderAsync())
+                    {
+                        while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
+                    }
+                    Assert.DoesNotContain("EnhancedAudit", columns);
+                    Assert.Contains("KeyHash", columns);
+                }
+                await db.Database.CloseConnectionAsync();
+
+                var agent = await db.Agents.AsNoTracking().SingleAsync(a => a.Id == "agt_upgrade_fixture");
+                Assert.Equal("Upgrade fixture agent", agent.Name);
+                Assert.Equal("conn_upgrade_fixture", agent.ConnectionId);
+                Assert.Equal("pol_upgrade_fixture", agent.PolicyId);
+                Assert.Equal("[\"m365_user_profile\"]", agent.AllowedToolsJson);
+                Assert.Equal("hash-upgrade-fixture", agent.KeyHash);
+                Assert.Equal("m365agt_upgr", agent.KeyPrefix);
+                Assert.Equal(AgentStatus.Active, agent.Status);
+                Assert.Equal(1, await db.Connections.CountAsync(c => c.Id == "conn_upgrade_fixture"));
+                Assert.Equal(1, await db.Policies.CountAsync(p => p.Id == "pol_upgrade_fixture"));
             }
         }
         finally

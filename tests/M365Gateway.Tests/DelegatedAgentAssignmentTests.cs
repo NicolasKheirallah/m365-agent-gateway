@@ -149,7 +149,6 @@ public sealed class DelegatedAgentAssignmentTests
             ["allowedTools"] = view.GetProperty("allowedTools").EnumerateArray().Select(e => e.GetString()).ToArray(),
             ["allowedTenants"] = view.GetProperty("allowedTenants").EnumerateArray().Select(e => e.GetString()).ToArray(),
             ["entraClientId"] = null,
-            ["enhancedAudit"] = false,
         };
         if (allowedUserObjectIds is not null)
         {

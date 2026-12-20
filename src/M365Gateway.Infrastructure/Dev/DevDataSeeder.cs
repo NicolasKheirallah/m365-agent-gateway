@@ -210,7 +210,6 @@ public static class DevDataSeeder
         KeyHash = AgentKeyService.HashKey(rawKey),
         KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey),
         Status = AgentStatus.Active,
-        EnhancedAudit = false,
         CreatedAt = now,
         UpdatedAt = now,
     };

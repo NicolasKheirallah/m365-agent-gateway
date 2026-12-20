@@ -52,9 +52,6 @@ namespace M365Gateway.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("EnhancedAudit")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("EntraClientId")
                         .HasMaxLength(128)
                         .HasColumnType("TEXT");

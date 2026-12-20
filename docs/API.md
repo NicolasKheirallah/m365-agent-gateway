@@ -177,6 +177,8 @@ identity. A token carrying several scoped roles uses administrator > approver > 
 priority and receives only its highest role claim. The console stores its credential in
 `sessionStorage` only (cleared when the tab closes). The console shows each role only the views and actions its endpoints allow, and lands it on a view it can read. That is convenience only: the server enforces every row in the table.
 
+Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` switch was removed (AGW-AGT-003), so an older client that still sends it to `POST /agents` or `PUT /agents/{id}` is treated as if the property were absent: the request succeeds with the normal response (`201` or `200`), the value is discarded, and no response contains the field. Clients that read `enhancedAudit` from a response must stop doing so; see the CHANGELOG under Unreleased > Breaking. Policy documents are different and still reject unknown fields (see [Policy document](#policy-document-strict-json)).
+
 | Method & path | Purpose |
 |---|---|
 | `GET /session` | Caller identity and its effective admin role (`Gateway.Administrator`, `Gateway.Approver`, `Gateway.Auditor` or `Gateway.Operator`), environment, version. Every admin role may read it; agent keys, delegated sessions and tokens without an admin role are refused. |
@@ -184,7 +186,7 @@ priority and receives only its highest role claim. The console stores its creden
 | `GET /agents` | Agent views (no raw keys) |
 | `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide behaviour) |
 | `GET /agents/{id}` | Agent detail |
-| `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding, enhanced-audit switch. Omitting `allowedUserObjectIds` keeps the stored list; an explicit `[]` clears it |
+| `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding. Omitting `allowedUserObjectIds` keeps the stored list; an explicit `[]` clears it |
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
 | `POST /agents/{id}/rotate-key` | Rotate and return new key once |
 | `GET /connections` | Connection views including credential-configured status and active agent count |

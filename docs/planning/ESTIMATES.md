@@ -25,7 +25,7 @@ not a measurement.
 
 | Milestone | Must | Should | Could | Items | Must+Should days | All planned days | Research | Backend | Frontend | Security | Testing | Docs | Deployment |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| M1 0.2.0 Secure foundation | 15 | 6 | 1 | 22 | 51.5 | 52.0 | 5.9 | 19.7 | 3.4 | 8.3 | 10.2 | 3.0 | 1.6 |
+| M1 0.2.0 Secure foundation | 15 | 6 | 0 | 21 | 51.5 | 51.5 | 5.9 | 19.5 | 3.2 | 8.3 | 10.1 | 3.0 | 1.6 |
 | M2 0.3.0 Graph core | 2 | 29 | 1 | 32 | 94.0 | 94.5 | 10.5 | 38.6 | 3.2 | 9.4 | 20.9 | 9.6 | 2.3 |
 | M3 0.4.0 Policy v2 | 1 | 10 | 2 | 13 | 57.0 | 64.5 | 3.6 | 23.2 | 7.5 | 5.9 | 11.0 | 10.0 | 3.2 |
 | M4 0.5.0 Console v2 | 2 | 13 | 4 | 19 | 96.0 | 102.5 | 9.9 | 16.9 | 47.9 | 4.0 | 18.6 | 5.1 | 0.0 |
@@ -34,7 +34,7 @@ not a measurement.
 | M7 0.8.0 Enterprise deployment | 0 | 16 | 4 | 20 | 105.0 | 118.0 | 8.2 | 39.4 | 3.0 | 13.1 | 26.5 | 9.9 | 17.8 |
 | M8 0.9.0 Differentiation | 0 | 0 | 19 | 19 | 0.0 | 145.0 | 16.7 | 59.2 | 17.8 | 12.0 | 28.5 | 9.8 | 0.9 |
 | M9 1.0.0 GA hardening | 2 | 2 | 2 | 6 | 31.0 | 61.0 | 5.3 | 9.4 | 15.5 | 8.7 | 11.0 | 4.5 | 6.5 |
-| **Total** | | | | **156** | **550.5** | **796.5** | **82.9** | **273.4** | **109.0** | **76.8** | **161.3** | **60.8** | **32.3** |
+| **Total** | | | | **155** | **550.5** | **796.0** | **82.9** | **273.2** | **108.9** | **76.8** | **161.1** | **60.8** | **32.3** |
 
 
 ## Delivery scenarios
@@ -50,7 +50,7 @@ scenario saves roughly a fifth, not half.
 | Must only | 103 | 6.5 months | 5.1 months | 2.7 months |
 | 1.0 scope (Must + Should in M1–M4) | 321 | 20.3 months | 15.9 months | 8.4 months |
 | Must + all Should | 551 | 35.0 months | 27.3 months | 14.4 months |
-| Everything planned (incl. Could) | 797 | 50.6 months | 39.4 months | 20.8 months |
+| Everything planned (incl. Could) | 796 | 50.5 months | 39.4 months | 20.8 months |
 
 The team-of-three figure assumes work can be parallelised. The identity critical path
 (AGW-AUTH-001 → AGW-SEC-001 → AGW-AUTH-017) is sequential, so M1 does not get three times faster.
@@ -98,7 +98,6 @@ sponsor funds a second track. This is recorded as DEC-012 in
 | [AGW-SEC-005](../product/FEATURE_INVENTORY.md#agw-sec-005) | Secret scanning in CI (gitleaks or equivalent) | Should | XS | 0.5 | M1 |
 | [AGW-UX-004](../product/FEATURE_INVENTORY.md#agw-ux-004) | Fix shell layout: full-height navigation rail | Should | XS | 0.5 | M1 |
 | [AGW-OSS-003](../product/FEATURE_INVENTORY.md#agw-oss-003) | Issue and pull-request templates | Should | XS | 0.5 | M1 |
-| [AGW-AGT-003](../product/FEATURE_INVENTORY.md#agw-agt-003) | Remove or implement the EnhancedAudit flag | Could | XS | 0.5 | M1 |
 | [AGW-SPO-003](../product/FEATURE_INVENTORY.md#agw-spo-003) | Sites.Selected for application mode | Must | M | 7 | M2 |
 | [AGW-TMO-003](../product/FEATURE_INVENTORY.md#agw-tmo-003) | Create mail draft (reversible alternative to send) | Should | S | 2 | M2 |
 | [AGW-TOOL-004](../product/FEATURE_INVENTORY.md#agw-tool-004) | Mark Microsoft 365 content in tool output as untrusted | Should | S | 2 | M2 |

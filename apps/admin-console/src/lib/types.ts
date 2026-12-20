@@ -107,7 +107,6 @@ export interface AgentView {
   allowedUserObjectIds: string[];
   entraClientId?: string | null;
   status: AgentStatus;
-  enhancedAudit: boolean;
   keyPrefix: string;
   toolCount: number;
   delegatedPermissions: string[];

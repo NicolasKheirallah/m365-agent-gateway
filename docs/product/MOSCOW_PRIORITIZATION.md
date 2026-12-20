@@ -1,6 +1,6 @@
 # MoSCoW prioritization
 
-**Date:** 2026-12-19 · **Baseline:** `0.1.0-alpha` at `aa1a6dc` · **Classified items:** Must: 22 · Should: 92 · Could: 42 · Won't: 14 · Shipped baseline: 27
+**Date:** 2026-12-19 · **Baseline:** `0.1.0-alpha` at `aa1a6dc` · **Classified items:** Must: 22 · Should: 92 · Could: 41 · Won't: 14 · Shipped baseline: 28
 
 Item details, evidence and scores live in [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md). This file is
 the decision view: what we build, in what order, and what we deliberately do not build.
@@ -242,7 +242,6 @@ and defers the rest.
 | [AGW-GRAPH-005](FEATURE_INVENTORY.md#agw-graph-005) | Graph JSON batching for multi-item reads | M | M | 40 | M8 | — | Only valuable once tools fan out. |
 | [AGW-POL-010](FEATURE_INVENTORY.md#agw-pol-010) | Parse-once policy cache keyed by policy version | M | XS | 40 | M3 | — | Cheap latency win. |
 | [AGW-DX-006](FEATURE_INVENTORY.md#agw-dx-006) | Dev container | M | S | 39 | M8 | — | Convenience. |
-| [AGW-AGT-003](FEATURE_INVENTORY.md#agw-agt-003) | Remove or implement the EnhancedAudit flag | B | XS | 38 | M1 | — | A visible setting that does nothing misleads administrators. Remove it unless a concrete enhanced-audit behaviour is defined. |
 | [AGW-UX-009](FEATURE_INVENTORY.md#agw-ux-009) | Reduced-motion coverage | P | XS | 35 | M4 | — | Cheap. |
 | [AGW-OSS-005](FEATURE_INVENTORY.md#agw-oss-005) | Consolidate verification scripts and regex-based doc checks | I | M | 34 | M3 | AGW-OSS-004 | Phrase-matching checks make honest edits expensive. |
 | [AGW-UX-010](FEATURE_INVENTORY.md#agw-ux-010) | Localization readiness (string extraction) | M | L | 33 | M9 | — | Matters for broad adoption, not for MVP. |
@@ -274,6 +273,7 @@ and defers the rest.
 |---|---|---|---|
 | [AGW-ADM-001](FEATURE_INVENTORY.md#agw-adm-001) | Ten-view Fluent admin console | V · Implemented and verified | apps/admin-console/src/pages/*; 25 Vitest + 13 Playwright |
 | [AGW-AGT-001](FEATURE_INVENTORY.md#agw-agt-001) | Agent registry lifecycle (create, disable, enable, revoke, rotate key) | V · Implemented and verified | src/M365Gateway.Server/Endpoints/AdminEndpoints.cs; src/M365Gateway.Infrastructure/Admin/RegistryService.cs; AdminOnboardingTests.cs |
+| [AGW-AGT-003](FEATURE_INVENTORY.md#agw-agt-003) | Remove or implement the EnhancedAudit flag | V · Implemented and verified | Removed: migration RemoveAgentEnhancedAudit drops Agents.EnhancedAudit; tests/M365Gateway.Tests/ReadinessAndMigrationTests.cs (upgrade keeps agent rows) and tests/M365Gateway.Tests/AgentEnhancedAuditRemovalTests.cs (legacy field ignored) |
 | [AGW-APR-001](FEATURE_INVENTORY.md#agw-apr-001) | Exact-binding, single-use, encrypted approvals | V · Implemented and verified | src/M365Gateway.Infrastructure/Approvals/ApprovalService.cs; AuditAndApprovalUnitTests.cs; McpProtocolTests.cs |
 | [AGW-AUTH-012](FEATURE_INVENTORY.md#agw-auth-012) | Local Entra JWT validation (signature, iss, aud, tid, azp, scp, roles) | V · Implemented and verified | src/M365Gateway.Infrastructure/Security/EntraTokenValidator.cs; tests/.../EntraTokenValidationTests.cs; docs/LIVE_VALIDATION.md |
 | [AGW-AUTH-013](FEATURE_INVENTORY.md#agw-auth-013) | Mode B On-Behalf-Of exchange | V · Implemented and verified | MsalConnectionTokenService.cs; OboAndApplicationModeTests.cs; live-validated 2026-12-19 |
