@@ -163,6 +163,17 @@ export interface ConnectionTestResponse {
   liveVerified: boolean;
   summary: string;
   errorCode?: string | null;
+  /** One entry per catalog tool (AGW-TOOL-005). Absent from responses that predate readiness. */
+  toolReadiness?: ToolReadinessEntry[];
+}
+
+export interface ToolReadinessEntry {
+  name: string;
+  status: string;
+  requiredPermissions: string[];
+  missingPermissions: string[];
+  reasonCode: string;
+  reason: string;
 }
 
 export interface ToolView {

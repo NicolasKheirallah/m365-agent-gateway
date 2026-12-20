@@ -1,6 +1,7 @@
 using System.Text.Json;
 using M365Gateway.Core.Auth;
 using M365Gateway.Infrastructure.Data;
+using M365Gateway.Infrastructure.Tools;
 
 namespace M365Gateway.Server.Endpoints;
 
@@ -109,12 +110,17 @@ public sealed record ConnectionView(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
+/// <summary>
+/// Result of the non-executing connection test. <see cref="ToolReadiness"/> lists every catalog tool once
+/// (AGW-TOOL-005). It never contains a token, secret or raw Microsoft Entra error text.
+/// </summary>
 public sealed record ConnectionTestResponse(
     string ConnectionId,
     string Status,
     bool LiveVerified,
     string Summary,
-    string? ErrorCode);
+    string? ErrorCode,
+    IReadOnlyList<ToolReadinessEntry> ToolReadiness);
 
 public sealed class ValidateToolRequest
 {

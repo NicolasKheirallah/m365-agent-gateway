@@ -504,48 +504,93 @@ public static class AdminEndpoints
         return Results.Ok(ToConnectionView(result.Value, configuration, activeCount));
     }
 
+    private const string OnBehalfOfConsentReason =
+        "On-Behalf-Of consent is granted per signed-in user. It cannot be known without a user token, and this test does not sign a user in.";
+    private const string DelegatedConsentReason =
+        "Delegated consent is granted per signed-in user. It cannot be known without that user's session, and this test does not use a session.";
+
+    /// <summary>
+    /// Non-executing connection test (AGW-TOOL-005). It acquires an application token at most once and
+    /// reads only the <c>roles</c> claim from it. It never calls Microsoft Graph and never returns or
+    /// stores the token. Every response lists readiness for each catalog tool.
+    /// </summary>
     private static async Task<IResult> TestConnection(
         string id,
         GatewayDbContext db,
         IConfiguration configuration,
         IApplicationTokenProvider applicationTokens,
         TimeProvider timeProvider,
+        ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (connection is null) return Error("connection_not_found", "Connection not found.", StatusCodes.Status404NotFound);
+        var mode = connection.AuthenticationMode;
         if (connection.Status != ConnectionStatus.Active)
         {
-            return Results.Ok(new ConnectionTestResponse(connection.Id, "disabled", false, "The connection is disabled.", null));
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "disabled", false, "The connection is disabled.", null,
+                ToolReadinessPreflight.Unverified(mode, ToolReadinessPreflight.ReasonConnectionDisabled, "The connection is disabled, so readiness was not checked.")));
         }
         if (connection.Provider == "mock")
         {
-            return Results.Ok(new ConnectionTestResponse(connection.Id, "synthetic_ok", false, "Mock provider is synthetic and ready. No Microsoft 365 call was made.", null));
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "synthetic_ok", false, "Mock provider is synthetic and ready. No Microsoft 365 call was made.", null,
+                ToolReadinessPreflight.Synthetic(mode)));
         }
-        if (connection.AuthenticationMode == AuthenticationMode.OnBehalfOf)
+        if (mode == AuthenticationMode.OnBehalfOf)
         {
-            return Results.Ok(new ConnectionTestResponse(connection.Id, "unverified", false, "On-Behalf-Of requires a signed-in user token and cannot be tested non-interactively. Use a registered MCP client with a validated Entra user access token.", null));
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "unverified", false, "On-Behalf-Of requires a signed-in user token and cannot be tested non-interactively. Use a registered MCP client with a validated Entra user access token.", null,
+                ToolReadinessPreflight.Unverified(mode, ToolReadinessPreflight.ReasonUserConsentNotVerifiable, OnBehalfOfConsentReason)));
         }
-        if (connection.AuthenticationMode != AuthenticationMode.Application)
+        if (mode != AuthenticationMode.Application)
         {
-            return Results.Ok(new ConnectionTestResponse(connection.Id, "unverified", false, "This authentication mode is not testable non-interactively.", null));
+            var reasonCode = mode == AuthenticationMode.Delegated
+                ? ToolReadinessPreflight.ReasonUserConsentNotVerifiable
+                : ToolReadinessPreflight.ReasonModeNotTestable;
+            var reason = mode == AuthenticationMode.Delegated
+                ? DelegatedConsentReason
+                : "This authentication mode cannot be tested non-interactively, so its readiness is unknown.";
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "unverified", false, "This authentication mode is not testable non-interactively.", null,
+                ToolReadinessPreflight.Unverified(mode, reasonCode, reason)));
         }
 
         var credential = configuration.GetSection($"Gateway:ConnectionCredentials:{connection.Id}").Get<ConnectionCredentialSettings>() ?? new ConnectionCredentialSettings();
         if (!credential.IsConfigured())
         {
-            return Results.Ok(new ConnectionTestResponse(connection.Id, "unconfigured", false, "No server-side client credential is configured for this connection.", "credential_not_configured"));
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "unconfigured", false, "No server-side client credential is configured for this connection.", "credential_not_configured",
+                ToolReadinessPreflight.Unverified(mode, ToolReadinessPreflight.ReasonCredentialNotConfigured, "No server-side client credential is configured, so no token was requested.")));
         }
         var fileFinding = BuildCredentialFileFinding(connection.Name, credential, timeProvider.GetUtcNow());
         if (fileFinding is not null && !fileFinding.Code.EndsWith("_expiring", StringComparison.Ordinal))
         {
-            return Results.Ok(new ConnectionTestResponse(connection.Id, "failed", false, fileFinding.Description, fileFinding.Code));
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "failed", false, fileFinding.Description, fileFinding.Code,
+                ToolReadinessPreflight.Unverified(mode, fileFinding.Code, fileFinding.Description)));
         }
 
-        var test = await applicationTokens.AcquireAsync(connection.Id, ["Sites.Read.All"], ct);
-        return test.Success
-            ? Results.Ok(new ConnectionTestResponse(connection.Id, "token_acquired", false, "An Entra application token was acquired. No Microsoft Graph call was made; verify tenant app-role consent and run a read-only tool through a registered agent.", null))
-            : Results.Ok(new ConnectionTestResponse(connection.Id, "failed", false, test.SafeMessage, test.ErrorCode));
+        TokenAcquisitionResult test;
+        try
+        {
+            test = await applicationTokens.AcquireAsync(connection.Id, ToolReadinessPreflight.ApplicationPermissionsToRequest(), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The raw exception text may carry provider detail, so only its type is logged and nothing is returned.
+            loggerFactory.CreateLogger(nameof(AdminEndpoints)).LogWarning("Application token preflight failed for connection {ConnectionId} ({ErrorType}).", connection.Id, ex.GetType().Name);
+            test = new TokenAcquisitionResult(false, null, "token_acquisition_failed", "The application token could not be acquired.");
+        }
+
+        if (!test.Success || test.Credential is null)
+        {
+            var failureCode = string.IsNullOrWhiteSpace(test.ErrorCode) ? "token_acquisition_failed" : test.ErrorCode;
+            return Results.Ok(new ConnectionTestResponse(connection.Id, "failed", false, test.SafeMessage, test.ErrorCode,
+                ToolReadinessPreflight.Unverified(mode, failureCode, test.SafeMessage)));
+        }
+
+        var readiness = ToolReadinessPreflight.FromApplicationRoles(test.Credential.GrantedRoles);
+        var ready = readiness.Count(entry => entry.Status == ToolReadinessPreflight.StatusReady);
+        var missing = readiness.Count(entry => entry.Status == ToolReadinessPreflight.StatusMissingPermission);
+        return Results.Ok(new ConnectionTestResponse(connection.Id, "token_acquired", false,
+            $"An Entra application token was acquired and its app roles were read: {ready} catalog tool(s) ready, {missing} missing an application permission. No Microsoft Graph call was made; run a read-only tool through a registered agent to check end to end.",
+            null, readiness));
     }
 
     private static ConnectionView ToConnectionView(ConnectionEntity c, IConfiguration configuration, int activeAgents)

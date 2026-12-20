@@ -202,6 +202,14 @@ Consequences to plan for:
   `Kind` and configure the matching secret/certificate/assertion or managed identity. The admin API
   only reports configured/not configured and never returns the credential. Rotate by updating
   configuration out of band and restarting/reloading; there is no UI credential-entry flow.
+- **Check tool readiness before the first agent call.** On an application connection, run the connection
+  test (Connections page, "Test configuration", or `POST /api/admin/connections/{id}/test`). Its
+  `toolReadiness` lists each catalog tool with `ready`, `missing_permission` (naming the missing application
+  permission), `unknown` or `not_supported`; see docs/API.md, "Connection test and tool readiness". For each
+  `missing_permission` tool, grant admin consent for that app role in Microsoft Entra, then run the test again.
+  The test requests one app-only token, reads its `roles` claim and makes no Graph call. It does not change consent.
+  Delegated and On-Behalf-Of tools stay `unknown` because their consent is per user. Check those with a read-only
+  tool run through a registered agent. A passing test does not prove that Conditional Access or a Graph call will succeed.
 - Data Protection keys are persisted to `<DataDirectory>/keys`. Restrict directory permissions;
   losing or exposing this key ring affects encrypted approval arguments and Mode A delegated session
   caches.

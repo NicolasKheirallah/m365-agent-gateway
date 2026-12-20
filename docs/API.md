@@ -221,7 +221,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `POST /connections` | Create explicit Graph connection (`onBehalfOf`, `application`, or `delegated` only when delegated OAuth is enabled with an absolute redirect URI) |
 | `PUT /connections/{id}` | Update display name/description/tenant name only |
 | `POST /connections/{id}/disable` / `enable` | Change connection status |
-| `POST /connections/{id}/test` | Non-executing configuration test (mock synthetic-ok, OBO unverified, application credential check/token acquisition; no Graph call) |
+| `POST /connections/{id}/test` | Non-executing configuration test (mock synthetic-ok, OBO unverified, application credential check/token acquisition; no Graph call). Adds `toolReadiness` per catalog tool; see [Connection test and tool readiness](#connection-test-and-tool-readiness) |
 | `GET /tools` | Reviewed catalog with schemas, risk, permissions, auth modes |
 | `POST /tools/{name}/validate` | Validate arguments against the input schema only; never executes |
 | `GET /policies` | Policy views with document, version, warnings, assigned agent count |
@@ -361,6 +361,47 @@ UTC) by every agent response, including the one returned by `POST /agents` and `
   limit applies to them. Rotating such an agent gives it a per-key expiry.
 - **Security findings** (`GET /security`, active agents only): `agent_key_expiring_soon` (low) for a key that
   expires within 14 days, and `agent_key_expired` (medium) for a key that has already expired.
+
+### Connection test and tool readiness
+
+`POST /api/admin/connections/{id}/test` checks configuration and, for application connections, the app roles in
+the app-only token. It never executes a tool and never calls Microsoft Graph. It keeps the existing fields
+(`connectionId`, `status`, `liveVerified` which is always `false`, `summary`, `errorCode`) and adds `toolReadiness`:
+one entry per catalog tool, sorted by name.
+
+Each entry has `name`, `status`, `requiredPermissions` (what the tool declares for the connection's mode),
+`missingPermissions`, `reasonCode` and `reason`. The `status` values are:
+
+| `status` | Meaning |
+|---|---|
+| `ready` | Application connection. The token's `roles` claim carries every application permission the tool declares. |
+| `missing_permission` | Application connection. At least one declared application permission is not in the token. `missingPermissions` names it; `reasonCode` is `insufficient_application_permissions`. Grant admin consent in Microsoft Entra, then test again. |
+| `unknown` | This test cannot determine readiness. `reasonCode` says why. |
+| `synthetic` | Mock connection. Permissions are simulated, and no Microsoft 365 permission was checked. |
+| `not_supported` | The tool has no contract for this connection's authentication mode, so no permission can make it ready here. Delegated-only tools on an application connection are reported this way, not as missing consent. |
+
+`unknown` entries carry one of these `reasonCode` values, or the safe token error code from `errorCode`:
+`user_consent_not_verifiable`, `connection_disabled`, `credential_not_configured`, `credential_file_unavailable`,
+`mode_not_testable`, `no_application_permission_contract`, or a token failure code such as `consent_required` or
+`token_acquisition_failed`.
+
+What the test does per mode:
+
+- **Application.** One app-only token is requested for Graph's `.default` scope. Only its `roles` claim is read. The token
+  is never returned, logged or stored, and the response never contains it or the client secret. A ready tool has every
+  application permission it declares in the token. Role names match case-insensitively, as the execution pipeline matches them.
+- **Delegated and On-Behalf-Of.** No token is requested. Consent in these modes is granted per signed-in user, so
+  readiness cannot be known without that user's token. Every supported tool is `unknown` with
+  `user_consent_not_verifiable`. No tool is reported `ready` here.
+- **Mock.** Every tool the mock mode supports is `synthetic`.
+- **Disabled.** Supported tools are `unknown` with `connection_disabled`. No token is requested.
+- **Token failure.** `status` is `failed` with the safe `errorCode` and `summary`. Every application tool is `unknown`
+  with that code. A failure the gateway does not classify reports `token_acquisition_failed` and the generic
+  message. The provider's raw error text is never returned.
+
+A granted app role is not proof that Conditional Access, a resource-specific policy or a Graph call will succeed. This
+test is configuration and consent readiness only. Live verification stays `false`. An end-to-end check still needs a
+read-only tool run through a registered agent.
 
 ## Health endpoints
 

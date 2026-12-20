@@ -13,6 +13,12 @@ import {
   MessageBar,
   MessageBarBody,
   Option,
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
   Textarea,
 } from '@fluentui/react-components';
 import {
@@ -36,7 +42,8 @@ import { ContextBar, CopyButton, InfoDisclosure, TableSkeleton } from '../compon
 import { apiGet, apiPost, apiPut, errorMessage } from '../lib/api';
 import { authModeLabel, formatDateTime, sentenceCase } from '../lib/format';
 import { useAsync, useRefreshEvent } from '../lib/hooks';
-import type { AuthMode, ConnectionTestResponse, ConnectionView } from '../lib/types';
+import { toolReadinessCounts, toolReadinessLabel, toolReadinessTone } from '../lib/toolReadiness';
+import type { AuthMode, ConnectionTestResponse, ConnectionView, ToolReadinessEntry } from '../lib/types';
 
 interface ConnectionForm {
   name: string;
@@ -626,17 +633,15 @@ function ConnectionDetail({
       </div>
 
       {testResult && (
-        <MessageBar
-          intent={testResult.status === 'failed' || testResult.status === 'unconfigured' ? 'warning' : testResult.status === 'token_acquired' ? 'success' : 'info'}
-          layout="multiline"
-          role="status"
-        >
+        <MessageBar intent={testResultIntent(testResult)} layout="multiline" role="status">
           <MessageBarBody>
             <strong>{sentenceCase(testResult.status)}</strong> — {testResult.summary}
             {testResult.errorCode ? ` (${testResult.errorCode})` : ''} {testResult.liveVerified ? 'Live verified.' : 'No live Microsoft 365 verification was performed.'}
           </MessageBarBody>
         </MessageBar>
       )}
+
+      {testResult?.toolReadiness && testResult.toolReadiness.length > 0 && <ToolReadinessTable entries={testResult.toolReadiness} />}
 
       <section className="detail-section">
         <h3 className="detail-section-title">Tenant &amp; authentication</h3>
@@ -750,13 +755,71 @@ function ConnectionDetail({
       <section className="detail-section">
         <h3 className="detail-section-title">Configuration test</h3>
         <p className="field-help">
-          Testing configuration checks credential readiness only. It does not call Microsoft Graph, execute a tool, acquire a delegated session, or write data. A configured credential is not proof that tenant consent or Conditional Access will allow a call.
+          Testing configuration checks credential readiness and, for application connections, the app roles in the app-only token. It does not call Microsoft Graph, execute a tool, acquire a delegated session, or write data. Delegated and On-Behalf-Of consent is per user and is reported as unknown. A granted role is not proof that Conditional Access will allow a call.
         </p>
         <p className="panel-footnote">
           Created {formatDateTime(connection.createdAt)} · Updated {formatDateTime(connection.updatedAt)} · {connection.isSynthetic ? 'Synthetic connection' : 'Live connection configuration'}
         </p>
       </section>
     </article>
+  );
+}
+
+/** A token that lacks a tool's application permission is a warning, even though the token itself was acquired. */
+function testResultIntent(result: ConnectionTestResponse): 'info' | 'success' | 'warning' {
+  if (result.status === 'failed' || result.status === 'unconfigured') return 'warning';
+  if (result.toolReadiness?.some((entry) => entry.status === 'missing_permission')) return 'warning';
+  return result.status === 'token_acquired' ? 'success' : 'info';
+}
+
+function ToolReadinessTable({ entries }: { entries: ToolReadinessEntry[] }) {
+  const counts = toolReadinessCounts(entries);
+  return (
+    <section className="detail-section" aria-labelledby="tool-readiness-heading">
+      <h3 id="tool-readiness-heading" className="detail-section-title">
+        Tool readiness
+      </h3>
+      <p className="field-help">
+        {counts.ready} ready, {counts.missing_permission} missing permission, {counts.unknown} unknown, {counts.synthetic} synthetic, {counts.not_supported} not supported for this mode.
+        Ready means the app-only token carries each application permission the tool declares. It is not a Graph call. Delegated and On-Behalf-Of consent is per signed-in user, so it stays unknown here.
+      </p>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Tool readiness table">
+        <Table className="data-table data-table-compact" size="small">
+          <TableHeader>
+            <TableRow>
+              <TableHeaderCell>Tool</TableHeaderCell>
+              <TableHeaderCell>Readiness</TableHeaderCell>
+              <TableHeaderCell>Permissions</TableHeaderCell>
+              <TableHeaderCell>Reason</TableHeaderCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {entries.map((entry) => (
+              <TableRow key={entry.name}>
+                <TableCell>
+                  <code>{entry.name}</code>
+                </TableCell>
+                <TableCell>
+                  <Badge appearance="tint" color={toolReadinessTone(entry.status)}>
+                    {toolReadinessLabel(entry.status)}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  {entry.status === 'not_supported' ? (
+                    <span className="muted">Not applicable</span>
+                  ) : (
+                    <PermissionChips permissions={entry.missingPermissions.length > 0 ? entry.missingPermissions : entry.requiredPermissions} />
+                  )}
+                </TableCell>
+                <TableCell>
+                  <span className="cell-secondary cell-wide">{entry.reason}</span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
   );
 }
 
