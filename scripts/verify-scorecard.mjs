@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { assert, fail, filesIn, read, root, walkFiles } from './lib/common.mjs';
+import { labelledCountsAgree } from './lib/doc-assertions.mjs';
 
 // G2.1: the scorecard is present, substantive, honest about readiness, tied to actual artifacts,
 // and records critical self-review fixes plus gaps. It does not replace executing other gates.
@@ -61,9 +62,10 @@ const screenshotCount = filesIn('docs/screenshots').filter((name) => name.endsWi
 require(researchCount === 9, `Expected 9 research briefs, found ${researchCount}`);
 require(adrCount >= 10, `Expected at least 10 ADRs, found ${adrCount}`);
 require(screenshotCount >= 13, `Expected at least 13 screenshots, found ${screenshotCount}`);
-require(text.includes(`**${researchCount}/${researchCount}** briefs`), `Scorecard research evidence count differs from actual (${researchCount})`);
-require(text.includes(`**${screenshotCount} PNGs**`), `Scorecard screenshot evidence count differs from actual (${screenshotCount})`);
-require(text.includes(`${adrCount} ADRs`), `Scorecard ADR count differs from actual (${adrCount})`);
+// AGW-OSS-005: each labelled count is read as a number and compared with the artifact count (every occurrence must agree).
+require(labelledCountsAgree(text, /\*\*(\d+)\/(\d+)\*\* briefs/g, researchCount, [1, 2]), `Scorecard research evidence count differs from actual (${researchCount})`);
+require(labelledCountsAgree(text, /\*\*(\d+) PNGs\*\*/g, screenshotCount, [1]), `Scorecard screenshot evidence count differs from actual (${screenshotCount})`);
+require(labelledCountsAgree(text, /\b(\d+) ADRs\b/g, adrCount, [1]), `Scorecard ADR count differs from actual (${adrCount})`);
 
 // Critical self-review and gaps must be recorded with the key findings.
 const fixes = [

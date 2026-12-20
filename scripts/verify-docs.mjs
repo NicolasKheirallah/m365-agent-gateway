@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, fail, filesIn, root, stripFencedCode, walkFiles } from './lib/common.mjs';
+import { exampleChecks, jsonCheckProblem } from './lib/doc-assertions.mjs';
 
 // G0.3: architecture/ADRs/feature/roadmap/threat docs exist, cover required topics honestly,
 // and links between repository Markdown files resolve.
@@ -35,17 +36,17 @@ const required = [
   ['docs/screenshots/README.md', 1000, [/01-overview-light/, /10-policy-simulation-dark/, /11-overview-mobile/]],
   ['deploy/README.md', 1200, [/static/i, /single replica|one replica/i, /Helm/]],
   ['.env.example', 500, [/Gateway__Admin__AllowBootstrapKey=false/, /Gateway__Entra__GatewayAudience/, /Gateway__ConnectionCredentials__/]],
-  ['examples/appsettings.Production.example.json', 300, [/"AllowBootstrapKey": false/, /"GatewayAudience"/]],
+  ['examples/appsettings.Production.example.json', 300, []],
   ['examples/mcp-client.http.example.json', 200, [/\/mcp/, /Authorization/, /Bearer/]],
-  ['examples/clients/claude-code.mcp.json', 150, [/"type": "http"/, /"url": "http:\/\/localhost:5080\/mcp"/, /M365_GATEWAY_AGENT_KEY/]],
+  ['examples/clients/claude-code.mcp.json', 150, [/M365_GATEWAY_AGENT_KEY/]],
   ['examples/clients/codex.config.toml', 150, [/\[mcp_servers\.m365-agent-gateway\]/, /bearer_token_env_var = "M365_GATEWAY_AGENT_KEY"/]],
-  ['examples/clients/opencode.json', 200, [/"type": "remote"/, /"oauth": false/, /\{env:M365_GATEWAY_AGENT_KEY\}/]],
+  ['examples/clients/opencode.json', 200, [/\{env:M365_GATEWAY_AGENT_KEY\}/]],
   ['examples/clients/hermes.config.yaml', 150, [/m365_servers:|mcp_servers:/, /\$\{M365_GATEWAY_AGENT_KEY\}/]],
   ['examples/clients/stdio-bridge.mcp.json', 150, [/apps\/mcp-stdio-bridge\/bridge\.mjs/, /M365_GATEWAY_URL/, /M365_GATEWAY_AGENT_KEY/]],
   ['apps/mcp-stdio-bridge/README.md', 1000, [/M365_GATEWAY_URL/, /M365_GATEWAY_AGENT_KEY/, /stdio/i, /Node/i]],
-  ['examples/policies/read-only-standard.json', 200, [/"schemaVersion": 1/, /"allowedTools"/]],
-  ['examples/policies/standard-with-approvals.json', 200, [/"schemaVersion": 1/, /"allowedTools"/]],
-  ['examples/policies/strict-internal.json', 200, [/"schemaVersion": 1/, /"allowedTools"/]],
+  ['examples/policies/read-only-standard.json', 200, []],
+  ['examples/policies/standard-with-approvals.json', 200, []],
+  ['examples/policies/strict-internal.json', 200, []],
 ];
 
 const issues = [];
@@ -62,6 +63,13 @@ for (const [file, minBytes, patterns] of required) {
     if (!pattern.test(text)) issues.push(`${file}: missing required topic/content matching ${pattern}`);
   }
   checkedFiles += 1;
+}
+
+// Example files whose required values are checked by parsed structure (AGW-OSS-005), not by spacing.
+for (const check of exampleChecks) {
+  if (!existsSync(path.join(root, check.file))) continue;
+  const problem = jsonCheckProblem(readFileSync(path.join(root, check.file), 'utf8'), check);
+  if (problem) issues.push(`${check.file}: ${problem}`);
 }
 
 // ADR set: ten records with standard sections.
