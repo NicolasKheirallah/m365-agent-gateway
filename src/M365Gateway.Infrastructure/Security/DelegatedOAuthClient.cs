@@ -316,7 +316,7 @@ public sealed class MsalDelegatedOAuthClient(
         switch (credentials.Kind)
         {
             case ConnectionCredentialKind.ClientSecret:
-                builder = builder.WithClientSecret(credentials.ClientSecret);
+                builder = builder.WithClientSecret(ResolveClientSecret(credentials));
                 break;
             case ConnectionCredentialKind.ClientCertificate:
                 builder = builder.WithCertificate(LoadCertificate(credentials));
@@ -337,6 +337,19 @@ public sealed class MsalDelegatedOAuthClient(
         var value = new ConnectionCredentialSettings();
         section.Bind(value);
         return value;
+    }
+
+    /// <summary>Resolves the secret for MSAL. A reference that cannot be read is reported as an MSAL configuration error, and nothing else is tried.</summary>
+    private static string ResolveClientSecret(ConnectionCredentialSettings credentials)
+    {
+        try
+        {
+            return credentials.ResolveClientSecret();
+        }
+        catch (ClientSecretReferenceException ex)
+        {
+            throw new MsalClientException(ex.Code, ex.Message);
+        }
     }
 
     private static X509Certificate2 LoadCertificate(ConnectionCredentialSettings credentials)

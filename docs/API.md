@@ -747,6 +747,15 @@ A granted app role is not proof that Conditional Access, a resource-specific pol
 test is configuration and consent readiness only. Live verification stays `false`. An end-to-end check still needs a
 read-only tool run through a registered agent.
 
+### Client secret references (AGW-AUTH-010)
+
+A Graph connection's client secret can be a reference (`env:NAME` or `file:/absolute/path`) set in server
+configuration, not a value. The admin API never returns it, and this change adds no request or response field.
+The connection test reports an unusable reference as a failed check with the finding code
+`secret_reference_unavailable`, `secret_reference_invalid`, `secret_store_not_supported` or
+`secret_source_ambiguous`. The message names the problem, not the value or the path. See docs/OPERATIONS.md,
+"Secrets and credential handling", for the forms and what is not covered.
+
 ### Agent owner and backup owner (AGW-AGT-004)
 
 An agent keeps its free-text `owner` and can also name its owner and a backup owner by Entra object ID.

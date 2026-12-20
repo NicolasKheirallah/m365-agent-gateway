@@ -1426,6 +1426,19 @@ public static class AdminEndpoints
                 {
                     return new FindingView("high", "credential_assertion_unreadable", $"Client assertion unreadable for '{safeName}'", "The configured client assertion could not be read as a base64url JSON payload. Token acquisition will fail closed.", "Have the credential sidecar write a fresh signed assertion JWT, then call the connection test.");
                 }
+            case ConnectionCredentialKind.ClientSecret:
+                if (string.IsNullOrWhiteSpace(credentials.ClientSecretReference)) return null;
+                try
+                {
+                    // Resolved only to learn whether it can be read now. The value is discarded here and never returned.
+                    _ = credentials.ResolveClientSecret();
+                    return null;
+                }
+                catch (ClientSecretReferenceException ex)
+                {
+                    return new FindingView("high", ex.Code, $"Client secret reference unusable for '{safeName}'", ex.Message,
+                        "Set the environment variable or file that the reference names, or use a supported reference form. Token acquisition fails closed until the secret resolves.");
+                }
             default:
                 return null;
         }

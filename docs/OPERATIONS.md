@@ -249,6 +249,18 @@ upgrade of a populated install.
   3. Run the connection test. `m365_list_sites` shows `not_supported`, because Microsoft documents that site search does not support Sites.Selected. `m365_get_site`, `m365_list_drives` and `m365_get_file_metadata` show `unknown` with `sites_selected_grants_unverified`, since the test cannot see per-site grants. Confirm with a read of a granted site.
   Consent only `Sites.Selected` to this app registration. For these tools the gateway requires only `Sites.Selected`, so a registration that also holds a tenant-wide SharePoint role, such as `Sites.Read.All` or `Files.Read.All`, could reach every site that role covers. The flag narrows what the gateway offers; it does not limit the token.
   The gateway does not check per-site grants before a call. A site without a grant should fail at Microsoft Graph, and a 403 becomes `permission_denied`. This has not been verified against a tenant. The gateway also does not restrict calls to a list of approved sites; that allowlist is not implemented. Delegated connections are not affected.
+- **Secret references (AGW-AUTH-010).** Instead of a literal `ClientSecret`, set
+  `Gateway:ConnectionCredentials:<connectionId>:ClientSecretReference` (with `Kind` `ClientSecret`) to
+  `env:NAME` to read an environment variable, or `file:/absolute/path` to read a file of at most 8 KB
+  (surrounding white space is removed). The secret is read when the connection's credential is first
+  built, so changing the variable or file takes effect after a restart, as with the literal value. A
+  reference that cannot be read fails closed (`secret_reference_unavailable`, `secret_reference_invalid`);
+  the connection test and the startup credential check report the same code and never the value. Set
+  either `ClientSecret` or the reference, not both (`secret_source_ambiguous`).
+  **Not covered:** Azure Key Vault, AWS or Google secret managers, and any other store. Those need a
+  cloud SDK package this build does not reference, so they are refused with `secret_store_not_supported`.
+  Use the platform's own mechanism to project a store secret into an environment variable or a file that is
+  readable only by the gateway process.
 - Data Protection keys are persisted to `<DataDirectory>/keys`. Restrict directory permissions;
   losing or exposing this key ring affects encrypted approval arguments and Mode A delegated session
   caches.

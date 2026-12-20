@@ -313,6 +313,13 @@ public sealed class ConnectionCredentialSettings
 {
     public ConnectionCredentialKind Kind { get; set; } = ConnectionCredentialKind.ClientSecret;
     public string? ClientSecret { get; set; }
+
+    /// <summary>
+    /// A reference to the client secret instead of its value (AGW-AUTH-010): <c>env:NAME</c> reads an environment variable,
+    /// <c>file:/absolute/path</c> reads a file when the credential is first built. Other stores are refused. Mutually
+    /// exclusive with <see cref="ClientSecret"/>. The reference itself is not secret; the value it names is.
+    /// </summary>
+    public string? ClientSecretReference { get; set; }
     public string? CertificatePath { get; set; }
     public string? CertificatePassword { get; set; }
     public string? ClientAssertionFile { get; set; }
@@ -321,9 +328,12 @@ public sealed class ConnectionCredentialSettings
     public override string ToString() =>
         $"ConnectionCredentialSettings(kind={Kind}, configured={IsConfigured()})";
 
+    /// <summary>The effective client secret: the literal value, or the value a reference names. Throws <see cref="ClientSecretReferenceException"/> when it cannot be read.</summary>
+    public string ResolveClientSecret() => ClientSecretReferences.Resolve(ClientSecret, ClientSecretReference);
+
     public bool IsConfigured() => Kind switch
     {
-        ConnectionCredentialKind.ClientSecret => !string.IsNullOrWhiteSpace(ClientSecret),
+        ConnectionCredentialKind.ClientSecret => !string.IsNullOrWhiteSpace(ClientSecret) || !string.IsNullOrWhiteSpace(ClientSecretReference),
         ConnectionCredentialKind.ClientCertificate => !string.IsNullOrWhiteSpace(CertificatePath),
         ConnectionCredentialKind.ClientAssertionFile => !string.IsNullOrWhiteSpace(ClientAssertionFile),
         ConnectionCredentialKind.ManagedIdentity => true,
