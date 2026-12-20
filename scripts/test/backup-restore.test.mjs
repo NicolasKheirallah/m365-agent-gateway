@@ -4,7 +4,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
   copyFileSync,
@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { timestampId, writeBackupPair } from '../lib/state-backup.mjs';
 
 const scriptsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const checkoutRoot = path.resolve(scriptsDir, '..');
@@ -391,4 +392,35 @@ test('the default migrations directory of this checkout recognises the shipped m
   const manifest = JSON.parse(readFileSync(path.join(bundleIn(s.out, 'gateway-'), 'backup-manifest.json'), 'utf8'));
   assert.deepEqual(manifest.migrationsApplied, SHIPPED);
   assert.deepEqual(manifest.migrationsUnknownToThisCheckout, []);
+});
+
+test('a key created after the ring is listed but before the snapshot is still copied (regression)', async () => {
+  const s = layout();
+  mkdirSync(s.dataDir, { recursive: true });
+  const keysDir = makeKeys(s.dataDir, 'SYNTHETIC-KEY-MARKER-EARLY');
+  const dbPath = path.join(s.dataDir, 'gateway.db');
+  createGatewayDb(dbPath, { notes: ['synthetic-before-late-key'] });
+  const lateKey = 'key-22222222-bbbb-4ccc-8ddd-000000000002.xml';
+  const id = `${timestampId()}-regression`;
+  const plan = {
+    dataDir: s.dataDir,
+    keysDir,
+    dbPath,
+    outRoot: s.out,
+    keyringRoot: s.keyOut,
+    dbBundle: path.join(s.out, `gateway-${id}`),
+    keyBundle: path.join(s.keyOut, `keyring-${id}`),
+    dbPartial: path.join(s.out, `gateway-${id}.partial`),
+    keyPartial: path.join(s.keyOut, `keyring-${id}.partial`),
+    knownIds: [...OLD],
+    pairId: randomUUID(),
+  };
+
+  // The late key exists before the snapshot is taken, so the snapshot may reference it.
+  await writeBackupPair(plan, {
+    beforeSnapshot: () => writeFileSync(path.join(keysDir, lateKey), keyXml('SYNTHETIC-KEY-MARKER-LATE')),
+  });
+
+  assert.ok(existsSync(path.join(plan.keyBundle, lateKey)), 'the key ring copy omits a key that existed before the snapshot');
+  assert.ok(existsSync(path.join(plan.keyBundle, KEY_NAME)));
 });

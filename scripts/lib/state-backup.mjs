@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { fail } from './common.mjs';
@@ -159,4 +159,90 @@ export async function fileProblem(file, expected, label) {
   if (info.size !== expected?.sizeBytes) return `${label} size does not match its manifest.`;
   if ((await sha256File(file)) !== expected.sha256) return `${label} checksum does not match its manifest; the backup may be damaged or altered.`;
   return null;
+}
+
+// Writes one database snapshot and one key ring copy, each in its own bundle with its own manifest.
+// plan: { dataDir, keysDir, dbPath, outRoot, keyringRoot, dbBundle, keyBundle, dbPartial, keyPartial, knownIds, pairId }.
+// The key ring is listed after the database snapshot, never before it.
+// hooks.beforeSnapshot runs once the output directories exist and before the database snapshot. Only tests pass hooks.
+export async function writeBackupPair(plan, hooks = {}) {
+  const { dataDir, keysDir, dbPath, outRoot, keyringRoot, dbBundle, keyBundle, dbPartial, keyPartial, knownIds, pairId } = plan;
+  for (const dir of [outRoot, keyringRoot]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  mkdirSync(dbPartial, { mode: 0o700 });
+  mkdirSync(keyPartial, { mode: 0o700 });
+  hooks.beforeSnapshot?.();
+
+  // 1. Database first: one read transaction, committed WAL frames included, uncommitted ones excluded.
+  // The source handle is read-write only so that, when this is the last connection, SQLite removes the
+  // -wal/-shm files it created on close. A read-only handle leaves empty sidecars behind. VACUUM INTO
+  // does not modify the source database.
+  const snapshot = path.join(dbPartial, DB_FILE);
+  const source = openDatabase(dbPath, { readOnly: false });
+  try {
+    source.prepare('VACUUM INTO ?').run(snapshot);
+  } finally {
+    source.close();
+  }
+  const copy = openDatabase(snapshot, { readOnly: true });
+  let integrity;
+  let applied;
+  let auditHead;
+  try {
+    integrity = integrityResult(copy);
+    applied = readMigrationHistory(copy);
+    auditHead = readAuditHead(copy);
+  } finally {
+    copy.close();
+  }
+  if (integrity !== 'ok') throw new Error(`snapshot failed integrity_check (${integrity})`);
+  const migrationsApplied = applied ?? [];
+  const unknownToThisCheckout = migrationsApplied.filter((migration) => !knownIds.includes(migration));
+  const snapshotBytes = statSync(snapshot).size;
+  const snapshotSha256 = await sha256File(snapshot);
+  writeNewJson(path.join(dbPartial, DB_MANIFEST), {
+    format: DB_FORMAT,
+    formatVersion: FORMAT_VERSION,
+    pairId,
+    createdAt: new Date().toISOString(),
+    file: { name: DB_FILE, sizeBytes: snapshotBytes, sha256: snapshotSha256 },
+    method: 'VACUUM INTO inside one read transaction; WAL and SHM sidecars are not copied',
+    integrityCheck: 'ok',
+    migrationHistoryPresent: applied !== null,
+    migrationsApplied,
+    migrationsUnknownToThisCheckout: unknownToThisCheckout,
+    auditHead,
+  });
+
+  // 2. Key ring second, copied as its own artifact with its own manifest. The ring is listed only now, after the
+  // snapshot: a key the snapshot references was created before the snapshot, so it is in this listing.
+  const { keyFiles, skipped: skippedKeyEntries } = listKeyRing(keysDir);
+  if (keyFiles.length === 0) {
+    throw new Error(`No key ring files (*.xml) in ${keysDir} after the database snapshot.`);
+  }
+  const keyEntries = [];
+  let certificateProtected = false;
+  for (const name of keyFiles) {
+    const bytes = readFileSync(path.join(keysDir, name));
+    if (isCertificateProtected(bytes)) certificateProtected = true;
+    writeFileSync(path.join(keyPartial, name), bytes, { flag: 'wx', mode: 0o600 });
+    keyEntries.push({ name, sizeBytes: bytes.length, sha256: sha256(bytes) });
+  }
+  writeNewJson(path.join(keyPartial, KEYRING_MANIFEST), {
+    format: KEYRING_FORMAT,
+    formatVersion: FORMAT_VERSION,
+    pairId,
+    createdAt: new Date().toISOString(),
+    certificateProtected,
+    files: keyEntries,
+    note: 'Contains Data Protection key material. A certificate-protected ring also needs the matching PKCS#12 file and password, which are not part of this backup.',
+  });
+
+  renameSync(dbPartial, dbBundle);
+  renameSync(keyPartial, keyBundle);
+
+  const excluded = [
+    ...skippedKeyEntries,
+    ...readdirSync(dataDir).filter((name) => name !== DB_FILE && name !== 'keys').sort(),
+  ];
+  return { snapshotBytes, snapshotSha256, migrationsApplied, unknownToThisCheckout, auditHead, keyEntries, certificateProtected, excluded };
 }

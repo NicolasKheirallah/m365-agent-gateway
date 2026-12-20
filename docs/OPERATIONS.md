@@ -67,8 +67,9 @@ from a checkout of the same version, on a host or helper container that can read
   pages that are still in `gateway.db-wal` are included, and uncommitted writes are not. Do not copy
   `gateway.db`, `-wal` or `-shm` by hand while the gateway can write: the main file alone can lack
   committed data.
-- **Key ring:** `keys/*.xml` is copied into a separate root (`--keyring-out`) with its own manifest.
-  Store that root with separate access control. It is key material.
+- **Key ring:** `keys/*.xml` is listed and copied into a separate root (`--keyring-out`) with its own manifest.
+  The listing happens after the database snapshot, so every key the snapshot references is included even if a key
+  was created while the backup ran. Store that root with separate access control. It is key material.
 - **Not copied:** `dev-admin-key`, `dev-agent-key` and `dev-readonly-agent-key` (local and demo
   bootstrap files), the PKCS#12 key-ring certificate and its password (keep these in your secret
   store), and any other file in the data directory.
