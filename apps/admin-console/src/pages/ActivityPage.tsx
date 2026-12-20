@@ -170,7 +170,9 @@ export function ActivityPage() {
     setExportStatus(undefined);
   };
 
-  const activeFilterCount = Object.entries(filters).filter(([, value]) => value !== 'all').length;
+  const activeFilterCount = Object.entries(filters).filter(([key, value]) =>
+    key === 'correlationId' ? Boolean(value?.trim()) : value !== 'all',
+  ).length;
   const page = audit.data;
   const total = page?.total ?? 0;
   const from = total === 0 ? 0 : offset + 1;

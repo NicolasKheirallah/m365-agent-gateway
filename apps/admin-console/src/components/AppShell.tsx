@@ -528,7 +528,8 @@ export function AppShell({ session, theme, onToggleTheme, onSignOut, sessionErro
               className="command-trigger"
               onClick={() => setPaletteOpen(true)}
               aria-haspopup="dialog"
-              aria-label={`Search ${isMac ? '⌘K' : 'Ctrl K'}`}
+              aria-label="Search"
+              aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
             >
               <Search24Regular aria-hidden="true" />
               <span className="command-trigger-label">Search</span>

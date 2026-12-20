@@ -15,7 +15,7 @@ RUN pnpm build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS server-build
 WORKDIR /src
-COPY Directory.Build.props Directory.Packages.props global.json ./
+COPY .editorconfig Directory.Build.props Directory.Packages.props global.json ./
 COPY src/M365Gateway.Core/M365Gateway.Core.csproj src/M365Gateway.Core/
 COPY src/M365Gateway.Infrastructure/M365Gateway.Infrastructure.csproj src/M365Gateway.Infrastructure/
 COPY src/M365Gateway.Server/M365Gateway.Server.csproj src/M365Gateway.Server/

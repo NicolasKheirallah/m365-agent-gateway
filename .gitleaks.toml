@@ -1,0 +1,22 @@
+title = "M365 Agent Gateway gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test fixtures and documentation examples (never real credentials)"
+paths = [
+  '''^tests/''',
+  '''^apps/admin-console/e2e/''',
+  '''^apps/admin-console/src/.*\.test\.tsx?$''',
+  '''^apps/mcp-stdio-bridge/.*\.test\.mjs$''',
+  '''^scripts/test/''',
+  '''^examples/''',
+  '''^docs/''',
+  '''^deploy/docker-compose\.demo\.yml$''',
+]
+regexes = [
+  '''m365(?:adm|agt|dlg)_(?:e2e|demo|fixture|test|synthetic)[A-Za-z0-9_-]*''',
+  '''fixture-[a-z0-9-]+''',
+  '''not_a_real_credential''',
+]

@@ -79,7 +79,7 @@ Recorded on 2026-12-19 in the authoring environment; exact command state is trac
 | Playwright (`pnpm --dir apps/admin-console exec playwright test`) | **13 passed**, 0 failed | One screenshot-capture spec + 11 admin console specs + 1 stdio bridge spec via official TypeScript `StdioClientTransport`; system Chrome |
 | Stdio bridge unit checks (`pnpm --dir apps/mcp-stdio-bridge test`) | **3 passed** (`node:test`) | Static source guards for credential/stdout hygiene, URL policy, and absence of client-side policy/persistence |
 | Axe WCAG 2 A/AA tags | **0 violations on 6 surfaces** (login, overview, agents, policies, approvals, security) | Automated only; not a complete WCAG conformance audit |
-| Screenshots | **13 PNGs** in [docs/screenshots/](docs/screenshots/README.md) | Built UI against isolated E2E gateway with synthetic fixture data |
+| Screenshots | **17 PNGs** in [docs/screenshots/](docs/screenshots/README.md) | 13 synthetic E2E captures + 4 live Microsoft 365 tenant captures |
 | `node scripts/verify-research.mjs` | **9/9** briefs passed source/status/structure checks | Does not validate live Microsoft behavior |
 | `node scripts/verify-docs.mjs` | Passed required docs/ADRs (11)/client examples/links/claim checks | Automated structure checks, not a human editorial audit |
 | `node scripts/verify-ui.mjs` | Bridge install/unit checks 3, typecheck, Vitest 25 across 7 files, Vite build with asset budgets (JS 789.7 KiB total / 232.9 KiB gzip / 548.1 KiB largest, CSS 42.8 KiB), Server Release build, Playwright 13 incl. real browser audit export download parsed for filename/metadata counts, 13 screenshots | No visual-regression baseline diff; no unit/E2E browser matrix beyond Chrome |

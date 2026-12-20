@@ -4348,7 +4348,8 @@ textarea.mono-input,
   .template-grid { grid-template-columns: 1fr; }
   .content { padding: var(--s4) var(--s3) var(--s7); }
   .page-title { font-size: var(--z5); line-height: var(--h5); }
-  .panel { padding: var(--s3); }
+  .panel { padding: var(--s3); min-width: 0; max-width: 100%; overflow-x: clip; }
+  .panel code { overflow-wrap: anywhere; word-break: break-word; }
   .table-panel { padding: 0; }
   .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric-card, .metric-card:nth-child(3) { border-right: var(--bd3); border-bottom: var(--bd3); }
