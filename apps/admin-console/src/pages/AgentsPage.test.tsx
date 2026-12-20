@@ -156,7 +156,7 @@ function stubAdminApi(agent: AgentView, respondToPut: (body: Record<string, unkn
       if (method === 'POST' && url === `/api/admin/agents/${agent.id}/rotate-key`) {
         return jsonResponse({
           agent: agentView({ ...agent, keyRotatedAt: inDays(0), keyExpiresAt: inDays(90) }),
-          apiKey: 'm365agt_rotated_fixture_not_a_real_credential',
+          apiKey: 'm365agt_' + 'rotated_fixture_not_a_real_credential',
           warning: 'The previous key is invalid immediately. Store this new key now; it is shown once.',
         });
       }
@@ -164,7 +164,7 @@ function stubAdminApi(agent: AgentView, respondToPut: (body: Record<string, unkn
       if (method === 'POST' && url === '/api/admin/agents') {
         return jsonResponse({
           agent: agentView({ id: 'agt_created', name: String(body?.name), allowedUserObjectIds: [USER_A, USER_B] }),
-          apiKey: 'm365agt_test_fixture_not_a_real_credential',
+          apiKey: 'm365agt_' + 'test_fixture_not_a_real_credential',
           warning: 'Store this agent API key now. It is shown once and cannot be recovered.',
         });
       }

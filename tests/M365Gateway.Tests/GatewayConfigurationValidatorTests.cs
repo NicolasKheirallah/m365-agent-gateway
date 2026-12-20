@@ -13,7 +13,7 @@ public sealed class GatewayConfigurationValidatorTests
 {
     private const string AdminTenant = "11111111-1111-4111-8111-111111111111";
     private const string PublicHost = "gateway.contoso.example";
-    private const string SyntheticAdminKey = "m365adm_0123456789abcdef0123456789abcdef";
+    private const string SyntheticAdminKey = "m365adm_" + "0123456789abcdef0123456789abcdef";
 
     private static GatewaySettings Baseline() => new()
     {

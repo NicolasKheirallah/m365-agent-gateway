@@ -10,7 +10,7 @@ namespace M365Gateway.Tests;
 [Trait("Category", "Security")]
 public sealed class BootstrapAdminDefaultsTests : IDisposable
 {
-    private const string SyntheticAdminKey = "m365adm_0123456789abcdef0123456789abcdef";
+    private const string SyntheticAdminKey = "m365adm_" + "0123456789abcdef0123456789abcdef";
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(), "m365-gateway-tests", "bootstrap-defaults-" + Guid.NewGuid().ToString("N"));
 

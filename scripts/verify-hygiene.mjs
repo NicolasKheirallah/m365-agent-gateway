@@ -53,7 +53,7 @@ for (const pattern of ['node_modules/', '.env', '.env.*', '.tools/', '/data/', '
 for (const required of ['src/M365Gateway.Infrastructure/Data/GatewayDbContext.cs', 'src/M365Gateway.Infrastructure/Data/Entities.cs']) {
   check(tracked.includes(required), `Source data model file must be tracked: ${required}`);
 }
-const ignoredPaths = ['.env', '.tools/opa', 'src/M365Gateway.Server/wwwroot/admin/index.html', 'src/M365Gateway.Server/data/gateway.db', 'apps/admin-console/node_modules', 'apps/admin-console/test-results'];
+const ignoredPaths = ['.env', '.tools/opa', 'src/M365Gateway.Server/wwwroot/admin/index.html', 'src/M365Gateway.Server/data/gateway.db', 'apps/admin-console/node_modules', 'apps/admin-console/test-results/'];
 for (const rel of ignoredPaths) {
   const result = spawnSync('git', ['check-ignore', '-q', '--no-index', rel], { cwd: root });
   check(result.status === 0, `git does not ignore sensitive/generated path: ${rel}`);
