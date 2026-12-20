@@ -422,6 +422,11 @@ on-behalf-of tokens.
 - **Each page is a separate read.** The stream does not hold a database read transaction open while a slow client downloads, so long exports do not block the gateway. Memory use is one page (`pageSize`, default 500).
 - **Filters are not stored.** Keep the filters with the saved cursor. A resume with different filters returns a different set of rows.
 
+## Admin API description
+
+- **The OpenAPI document is internal.** `GET /api/admin/openapi.json` describes every admin route and its request shape. Serve it only to administrators; do not publish it outside the organization, because it maps the full admin surface.
+- **It is generated from the running build,** so it matches the deployed version. Regenerate client code from the document of the version you deploy.
+
 ## Incident response (high level)
 
 1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.

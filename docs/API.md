@@ -221,6 +221,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /approvals/{id}` (decrypted arguments) | Yes | Yes | No (`403`) | No (`403`) |
 | `POST /approvals/{id}/approve` and `/reject` | Yes | Yes | No (`403`) | No (`403`) |
 | `GET /audit`, `/audit/export`, `/audit/export/stream`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
+| `GET /openapi.json` (generated OpenAPI document, AGW-DX-002) | Yes | No (`403`) | No (`403`) | No (`403`) |
 | `GET /controls` (emergency control state) | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
 | `GET /policy-changes`, `GET /policy-changes/{id}`, `POST /policy-changes/{id}/approve`, `/reject`, `/withdraw` (AGW-POL-004) | Yes | No (`403`) | No (`403`) |
@@ -272,6 +273,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /audit/export` | Bounded JSON export of audit metadata, newest first, at most 5,000 rows (`truncated` says whether more matched). Unchanged |
 | `GET /audit/export/stream` | Streaming NDJSON export, oldest first, resumable by cursor (AGW-OBS-007). See [Streaming audit export](#streaming-audit-export-agw-obs-007) |
 | `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
+| `GET /openapi.json` | OpenAPI 3 document for the `/api/admin` routes. Administrator only. See [OpenAPI document](#openapi-document-agw-dx-002) |
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |
 | `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections |
 | `GET /settings` | Read-only settings, metering disclosure, and `agentKeyLifetime` (default, minimum and effective maximum key lifetime in days, and the global `MaxAgeDays`) |
@@ -539,6 +541,12 @@ What the test does per mode:
 A granted app role is not proof that Conditional Access, a resource-specific policy or a Graph call will succeed. This
 test is configuration and consent readiness only. Live verification stays `false`. An end-to-end check still needs a
 read-only tool run through a registered agent.
+
+### OpenAPI document (AGW-DX-002)
+
+`GET /api/admin/openapi.json` returns an OpenAPI 3 document generated from the running gateway's `/api/admin` routes, with a path and operation for each route and method. It is served under the administrator policy (`Gateway.Administrator`, the same as the other administrator reads): anonymous requests get `401`, and other roles and agent keys get `403`.
+
+The document lists only `/api/admin` paths. It has no `example` or `examples` values and no credentials, and it does not describe its own route. It describes routes and request shapes, not the role each route accepts: use the role table above for that. Requests carry the same Bearer credential as the rest of the admin API.
 
 ## Health endpoints
 

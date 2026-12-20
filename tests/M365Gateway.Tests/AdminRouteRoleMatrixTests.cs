@@ -62,6 +62,7 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
         ["GET /api/admin/tools"] = AdministratorOnly,
         ["POST /api/admin/tools/{name}/validate"] = AdministratorOnly,
         ["GET /api/admin/policies"] = AdministratorOnly,
+        ["GET /api/admin/{documentName}.json"] = AdministratorOnly,
         ["POST /api/admin/policies"] = AdministratorOnly,
         ["GET /api/admin/policies/{id}"] = AdministratorOnly,
         ["GET /api/admin/policies/{id}/history"] = AdministratorOnly,

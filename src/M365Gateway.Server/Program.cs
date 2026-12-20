@@ -38,6 +38,7 @@ builder.Logging.AddJsonConsole(options =>
 builder.Services.AddGatewayInfrastructure(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddGatewayMcp();
+builder.Services.AddAdminOpenApi();
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));

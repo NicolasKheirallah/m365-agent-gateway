@@ -17,6 +17,7 @@ Microsoft.
 |---|---|---|---|
 | .NET / ASP.NET Core runtime | .NET 10 (SDK 10.0.203 in `global.json`) | MIT | Includes `M365Gateway.*`, `Microsoft.AspNetCore.Mvc.Testing` packages |
 | Entity Framework Core / Microsoft.Data.Sqlite | 10.0.16 | MIT | SQLite itself is public domain (courtesy notice retained) |
+| Microsoft.AspNetCore.OpenApi (with Microsoft.OpenApi 2.13.0) | 10.0.16 | MIT | Generates the admin OpenAPI document at `/api/admin/openapi.json` (AGW-DX-002) |
 | Microsoft.Identity.Client (MSAL.NET) | 4.94.0 | MIT | Token acquisition subject to Microsoft identity platform terms |
 | Microsoft.IdentityModel.JsonWebTokens / Protocols.OpenIdConnect | 8.25.0 | MIT | Token validation/metadata |
 | Microsoft.Graph | 6.13.0 | MIT | SDK license; Graph API use governed by Microsoft API terms |

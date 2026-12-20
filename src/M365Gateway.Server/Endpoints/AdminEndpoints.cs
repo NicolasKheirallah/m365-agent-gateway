@@ -25,9 +25,37 @@ public static class AdminEndpoints
 {
     private const string Version = "0.1.0-alpha";
 
+    /// <summary>Name of the generated admin OpenAPI document, served at <c>/api/admin/openapi.json</c> (AGW-DX-002).</summary>
+    public const string AdminOpenApiDocumentName = "openapi";
+
+    /// <summary>
+    /// Registers the admin OpenAPI document. It contains only the /api/admin paths, has no examples and carries no
+    /// credentials: it is a description of routes, roles are not listed, and it is served behind the admin policy.
+    /// </summary>
+    public static IServiceCollection AddAdminOpenApi(this IServiceCollection services)
+    {
+        services.AddOpenApi(AdminOpenApiDocumentName, options =>
+        {
+            options.AddDocumentTransformer((document, _, _) =>
+            {
+                document.Info.Title = "M365 Agent Gateway admin API";
+                document.Info.Version = Version;
+                document.Info.Description = "Administration API under /api/admin. Send an Entra administrator access token or the administrator bootstrap key as a Bearer credential. The roles that may call each route are listed in docs/API.md.";
+                foreach (var path in document.Paths.Keys.Where(key => !key.StartsWith("/api/admin", StringComparison.Ordinal)).ToList())
+                {
+                    document.Paths.Remove(path);
+                }
+                return Task.CompletedTask;
+            });
+        });
+        return services;
+    }
+
     public static IEndpointRouteBuilder MapAdminEndpoints(this IEndpointRouteBuilder app)
     {
         var admin = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.AdminPolicy);
+        // Administrator only, like the other admin reads. The group's policy applies to this route as well.
+        admin.MapOpenApi("/{documentName}.json");
         var auditRead = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.AuditReadPolicy);
         var approvalReaders = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApprovalMetadataReadPolicy);
         var approvers = app.MapGroup("/api/admin").RequireAuthorization(GatewayAuthenticationDefaults.ApproverPolicy);
