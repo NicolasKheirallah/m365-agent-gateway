@@ -19,6 +19,9 @@ installed on a Kubernetes cluster (none was available). See
 | [azure/main.bicep](azure/main.bicep) | Azure Container Apps reference with a managed identity, Key Vault and single-replica settings; not compiled or deployed (AGW-OPS-007) |
 | [azure/main.parameters.example.json](azure/main.parameters.example.json) | Placeholder parameters for the Azure reference (`REPLACE_*`) |
 | [azure/README.md](azure/README.md) | Azure runbook, open risks and what was not verified |
+| [observability/prometheus-alerts.yaml](observability/prometheus-alerts.yaml) | Six security alert rules on declared gateway metrics; thresholds are starting points (AGW-SEC-009) |
+| [observability/grafana-dashboard.json](observability/grafana-dashboard.json) | Security dashboard, ten panels on a Prometheus data source variable (AGW-OBS-006); not loaded into Grafana |
+| [observability/README.md](observability/README.md) | Metric mapping, label sources, assumptions and what was not executed |
 | [../examples/](../examples) | Production appsettings example, MCP client HTTP example, three seed-equivalent policy documents |
 | [../.env.example](../.env.example) | Annotated environment variable template with placeholders (never real secrets) |
 | [../.github/workflows/](../.github/workflows) | CI (`ci.yml`) and security (`security.yml`) workflows; Dependabot config at `.github/dependabot.yml` |

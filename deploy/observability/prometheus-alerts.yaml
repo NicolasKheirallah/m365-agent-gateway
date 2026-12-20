@@ -1,0 +1,83 @@
+# Alert rules for m365-agent-gateway security signals (AGW-SEC-009, AGW-OBS-006).
+#
+# Every expression uses only instruments declared in src/M365Gateway.Infrastructure/Observability/GatewayTelemetry.cs,
+# with the exported names given by the OpenTelemetry Prometheus naming convention: counters get a _total suffix,
+# dots become underscores, and the "ms" unit of gateway.tool.duration becomes _milliseconds. That mapping is an
+# assumption that this repository did not check against a running collector; see deploy/observability/README.md.
+#
+# The thresholds are starting points chosen for a single small gateway. They were not measured against any
+# production traffic and must be tuned per deployment. gateway.approval.transitions is declared in
+# GatewayTelemetry.cs but no code records it, so no rule here uses it.
+#
+# Load with any Prometheus-compatible rule loader (Prometheus, Grafana Mimir/Alerting, Azure Managed Prometheus).
+
+groups:
+  - name: m365-gateway-security
+    rules:
+      - alert: GatewayAuthFailureSpike
+        expr: sum by (category) (increase(gateway_auth_failures_total[10m])) > 25
+        for: 5m
+        labels:
+          severity: warning
+          area: security
+        annotations:
+          summary: "Authentication failures are spiking ({{ $labels.category }})"
+          description: "More than 25 caller authentication failures in 10 minutes for credential category {{ $labels.category }}. Check for leaked or expired agent keys, a misconfigured client, or credential guessing. Categories are listed in GatewayAuthenticationHandler.cs."
+          action: "Review audit events with reason codes for this category, confirm the source addresses, rotate affected agent keys if misuse is suspected."
+
+      - alert: GatewayAuthFailureRatioHigh
+        expr: |
+          sum(increase(gateway_auth_failures_total[15m]))
+            / clamp_min(sum(increase(gateway_tool_invocations_total[15m])) + sum(increase(gateway_auth_failures_total[15m])), 1) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          area: security
+        annotations:
+          summary: "Most requests are failing authentication"
+          description: "Authentication failures exceed half of all authenticated and failed attempts over 15 minutes. This points at a broken client rollout or an attack rather than normal use."
+          action: "Compare with the authentication failure dashboard panel by category and check recent agent key rotations."
+
+      - alert: GatewayDenialSpike
+        expr: sum(increase(gateway_tool_invocations_total{status="denied"}[10m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+          area: security
+        annotations:
+          summary: "Tool calls are being denied in bursts"
+          description: "More than 20 denied tool invocations in 10 minutes. The denied status covers policy denials and shutdown refusals; rate limits use the separate rate_limited status and are not counted here. The dashboard breaks denials down by tool."
+          action: "Look up the reason codes in audit events for the denied tool. Confirm that the policy did not change unexpectedly and that no agent is probing for tools it is not allowed to use."
+
+      - alert: GatewayPolicyDenyBurst
+        expr: sum(increase(gateway_policy_evaluations_total{outcome="deny"}[10m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+          area: security
+        annotations:
+          summary: "The policy engine is denying requests in bursts"
+          description: "More than 20 deny decisions from the configured policy engine in 10 minutes. A policy change or a misbehaving agent are the usual causes."
+          action: "Check the most recent policy revisions and the policy simulation for the agents involved."
+
+      - alert: GatewayApprovalRequestSurge
+        expr: sum(increase(gateway_tool_invocations_total{status="approval_required"}[15m])) > 30
+        for: 5m
+        labels:
+          severity: warning
+          area: security
+        annotations:
+          summary: "Unusually many tool calls are waiting for approval"
+          description: "More than 30 calls returned approval_required in 15 minutes. A spike can mean an agent is retrying a blocked write or that a policy now requires approval for a common action."
+          action: "Review the pending approvals list and the agents that produced them before approving anything. Approval is a human decision."
+
+      - alert: GatewayIndeterminateWrite
+        expr: sum(increase(gateway_tool_invocations_total{status="indeterminate"}[30m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          area: security
+        annotations:
+          summary: "A write has an indeterminate outcome"
+          description: "At least one tool invocation ended indeterminate: the gateway cannot tell whether the Microsoft 365 write happened. Retrying blindly can duplicate it."
+          action: "Use the approval reconciliation workflow (docs/API.md, AGW-APR-009) after checking the target system."

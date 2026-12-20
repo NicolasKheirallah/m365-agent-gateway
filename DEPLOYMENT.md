@@ -153,6 +153,15 @@ absence of secret values. [deploy/azure/README.md](deploy/azure/README.md) lists
 main ones: SQLite on Azure Files is not validated, the Key Vault bypass for Container Apps is unverified, and the
 registry `AcrPull` assignment is an operator step.
 
+## Security alerts and dashboard (AGW-SEC-009, AGW-OBS-006)
+
+[deploy/observability/](deploy/observability/) has six Prometheus alert rules (authentication-failure spikes, denial
+spikes, policy deny bursts, approval-request surges, indeterminate writes) and a Grafana dashboard. They use only
+instruments declared in `GatewayTelemetry.cs`, and they need `Gateway__Telemetry__OtlpEndpoint` set so the metrics
+leave the gateway. The thresholds are starting points, not measured values. `gateway.approval.transitions` is declared
+but never recorded, so no alert uses it. **Not executed:** no Prometheus, Grafana or alert firing was tested. The
+metric-name mapping from OpenTelemetry to Prometheus is an assumption; see the README there.
+
 ## First administrator access (important)
 
 The bootstrap administrator is **off by default** in every environment (`Gateway:Admin:AllowBootstrapKey`

@@ -502,6 +502,69 @@ const strippedBicep = bicepCode.replace(/'[^'\n]*'/g, "''");
 check(bicepBalance(strippedBicep, '{', '}') === 0 && bicepBalance(strippedBicep, '[', ']') === 0 && bicepBalance(strippedBicep, '(', ')') === 0, 'Azure reference Bicep braces, brackets and parentheses must balance', 'Azure reference syntax');
 check(/NOT EXECUTED/.test(bicep) && /Not executed/.test(azureReadme) && /not verified/i.test(azureReadme), 'Azure reference files must state that nothing was executed and what was not verified', 'Azure reference');
 
+// ------------------------------------------------------------------ Alerts and dashboard (AGW-SEC-009, AGW-OBS-006)
+// Every metric name and label value in the alert rules and dashboard must come from the code: the metric must be
+// an instrument declared in GatewayTelemetry.cs, and each label value must be one the gateway can emit.
+const telemetrySource = read('src/M365Gateway.Infrastructure/Observability/GatewayTelemetry.cs');
+const instruments = [...telemetrySource.matchAll(/Meter\.Create(Counter|Histogram)<\w+>\("([^"]+)"(?:[^)]*?unit: "([^"]+)")?/g)]
+  .map((match) => ({ kind: match[1], name: match[2], unit: match[3] }));
+const exportedMetrics = new Set();
+for (const instrument of instruments) {
+  let base = instrument.name.replace(/\./g, '_');
+  if (instrument.unit === 'ms') base += '_milliseconds';
+  if (instrument.kind === 'Counter') base += '_total';
+  exportedMetrics.add(base);
+  if (instrument.kind === 'Histogram') for (const suffix of ['_bucket', '_sum', '_count']) exportedMetrics.add(base + suffix);
+}
+check(instruments.length === 5, `GatewayTelemetry.cs should declare 5 instruments (found ${instruments.length})`, 'Alerts');
+const toolContracts = read('src/M365Gateway.Core/Tools/ToolContracts.cs');
+const statusBlock = toolContracts.slice(toolContracts.indexOf('class ToolResultStatuses'), toolContracts.indexOf('\n}', toolContracts.indexOf('class ToolResultStatuses')));
+const emittableStatuses = new Set([...statusBlock.matchAll(/const string \w+ = "([^"]+)";/g)].map((match) => match[1]));
+const policyModels = read('src/M365Gateway.Core/Policy/PolicyModels.cs');
+const policyEnum = policyModels.slice(policyModels.indexOf('enum PolicyOutcome'), policyModels.indexOf('}', policyModels.indexOf('enum PolicyOutcome')));
+const emittableOutcomes = new Set([...policyEnum.matchAll(/^\s+(\w+),?$/gm)].map((match) => match[1]).filter((name) => name !== 'enum').map((name) => name.toLowerCase()));
+const authHandler = read('src/M365Gateway.Server/Authentication/GatewayAuthenticationHandler.cs');
+const emittableCategories = new Set([...authHandler.matchAll(/RejectAsync\("[^"]*", "([^"]+)", "/g)].map((match) => match[1]));
+const alertDocument = yaml.parse(read('deploy/observability/prometheus-alerts.yaml'));
+const alertRules = (alertDocument?.groups ?? []).flatMap((group) => group.rules ?? []);
+const dashboard = readJson('deploy/observability/grafana-dashboard.json');
+const expressions = [
+  ...alertRules.map((rule) => ({ where: `alert ${rule.alert}`, expr: String(rule.expr ?? '') })),
+  ...(dashboard?.panels ?? []).flatMap((panel) => (panel.targets ?? []).map((target) => ({ where: `panel ${panel.title}`, expr: String(target.expr ?? '') }))),
+];
+check(alertRules.length >= 5, 'Alert rule file must define at least five rules', 'Alerts');
+for (const family of ['AuthFailure', 'Denial', 'Approval']) {
+  check(alertRules.some((rule) => String(rule.alert).includes(family)), `Alert rules must cover ${family} signals (AGW-SEC-009)`, 'Alerts');
+}
+for (const rule of alertRules) {
+  check(Boolean(rule.labels?.severity) && Boolean(rule.annotations?.summary) && Boolean(rule.annotations?.description), `Alert ${rule.alert} must have severity, summary and description`, 'Alerts');
+  check(typeof rule.expr === 'string' && rule.expr.trim().length > 0, `Alert ${rule.alert} must have an expression`, 'Alerts');
+}
+for (const { where, expr } of expressions) {
+  for (const metric of expr.match(/\bgateway_[a-z_]+\b/g) ?? []) {
+    check(exportedMetrics.has(metric), `${where} uses ${metric}, which is not an instrument in GatewayTelemetry.cs`, 'Alerts metrics');
+  }
+  for (const [, label, value] of expr.matchAll(/(\w+)="([^"]*)"/g)) {
+    if (label === 'status') check(emittableStatuses.has(value), `${where} selects status="${value}", which ToolResultStatuses does not define`, 'Alerts labels');
+    else if (label === 'outcome') check(emittableOutcomes.has(value), `${where} selects outcome="${value}", which PolicyOutcome does not produce`, 'Alerts labels');
+    else if (label === 'category') check(emittableCategories.has(value), `${where} selects category="${value}", which the authentication handler never reports`, 'Alerts labels');
+  }
+  const pairs = { '(': ')', '[': ']', '{': '}' };
+  const stack = [];
+  let balanced = true;
+  for (const char of expr.replace(/"[^"]*"/g, '""')) {
+    if (pairs[char]) stack.push(pairs[char]);
+    else if (Object.values(pairs).includes(char)) balanced = balanced && stack.pop() === char;
+  }
+  check(balanced && stack.length === 0, `${where} expression has unbalanced brackets`, 'Alerts syntax');
+  check(!/approval_transitions/.test(expr), `${where} must not use gateway.approval.transitions, which is never recorded`, 'Alerts metrics');
+}
+check((dashboard?.panels ?? []).length >= 8 && dashboard.panels.every((panel) => Array.isArray(panel.targets) && panel.targets.length > 0), 'Dashboard must have at least eight panels, each with at least one query', 'Dashboard');
+check(new Set((dashboard?.panels ?? []).map((panel) => panel.title)).size === (dashboard?.panels ?? []).length, 'Dashboard panel titles must be unique', 'Dashboard');
+check(dashboard?.templating?.list?.some((variable) => variable.name === 'datasource' && variable.type === 'datasource'), 'Dashboard must take its Prometheus data source as a variable', 'Dashboard');
+const panelJson = JSON.stringify(dashboard?.panels ?? []);
+check(panelJson.includes('"uid":"${datasource}"') && !/"uid":"(?!\$\{datasource\})/.test(panelJson), 'Dashboard panels must reference the data source variable, not a fixed UID', 'Dashboard');
+
 const totalChecks = checks.length;
 if (problems.length > 0) {
   console.error('Deployment asset verification failed:');
