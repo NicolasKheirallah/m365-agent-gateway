@@ -22,6 +22,15 @@ public sealed class WorkIqException(string code, string safeMessage) : Exception
 /// <summary>The answer from Work IQ <c>ask</c>. Its text is grounded in tenant data and is untrusted.</summary>
 public sealed record WorkIqAnswer(string Response, string? ConversationId, ToolContentTrust ContentTrust);
 
+/// <summary>One grounding result from Work IQ <c>retrieve</c>. Its markdown is untrusted tenant content.</summary>
+public sealed record WorkIqRetrievedItem(string Id, string Markdown, string? WebUrl);
+
+/// <summary>
+/// The results Work IQ <c>retrieve</c> returned with <c>contentProtection</c> exactly <c>allowed</c>, plus the number that
+/// were withheld. Learn does not define the other values, so anything else is withheld rather than treated as allowed.
+/// </summary>
+public sealed record WorkIqRetrievalResult(IReadOnlyList<WorkIqRetrievedItem> Results, int WithheldCount, ToolContentTrust ContentTrust);
+
 /// <summary>
 /// AGW-WIQ-001: a client for the Work IQ MCP server. The endpoint, the delegated scope, the <c>ask</c> tool and its
 /// result shape come from Microsoft Learn. The handshake (initialize, initialized, tools/call) and the required headers
@@ -80,6 +89,76 @@ public sealed class WorkIqMcpClient
             var conversationId = root.TryGetProperty("conversationId", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
             return new WorkIqAnswer(response.GetString()!, conversationId, ToolContentTrust.UntrustedTenantContent);
         }
+    }
+
+    /// <summary>
+    /// AGW-WIQ-004. Public preview in Learn. Needs both Gateway:WorkIq:Enabled and Gateway:WorkIqRetrieve:Enabled. Sends only
+    /// the documented query and an optional strategy (grounding or copilot). Results are filtered by contentProtection.
+    /// </summary>
+    public async Task<WorkIqRetrievalResult> RetrieveAsync(string query, string? strategy, CancellationToken cancellationToken)
+    {
+        RequireEnabled(PreviewFeature.WorkIq);
+        if (!PreviewFeatures.IsEnabled(_settings, PreviewFeature.WorkIqRetrieve))
+        {
+            throw new WorkIqException("workiq_retrieve_disabled", $"Work IQ retrieve is off. An administrator must set {PreviewFeatures.ConfigurationKey(PreviewFeature.WorkIqRetrieve)}.");
+        }
+        if (string.IsNullOrWhiteSpace(query) || query.Length > MaxQuestionCharacters)
+        {
+            throw new WorkIqException("workiq_validation_error", $"The query must be 1 to {MaxQuestionCharacters} characters.");
+        }
+        if (strategy is not (null or "grounding" or "copilot"))
+        {
+            throw new WorkIqException("workiq_validation_error", "The strategy must be grounding or copilot, or omitted.");
+        }
+
+        var arguments = strategy is null ? (object)new { query } : new { query, strategy };
+        var result = await CallToolAsync(WorkIqToolCatalog.Retrieve, arguments, cancellationToken);
+
+        if (!result.TryGetProperty("structuredContent", out var structured) || structured.ValueKind != JsonValueKind.Object
+            || !structured.TryGetProperty(RetrievalPayloadKey, out var payload) || payload.ValueKind != JsonValueKind.Object)
+        {
+            throw new WorkIqException("workiq_unexpected_shape", "Work IQ returned no retrieval payload in structuredContent.");
+        }
+        if (!payload.TryGetProperty("stoppedReason", out var stopped) || stopped.ValueKind != JsonValueKind.String || stopped.GetString() != "completed")
+        {
+            throw new WorkIqException("workiq_retrieval_incomplete", "Work IQ did not complete the retrieval, so no results are returned.");
+        }
+        if (!payload.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+        {
+            throw new WorkIqException("workiq_unexpected_shape", "Work IQ returned a retrieval payload without a results array.");
+        }
+
+        var kept = new List<WorkIqRetrievedItem>();
+        var withheld = 0;
+        foreach (var item in results.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object || !TryGetString(item, "id", out var id) || !TryGetString(item, "markdown", out var markdown))
+            {
+                withheld++;
+                continue;
+            }
+            if (!TryGetString(item, "contentProtection", out var protection) || protection != "allowed")
+            {
+                withheld++;
+                continue;
+            }
+            TryGetString(item, "webUrl", out var webUrl);
+            kept.Add(new WorkIqRetrievedItem(id!, markdown!, webUrl));
+        }
+        return new WorkIqRetrievalResult(kept, withheld, ToolContentTrust.UntrustedTenantContent);
+    }
+
+    private const string RetrievalPayloadKey = "application/vnd.ms-workiq.retrieval";
+
+    private static bool TryGetString(JsonElement element, string property, out string? value)
+    {
+        if (element.TryGetProperty(property, out var found) && found.ValueKind == JsonValueKind.String)
+        {
+            value = found.GetString();
+            return value is not null;
+        }
+        value = null;
+        return false;
     }
 
     private void RequireEnabled(PreviewFeature feature)

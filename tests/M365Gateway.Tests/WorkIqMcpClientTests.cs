@@ -211,6 +211,164 @@ public sealed class WorkIqMcpClientTests
 
     // ----- helpers ---------------------------------------------------------------------------------------------------
 
+    [Fact]
+    public async Task Retrieve_is_refused_while_its_own_preview_flag_is_off_even_when_the_client_is_on()
+    {
+        var handler = new ScriptedWorkIqHandler(_ => throw new InvalidOperationException("no request expected"));
+        var client = CreateClient(handler, EnabledSettings());
+
+        var error = await Assert.ThrowsAsync<WorkIqException>(() => client.RetrieveAsync("launch risks", null, CancellationToken.None));
+
+        Assert.Equal("workiq_retrieve_disabled", error.Code);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Retrieve_is_refused_while_the_client_flag_is_off_even_when_retrieve_is_on()
+    {
+        var handler = new ScriptedWorkIqHandler(_ => throw new InvalidOperationException("no request expected"));
+        var settings = new GatewaySettings();
+        settings.WorkIqRetrieve.Enabled = true;
+        var client = CreateClient(handler, settings);
+
+        var error = await Assert.ThrowsAsync<WorkIqException>(() => client.RetrieveAsync("launch risks", null, CancellationToken.None));
+
+        Assert.Equal("workiq_disabled", error.Code);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Retrieve_sends_the_query_and_only_the_documented_arguments()
+    {
+        var handler = new ScriptedWorkIqHandler(new RetrieveScript(Retrieval(("h1", "allowed", "Launch risk note."))));
+        var client = CreateClient(handler, RetrieveSettings());
+
+        await client.RetrieveAsync("latest launch risks", "copilot", CancellationToken.None);
+
+        var call = handler.Requests[2];
+        Assert.Equal("retrieve", call.Params.GetProperty("name").GetString());
+        var arguments = call.Params.GetProperty("arguments");
+        Assert.Equal("latest launch risks", arguments.GetProperty("query").GetString());
+        Assert.Equal("copilot", arguments.GetProperty("strategy").GetString());
+        Assert.Equal(2, arguments.EnumerateObject().Count());
+    }
+
+    [Fact]
+    public async Task Retrieve_omits_strategy_when_none_is_given_so_Learn_applies_its_default()
+    {
+        var handler = new ScriptedWorkIqHandler(new RetrieveScript(Retrieval(("h1", "allowed", "Note."))));
+        var client = CreateClient(handler, RetrieveSettings());
+
+        await client.RetrieveAsync("q", null, CancellationToken.None);
+
+        Assert.False(handler.Requests[2].Params.GetProperty("arguments").TryGetProperty("strategy", out _));
+    }
+
+    [Fact]
+    public async Task Retrieve_returns_only_results_whose_content_protection_is_exactly_allowed()
+    {
+        var handler = new ScriptedWorkIqHandler(new RetrieveScript(Retrieval(
+            ("h1", "allowed", "Kept."),
+            ("h2", "blocked", "Withheld."),
+            ("h3", "unrecognized-value", "Withheld."),
+            ("h4", null, "Withheld: no contentProtection."))));
+        var client = CreateClient(handler, RetrieveSettings());
+
+        var result = await client.RetrieveAsync("q", null, CancellationToken.None);
+
+        Assert.Equal(new[] { "h1" }, result.Results.Select(item => item.Id));
+        Assert.Equal(3, result.WithheldCount);
+        Assert.Equal(ToolContentTrust.UntrustedTenantContent, result.ContentTrust);
+    }
+
+    [Fact]
+    public async Task Retrieve_refuses_an_incomplete_retrieval_and_an_unknown_query_shape()
+    {
+        var failed = new ScriptedWorkIqHandler(new RetrieveScript(RetrievalStopped("error")));
+        var error = await Assert.ThrowsAsync<WorkIqException>(() => CreateClient(failed, RetrieveSettings()).RetrieveAsync("q", null, CancellationToken.None));
+        Assert.Equal("workiq_retrieval_incomplete", error.Code);
+
+        var missing = new ScriptedWorkIqHandler(new RetrieveScript(new { content = Array.Empty<object>(), isError = false }));
+        var shape = await Assert.ThrowsAsync<WorkIqException>(() => CreateClient(missing, RetrieveSettings()).RetrieveAsync("q", null, CancellationToken.None));
+        Assert.Equal("workiq_unexpected_shape", shape.Code);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Retrieve_refuses_an_empty_query(string query)
+    {
+        var handler = new ScriptedWorkIqHandler(_ => throw new InvalidOperationException("no request expected"));
+        var client = CreateClient(handler, RetrieveSettings());
+
+        var error = await Assert.ThrowsAsync<WorkIqException>(() => client.RetrieveAsync(query, null, CancellationToken.None));
+
+        Assert.Equal("workiq_validation_error", error.Code);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Retrieve_refuses_a_strategy_outside_the_documented_values()
+    {
+        var handler = new ScriptedWorkIqHandler(_ => throw new InvalidOperationException("no request expected"));
+        var client = CreateClient(handler, RetrieveSettings());
+
+        var error = await Assert.ThrowsAsync<WorkIqException>(() => client.RetrieveAsync("q", "everything", CancellationToken.None));
+
+        Assert.Equal("workiq_validation_error", error.Code);
+        Assert.Empty(handler.Requests);
+    }
+
+    private static GatewaySettings RetrieveSettings()
+    {
+        var settings = EnabledSettings();
+        settings.WorkIqRetrieve.Enabled = true;
+        return settings;
+    }
+
+    /// <summary>The documented structuredContent payload for a completed retrieve. Each tuple is (id, contentProtection, markdown).</summary>
+    private static object Retrieval(params (string Id, string? Protection, string Markdown)[] results) =>
+        RetrievalPayload(results, "completed");
+
+    /// <summary>A retrieve payload with no results and the given stoppedReason.</summary>
+    private static object RetrievalStopped(string stoppedReason) =>
+        RetrievalPayload(Array.Empty<(string Id, string? Protection, string Markdown)>(), stoppedReason);
+
+    private static object RetrievalPayload((string Id, string? Protection, string Markdown)[] results, string stoppedReason)
+    {
+        var items = results.Select(r => r.Protection is null
+            ? (object)new { id = r.Id, markdown = r.Markdown, webUrl = "https://contoso.sharepoint.com/x" }
+            : new { id = r.Id, markdown = r.Markdown, webUrl = "https://contoso.sharepoint.com/x", contentProtection = r.Protection }).ToArray();
+        return new
+        {
+            content = Array.Empty<object>(),
+            structuredContent = new Dictionary<string, object>
+            {
+                ["application/vnd.ms-workiq.retrieval"] = new { results = items, resultCount = items.Length, stoppedReason },
+            },
+            isError = false,
+        };
+    }
+
+    /// <summary>Answers the handshake, then returns the given tools/call result. Used for retrieve.</summary>
+    private sealed class RetrieveScript(object toolResult)
+    {
+        public HttpResponseMessage Respond(HttpRequestMessage request)
+        {
+            var body = request.Content is null ? string.Empty : request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body.Length == 0 ? "{}" : body);
+            var method = doc.RootElement.TryGetProperty("method", out var m) ? m.GetString() : null;
+            var id = doc.RootElement.TryGetProperty("id", out var i) ? i.GetInt32() : 0;
+            return method switch
+            {
+                "initialize" => Json(HttpStatusCode.OK, Rpc(id, Initialize())),
+                "notifications/initialized" => new HttpResponseMessage(HttpStatusCode.Accepted),
+                "tools/call" => Json(HttpStatusCode.OK, Rpc(id, toolResult)),
+                _ => throw new InvalidOperationException($"Unexpected method {method}"),
+            };
+        }
+    }
+
     private static GatewaySettings EnabledSettings()
     {
         var settings = new GatewaySettings();
@@ -263,6 +421,8 @@ public sealed class WorkIqMcpClientTests
         public ScriptedWorkIqHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) => _respond = respond;
 
         public ScriptedWorkIqHandler(AskAnswer answer) => _respond = answer.Respond;
+
+        public ScriptedWorkIqHandler(RetrieveScript script) => _respond = script.Respond;
 
         public List<Recorded> Requests { get; } = [];
 
