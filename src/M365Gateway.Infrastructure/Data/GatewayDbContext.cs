@@ -50,6 +50,8 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.Property(x => x.Id).HasMaxLength(64);
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.KeyHash).HasMaxLength(128);
+            e.Property(x => x.OwnerObjectId).HasMaxLength(36);
+            e.Property(x => x.BackupOwnerObjectId).HasMaxLength(36);
             e.Property(x => x.KeyPrefix).HasMaxLength(40);
             e.Property(x => x.EntraClientId).HasMaxLength(128);
             e.Property(x => x.AllowedUserObjectIdsJson).HasMaxLength(4000).HasDefaultValue("[]");

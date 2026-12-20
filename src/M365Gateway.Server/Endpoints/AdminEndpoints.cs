@@ -356,7 +356,9 @@ public static class AdminEndpoints
             request.AllowedUserObjectIds,
             request.KeyLifetimeDays,
             request.DailyCallQuota,
-            request.MonthlyCallQuota), AdminId(http), ct);
+            request.MonthlyCallQuota,
+            request.OwnerObjectId,
+            request.BackupOwnerObjectId), AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
             return Error(result.ErrorCode ?? "validation_failed", "The agent could not be created.", errors: result.Errors);
@@ -390,7 +392,9 @@ public static class AdminEndpoints
             request.EntraClientId,
             request.AllowedUserObjectIds,
             request.DailyCallQuota,
-            request.MonthlyCallQuota);
+            request.MonthlyCallQuota,
+            request.OwnerObjectId,
+            request.BackupOwnerObjectId);
         // Moving an agent to another policy changes what it may do, so with review on it waits for a different administrator.
         // Other agent fields do not change what a policy allows and are still applied at once.
         if (settings.Value.Policy.TwoPersonReview)
@@ -506,7 +510,9 @@ public static class AdminEndpoints
             ParseStrings(agent.AllowedUserObjectIdsJson),
             LiveVerified: false,
             DailyCallQuota: agent.DailyCallQuota,
-            MonthlyCallQuota: agent.MonthlyCallQuota);
+            MonthlyCallQuota: agent.MonthlyCallQuota,
+            OwnerObjectId: agent.OwnerObjectId,
+            BackupOwnerObjectId: agent.BackupOwnerObjectId);
     }
 
     // ---------------------------------------------------------------- Connections

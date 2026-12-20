@@ -30,10 +30,13 @@ public sealed record AgentDraft(
     IReadOnlyList<string>? AllowedUserObjectIds = null,
     int? KeyLifetimeDays = null,
     int? DailyCallQuota = null,
-    int? MonthlyCallQuota = null);
+    int? MonthlyCallQuota = null,
+    string? OwnerObjectId = null,
+    string? BackupOwnerObjectId = null);
 
 /// <summary>
 /// Quota fields are optional: null leaves the stored budget unchanged, zero removes it, and any other value sets it.
+/// Owner object IDs follow the same rule: null leaves the stored value, an empty string clears it.
 /// </summary>
 public sealed record AgentUpdateDraft(
     string Name,
@@ -46,7 +49,9 @@ public sealed record AgentUpdateDraft(
     string? EntraClientId,
     IReadOnlyList<string>? AllowedUserObjectIds = null,
     int? DailyCallQuota = null,
-    int? MonthlyCallQuota = null);
+    int? MonthlyCallQuota = null,
+    string? OwnerObjectId = null,
+    string? BackupOwnerObjectId = null);
 
 public sealed record GatewayControlsDraft(bool Frozen, bool ReadOnly, IReadOnlyList<string> DisabledTools, int ExpectedVersion);
 
@@ -130,6 +135,7 @@ public sealed partial class RegistryService(
         var keyLifetimeDays = ResolveKeyLifetime(draft.KeyLifetimeDays, errors);
         ValidateQuota("dailyCallQuota", draft.DailyCallQuota, errors);
         ValidateQuota("monthlyCallQuota", draft.MonthlyCallQuota, errors);
+        var (ownerObjectId, backupOwnerObjectId) = ResolveOwnerObjectIds(null, draft.OwnerObjectId, draft.BackupOwnerObjectId, errors);
         if (errors.Count > 0 || connection is null || policy is null) return RegistryResult<AgentSecret>.Fail([.. errors]);
 
         var now = timeProvider.GetUtcNow();
@@ -140,6 +146,8 @@ public sealed partial class RegistryService(
             Name = draft.Name.Trim(),
             Description = draft.Description?.Trim() ?? string.Empty,
             Owner = draft.Owner?.Trim() ?? string.Empty,
+            OwnerObjectId = ownerObjectId,
+            BackupOwnerObjectId = backupOwnerObjectId,
             ClientType = string.IsNullOrWhiteSpace(draft.ClientType) ? "mcp-client" : draft.ClientType.Trim(),
             ConnectionId = connection.Id,
             PolicyId = policy.Id,
@@ -204,8 +212,11 @@ public sealed partial class RegistryService(
         }
         ValidateQuota("dailyCallQuota", draft.DailyCallQuota, errors);
         ValidateQuota("monthlyCallQuota", draft.MonthlyCallQuota, errors);
+        var (ownerObjectId, backupOwnerObjectId) = ResolveOwnerObjectIds(agent, draft.OwnerObjectId, draft.BackupOwnerObjectId, errors);
         if (errors.Count > 0) return RegistryResult<AgentEntity>.Fail([.. errors]);
 
+        agent.OwnerObjectId = ownerObjectId;
+        agent.BackupOwnerObjectId = backupOwnerObjectId;
         agent.Name = draft.Name.Trim();
         agent.Description = draft.Description?.Trim() ?? string.Empty;
         agent.Owner = draft.Owner?.Trim() ?? string.Empty;
@@ -269,7 +280,36 @@ public sealed partial class RegistryService(
         {
             errors.Add("EntraClientId is already bound to another agent.");
         }
+        ResolveOwnerObjectIds(agent, draft.OwnerObjectId, draft.BackupOwnerObjectId, errors);
         return errors.Count > 0 ? RegistryResult<AgentEntity>.Fail([.. errors]) : RegistryResult<AgentEntity>.Ok(agent);
+    }
+
+    /// <summary>
+    /// Owner object IDs (AGW-AGT-004). A value is a GUID or empty. A null value keeps the stored ID on update (current is
+    /// the agent) and is unset on create (current is null). An empty value clears the ID. The backup needs an owner and
+    /// must differ from it. Nothing here grants a right; the IDs are recorded for ownership only.
+    /// </summary>
+    private static (string? Owner, string? Backup) ResolveOwnerObjectIds(AgentEntity? current, string? owner, string? backup, List<string> errors)
+    {
+        var ownerId = owner is null ? current?.OwnerObjectId : ValidateOwnerObjectId(owner, "OwnerObjectId", errors);
+        var backupId = backup is null ? current?.BackupOwnerObjectId : ValidateOwnerObjectId(backup, "BackupOwnerObjectId", errors);
+        if (backupId is not null)
+        {
+            if (ownerId is null) errors.Add("BackupOwnerObjectId requires OwnerObjectId to be set.");
+            else if (string.Equals(ownerId, backupId, StringComparison.OrdinalIgnoreCase)) errors.Add("BackupOwnerObjectId must differ from OwnerObjectId.");
+        }
+        return (ownerId, backupId);
+    }
+
+    private static string? ValidateOwnerObjectId(string value, string field, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (!Guid.TryParse(value.Trim(), out var guid) || guid == Guid.Empty)
+        {
+            errors.Add($"{field} must be a valid Entra object ID (GUID) when provided.");
+            return null;
+        }
+        return guid.ToString();
     }
 
     /// <summary>
@@ -280,6 +320,11 @@ public sealed partial class RegistryService(
     {
         var material = string.Join("\n", agent.Name, agent.Description, agent.Owner, agent.ClientType, agent.ConnectionId, agent.PolicyId,
             agent.Status.ToString(), agent.AllowedToolsJson, agent.AllowedTenantsJson, agent.AllowedUserObjectIdsJson, agent.EntraClientId ?? string.Empty);
+        // Owner object IDs join the digest only when set, so digests of agents without them are unchanged.
+        if (agent.OwnerObjectId is not null || agent.BackupOwnerObjectId is not null)
+        {
+            material += "\n" + (agent.OwnerObjectId ?? string.Empty) + "\n" + (agent.BackupOwnerObjectId ?? string.Empty);
+        }
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
     }
 

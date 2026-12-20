@@ -37,6 +37,10 @@ namespace M365Gateway.Infrastructure.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("[]");
 
+                    b.Property<string>("BackupOwnerObjectId")
+                        .HasMaxLength(36)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ClientType")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -88,6 +92,10 @@ namespace M365Gateway.Infrastructure.Migrations
 
                     b.Property<string>("Owner")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerObjectId")
+                        .HasMaxLength(36)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PolicyId")

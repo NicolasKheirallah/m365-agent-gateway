@@ -448,6 +448,19 @@ What operators should expect:
 
 Delegation and escalation of pending approvals (AGW-APR-007) are not implemented.
 
+## Agent owners (AGW-AGT-004)
+
+Each agent has a free-text `owner` and can also record an owner and a backup owner by Entra object ID. Use the
+object IDs when you need to know who to contact about an agent; they are optional and change nothing else.
+
+- Set `ownerObjectId` and `backupOwnerObjectId` through the admin API (`POST /api/admin/agents` or
+  `PUT /api/admin/agents/{id}`). The admin console has no field for them yet. Each must be a GUID from Entra. A backup
+  needs an owner and must differ from it.
+- Recording an owner grants that person nothing. Permissions come from gateway roles only, so review who holds the
+  approver and administrator roles separately from the agent's owner fields.
+- Existing agents keep their free-text owner and have both object IDs unset after the upgrade. Migration
+  `AddAgentOwnerObjectIds` adds two nullable columns and changes no other data.
+
 ## Call budgets (AGW-AGT-005)
 
 Use a budget to cap how much one agent can do in a UTC day or UTC month, for example to limit the reach of a

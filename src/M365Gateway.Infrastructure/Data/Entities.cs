@@ -37,6 +37,10 @@ public sealed class AgentEntity
     public required string Name { get; set; }
     public string Description { get; set; } = string.Empty;
     public string Owner { get; set; } = string.Empty;
+    /// <summary>Entra object ID (GUID) of the agent's owner (AGW-AGT-004). Optional. Grants no rights.</summary>
+    public string? OwnerObjectId { get; set; }
+    /// <summary>Entra object ID (GUID) of the backup owner (AGW-AGT-004). Optional; requires OwnerObjectId. Grants no rights.</summary>
+    public string? BackupOwnerObjectId { get; set; }
     public string ClientType { get; set; } = "mcp-client";
     public required string ConnectionId { get; set; }
     public required string PolicyId { get; set; }

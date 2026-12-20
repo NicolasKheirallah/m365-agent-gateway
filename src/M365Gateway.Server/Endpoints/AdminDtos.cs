@@ -26,6 +26,10 @@ public sealed class CreateAgentRequest
     public int? DailyCallQuota { get; set; }
     /// <summary>Optional call budget per UTC calendar month. Omitted or zero means no monthly limit (AGW-AGT-005).</summary>
     public int? MonthlyCallQuota { get; set; }
+    /// <summary>Optional Entra object ID of the owner (AGW-AGT-004). Omitted or null leaves it unset.</summary>
+    public string? OwnerObjectId { get; set; }
+    /// <summary>Optional Entra object ID of the backup owner (AGW-AGT-004). Requires OwnerObjectId.</summary>
+    public string? BackupOwnerObjectId { get; set; }
 }
 
 /// <summary>Optional body for rotate-key. An omitted body or lifetime uses the default lifetime.</summary>
@@ -49,6 +53,10 @@ public sealed class UpdateAgentRequest
     public int? DailyCallQuota { get; set; }
     /// <summary>Omitted leaves the monthly budget unchanged. Zero removes it (AGW-AGT-005).</summary>
     public int? MonthlyCallQuota { get; set; }
+    /// <summary>Omitted or null leaves the owner object ID unchanged; an empty string clears it (AGW-AGT-004).</summary>
+    public string? OwnerObjectId { get; set; }
+    /// <summary>Omitted or null leaves the backup owner object ID unchanged; an empty string clears it (AGW-AGT-004).</summary>
+    public string? BackupOwnerObjectId { get; set; }
 }
 
 public sealed record AgentView(
@@ -78,7 +86,9 @@ public sealed record AgentView(
     IReadOnlyList<string> AllowedUserObjectIds,
     bool LiveVerified,
     int? DailyCallQuota,
-    int? MonthlyCallQuota);
+    int? MonthlyCallQuota,
+    string? OwnerObjectId = null,
+    string? BackupOwnerObjectId = null);
 
 public sealed record AgentSecretResponse(AgentView Agent, string ApiKey, string Warning);
 

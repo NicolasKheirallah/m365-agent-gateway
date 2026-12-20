@@ -747,7 +747,25 @@ A granted app role is not proof that Conditional Access, a resource-specific pol
 test is configuration and consent readiness only. Live verification stays `false`. An end-to-end check still needs a
 read-only tool run through a registered agent.
 
-### Agent effective access (AGW-ADM-005, AGW-AGT-010)
+### Agent owner and backup owner (AGW-AGT-004)
+
+An agent keeps its free-text `owner` and can also name its owner and a backup owner by Entra object ID.
+The two object-ID fields are optional; the default is unset.
+
+- **Fields.** `ownerObjectId` and `backupOwnerObjectId` are Entra object IDs (GUIDs). They are accepted on
+  `POST /agents` and `PUT /agents/{id}` and returned on every agent response, as `null` when unset. A value is trimmed
+  and stored in canonical lower-case GUID form.
+- **Update rules.** On `PUT /agents/{id}` an omitted or `null` value leaves the stored ID unchanged, and an empty string
+  clears it. On `POST /agents` an omitted, `null` or empty value leaves the ID unset.
+- **Validation.** A value that is not a GUID, or is the all-zero GUID, returns `400 validation_error` and names the
+  field. A backup owner
+  requires an owner, and the backup must differ from the owner (case-insensitive). A refused request changes nothing.
+- **No rights.** An owner ID is a record of who is responsible for the agent. It grants no permission. A token whose
+  object ID matches an owner, and which carries no gateway role, is refused on the admin, approval and session routes.
+  Its access comes only from its roles, as before this change.
+- **Policy-change reviews.** A change to these fields in a policy-change `agent_update` review is part of the reviewed
+  payload. An agent digest includes them only when one is set, so digests for agents without them are unchanged.
+
 
 `GET /api/admin/agents/{id}/effective-access` answers what one agent can actually do. It returns one entry per
 catalog tool, sorted by name, so every tool appears exactly once. Administrator and operator tokens may read it, as
