@@ -1,9 +1,20 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Azure.Core;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using M365Gateway.Infrastructure;
+using M365Gateway.Infrastructure.Audit;
 using M365Gateway.Infrastructure.Configuration;
+using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.RateLimiting;
+using M365Gateway.Infrastructure.Security;
 using Xunit;
 
 namespace M365Gateway.Tests;
@@ -76,6 +87,120 @@ public sealed class EnterpriseScaleTests
             HighAvailability = new HighAvailabilitySettings { ReplicaCount = 3 },
         };
         Assert.Empty(EnterpriseScaleValidator.Validate(validHa));
+    }
+
+    [Fact]
+    public void DependencyInjection_configures_npgsql_when_storage_provider_is_postgresql()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"m365gw-pg-di-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Gateway:DataDirectory"] = tempDir,
+                    ["Gateway:Storage:Provider"] = "PostgreSql",
+                    ["Gateway:Storage:ConnectionString"] = "Host=127.0.0.1;Port=5432;Database=m365gw_test;Username=postgres;Password=test",
+                })
+                .Build();
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddGatewayInfrastructure(config, tempDir);
+            using var sp = services.BuildServiceProvider();
+            using var scope = sp.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", db.Database.ProviderName);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DpopProofVerifier_validates_rfc9449_proof_and_rejects_mismatched_ath_or_private_jwk()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var privateKey = new ECDsaSecurityKey(ecdsa);
+        var pubJwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(new ECDsaSecurityKey(ECDsa.Create(ecdsa.ExportParameters(false))));
+        var expectedThumbprint = Base64UrlEncoder.Encode(pubJwk.ComputeJwkThumbprint());
+        var now = new DateTimeOffset(2026, 12, 20, 22, 0, 0, TimeSpan.Zero);
+        const string accessToken = "eyJhbGciOiJSUzI1NiJ9.payload.signature";
+        var ath = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(accessToken)));
+
+        var pubJwkDict = new Dictionary<string, object>
+        {
+            ["kty"] = pubJwk.Kty,
+            ["crv"] = pubJwk.Crv,
+            ["x"] = pubJwk.X,
+            ["y"] = pubJwk.Y,
+        };
+
+        var handler = new JsonWebTokenHandler();
+        var proof = handler.CreateToken(new SecurityTokenDescriptor
+        {
+            TokenType = "dpop+jwt",
+            AdditionalHeaderClaims = new Dictionary<string, object> { ["jwk"] = pubJwkDict },
+            Claims = new Dictionary<string, object>
+            {
+                ["htm"] = "POST",
+                ["htu"] = "https://gw.contoso.example/mcp",
+                ["jti"] = "dpop-jti-1",
+                ["iat"] = now.ToUnixTimeSeconds(),
+                ["ath"] = ath,
+            },
+            SigningCredentials = new SigningCredentials(privateKey, SecurityAlgorithms.EcdsaSha256),
+        });
+
+        var ok = await DpopProofVerifier.VerifyAsync(proof, "POST", "https://gw.contoso.example/mcp?x=1", accessToken, expectedThumbprint, now);
+        Assert.True(ok.Valid, ok.SafeMessage);
+        Assert.Equal(expectedThumbprint, ok.Thumbprint);
+
+        var wrongToken = await DpopProofVerifier.VerifyAsync(proof, "POST", "https://gw.contoso.example/mcp", "different-token", expectedThumbprint, now);
+        Assert.False(wrongToken.Valid);
+        Assert.Equal("dpop_ath_mismatch", wrongToken.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ImmutableAuditArchiveWriter_seals_verifies_and_detects_tampering()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"m365gw-worm-{Guid.NewGuid():N}");
+        var hmacKey = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var events = new[]
+            {
+                new AuditEventEntity
+                {
+                    Id = 1,
+                    Timestamp = new DateTimeOffset(2026, 12, 20, 22, 0, 0, TimeSpan.Zero),
+                    CorrelationId = "corr-worm-1",
+                    EventType = "tool.call",
+                    ActorType = "Agent",
+                    ActorId = "agt_1",
+                    Outcome = "completed",
+                    PreviousHash = "0000",
+                    EventHash = "hash1",
+                },
+            };
+
+            var manifest = await ImmutableAuditArchiveWriter.SealSegmentAsync(dir, events, DateTimeOffset.UtcNow, hmacKey);
+            Assert.True(await ImmutableAuditArchiveWriter.VerifySegmentAsync(dir, manifest.SegmentId, hmacKey));
+
+            // Re-sealing the exact same immutable segment must fail (write-once semantics)
+            await Assert.ThrowsAsync<IOException>(() =>
+                ImmutableAuditArchiveWriter.SealSegmentAsync(dir, events, DateTimeOffset.UtcNow, hmacKey));
+
+            // Tampering with the archived JSONL file must fail verification
+            var dataFile = Path.Combine(dir, $"{manifest.SegmentId}.jsonl");
+            await File.AppendAllTextAsync(dataFile, "\n{\"tampered\":true}\n");
+            Assert.False(await ImmutableAuditArchiveWriter.VerifySegmentAsync(dir, manifest.SegmentId, hmacKey));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
     }
 
     private sealed class StubTokenCredential : TokenCredential

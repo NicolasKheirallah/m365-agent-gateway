@@ -47,6 +47,9 @@ public static class GatewayConfigurationValidator
             errors.AddRange(ProductionRequirements.FindMissing(settings));
         }
 
+        // Enterprise scale & multi-replica HA guardrails (AGW-OPS-003, AGW-OPS-004, AGW-OPS-005).
+        errors.AddRange(EnterpriseScaleValidator.Validate(settings));
+
         if (settings.AgentKeys.AllowedSourceCidrs.Any(entry => !ClientIpResolver.IsValidNetworkOrAddress(entry)))
         {
             errors.Add("Gateway:AgentKeys:AllowedSourceCidrs must contain valid IP addresses or CIDR prefixes. Correct or remove the invalid entry.");

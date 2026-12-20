@@ -138,7 +138,7 @@ Store the gateway-issued agent key in an environment variable (`M365_GATEWAY_API
 
 This release (`0.1.0-alpha`) is **not production-ready** for unattended multi-tenant SaaS use without completing your own tenant validation and infrastructure hardening:
 
-- **Single-node SQLite default:** The shipped persistence layer uses SQLite WAL mode with an in-memory rate limiter. Multi-replica high availability requires external PostgreSQL migrations and a Redis backing store (not implemented as turnkey runtime drivers yet; HA startup guardrails fail closed if `ReplicaCount > 1` without them).
+- **Persistence & Scale-Out:** Single-node SQLite WAL mode is the default; **PostgreSQL** (`Npgsql.EntityFrameworkCore.PostgreSQL`), **Redis** (`StackExchange.Redis` atomic fixed-window rate limiting + distributed refresh locks), **DPoP** (RFC 9449 proof verification), **WORM immutable audit segments**, and **Azure Key Vault (`kv:`)** secret resolution are implemented and unit-tested, with HA startup guardrails (`ReplicaCount > 1` fails closed without PostgreSQL, Redis, and encrypted Data Protection keys). Live multi-node cluster soak testing has not been run.
 - **Live tenant verification:** Core Mode A, Mode B (OBO), and Mode C (application permissions) flows have been live-validated in a private test tenant ([docs/LIVE_VALIDATION.md](docs/LIVE_VALIDATION.md)); sovereign clouds, Conditional Access/MFA denial paths, B2B guest sign-in, and Work IQ remain live-unverified in external tenants.
 - **Compliance & billing:** Gateway request counts are local operational telemetry only (Microsoft 365 billing APIs are not queried). Independent penetration testing and manual assistive-technology audits are not implemented in-repo.
 

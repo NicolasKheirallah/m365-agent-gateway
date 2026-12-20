@@ -72,12 +72,28 @@ public static class DependencyInjection
             }
         }
 
-        var connectionString = configuration.GetConnectionString("Gateway");
-        if (string.IsNullOrWhiteSpace(connectionString))
+        var storage = configuration.GetSection($"{GatewaySettings.SectionName}:Storage").Get<StorageSettings>() ?? new StorageSettings();
+        var storageProvider = storage.Provider?.Trim() ?? "Sqlite";
+        var connectionString = !string.IsNullOrWhiteSpace(storage.ConnectionString)
+            ? storage.ConnectionString
+            : configuration.GetConnectionString("Gateway");
+
+        if (string.Equals(storageProvider, "PostgreSql", StringComparison.OrdinalIgnoreCase))
         {
-            connectionString = $"Data Source={Path.Combine(dataDirectory, "gateway.db")};Default Timeout=30;Foreign Keys=True";
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new InvalidOperationException("Gateway:Storage:ConnectionString (or ConnectionStrings:Gateway) is required when Gateway:Storage:Provider is PostgreSql.");
+            }
+            services.AddDbContext<GatewayDbContext>(options => options.UseNpgsql(connectionString));
         }
-        services.AddDbContext<GatewayDbContext>(options => options.UseSqlite(connectionString));
+        else
+        {
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                connectionString = $"Data Source={Path.Combine(dataDirectory, "gateway.db")};Default Timeout=30;Foreign Keys=True";
+            }
+            services.AddDbContext<GatewayDbContext>(options => options.UseSqlite(connectionString));
+        }
 
         var keyRing = services.AddDataProtection()
             .SetApplicationName("M365Gateway")
@@ -161,7 +177,30 @@ public static class DependencyInjection
         services.AddHttpClient(ApprovalWebhookSender.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(sp => WebhookAddressPolicy.CreateHandler(
                 sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewaySettings>>().Value.ApprovalWebhook.AllowPrivateAddresses));
-        services.AddSingleton<IRateLimiter, InMemoryRateLimiter>();
+        var redis = configuration.GetSection($"{GatewaySettings.SectionName}:Redis").Get<RedisSettings>() ?? new RedisSettings();
+        if (!string.IsNullOrWhiteSpace(redis.ConnectionString))
+        {
+            services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
+            {
+                var opts = StackExchange.Redis.ConfigurationOptions.Parse(redis.ConnectionString);
+                opts.AbortOnConnectFail = false;
+                return StackExchange.Redis.ConnectionMultiplexer.Connect(opts);
+            });
+            services.AddSingleton<IDistributedCounterStore, RedisDistributedCounterStore>();
+            services.AddSingleton<IRateLimiter>(sp =>
+                new DistributedFixedWindowRateLimiter(
+                    sp.GetRequiredService<IDistributedCounterStore>(),
+                    $"{redis.KeyPrefix}rl:"));
+            services.AddSingleton(sp =>
+                new RedisDistributedRefreshLock(
+                    sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>(),
+                    $"{redis.KeyPrefix}refresh-lock:",
+                    TimeSpan.FromSeconds(Math.Clamp(redis.LockTimeoutSeconds, 5, 300))));
+        }
+        else
+        {
+            services.AddSingleton<IRateLimiter, InMemoryRateLimiter>();
+        }
         services.AddSingleton<IAgentConcurrencyLimiter, InMemoryAgentConcurrencyLimiter>();
 
         services.AddHttpClient(OpaPolicyEvaluator.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
