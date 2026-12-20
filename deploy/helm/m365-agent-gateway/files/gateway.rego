@@ -19,7 +19,7 @@ deny(code, reason, rule_id) := {
 # policy_schema is the highest document schema this file enforces. The gateway refuses an allow for a
 # document that needs a newer one, so an outdated OPA deployment cannot silently skip constraints.
 allow(rule_id) := {
-	"policy_schema": 2,
+	"policy_schema": 3,
 	"outcome": "allow",
 	"reason_code": "allowed",
 	"reason": sprintf("Request allowed by rule '%s'.", [rule_id]),
@@ -141,6 +141,29 @@ time_windows_match(windows, now_time) if {
 	time_window_matches(window, now_time)
 }
 
+# Group targeting (AGW-POL-008). Mirrors GroupsMatch in BuiltInPolicyEvaluator.cs. When the caller's groups are unknown
+# (userGroups is null), an allow rule with groups never matches and a deny or requireApproval rule with groups matches.
+groups_known(inp) if is_array(object.get(inp.context, "userGroups", null))
+
+groups_match(rule, inp) if {
+	count(arr(rule, "groups")) == 0
+	_ = inp
+}
+
+groups_match(rule, inp) if {
+	count(arr(rule, "groups")) > 0
+	object.get(rule, "effect", "") != "allow"
+	not groups_known(inp)
+}
+
+groups_match(rule, inp) if {
+	count(arr(rule, "groups")) > 0
+	groups_known(inp)
+	some g in arr(rule, "groups")
+	some ug in inp.context.userGroups
+	lower(g) == lower(ug)
+}
+
 rule_matches(rule, inp) if {
 	list_empty_or_contains(arr(rule, "operations"), inp.tool.operation)
 	list_empty_or_contains(arr(rule, "authModes"), inp.context.authenticationMode)
@@ -148,6 +171,7 @@ rule_matches(rule, inp) if {
 	list_empty_or_contains(arr(rule, "dataSensitivities"), inp.tool.dataSensitivity)
 	list_empty_or_contains(arr(rule, "tenants"), inp.context.tenantId)
 	users_match(arr(rule, "users"), inp.context.userObjectId)
+	groups_match(rule, inp)
 	resource_matches(arr(rule, "resourcePrefixes"), object.get(inp.context, "resourceValue", null))
 	time_windows_match(arr(rule, "timeWindowsUtc"), object.get(inp.context, "nowTimeUtc", ""))
 	rule_tools_match(rule, inp)
