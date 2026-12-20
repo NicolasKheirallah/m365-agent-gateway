@@ -104,6 +104,7 @@ export interface AgentView {
   authenticationMode?: AuthMode | null;
   allowedTools: string[];
   allowedTenants: string[];
+  allowedUserObjectIds: string[];
   entraClientId?: string | null;
   status: AgentStatus;
   enhancedAudit: boolean;

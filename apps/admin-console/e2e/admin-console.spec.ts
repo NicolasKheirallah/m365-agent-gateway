@@ -85,6 +85,10 @@ test.describe('Agent Gateway admin console', () => {
     await expect(wizard.getByRole('heading', { name: 'Authentication' })).toBeVisible();
     await expect(wizard).toContainText('Synthetic delegated (mock)');
     await expect(wizard).toContainText('Contoso (Synthetic)');
+    const syntheticUserId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    await page.getByLabel('Allowed user object IDs').fill(syntheticUserId);
+    await wizard.getByRole('button', { name: 'Add users' }).click();
+    await expect(wizard.getByRole('list', { name: 'Listed user object IDs' })).toContainText(syntheticUserId);
     await wizard.getByRole('button', { name: 'Next' }).click();
 
     await expect(wizard.getByRole('heading', { name: 'Tenant access & tools' })).toBeVisible();
@@ -118,6 +122,11 @@ test.describe('Agent Gateway admin console', () => {
     await expect(row).toContainText('Active');
     await expect(row).toContainText('9 assigned tools');
     await expect(row).not.toContainText(firstKey.slice(8, 30));
+
+    await row.getByRole('button', { name: 'View details for E2E Governance Agent' }).click();
+    await expect(page.locator('.agent-details')).toContainText('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+    await expect(page.locator('.agent-details')).toContainText('Not applied to this connection');
+    await page.getByRole('button', { name: 'Close agent details' }).click();
 
     const rowAction = async (name: string) => {
       await row.getByRole('button', { name: /More actions for E2E Governance Agent/ }).click();

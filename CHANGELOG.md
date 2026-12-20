@@ -24,6 +24,10 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Admin console emergency controls screen: administrators change the gateway freeze, read-only mode and disabled tools through `/api/admin/controls`, after a confirmation that lists the changes. Auditors see the same state read-only, a status banner appears on every console page, and a 409 version conflict reloads the server state without resubmitting. Vitest covers the save payload, auditor read-only, the 409 path, the banner and role gating; Playwright covers the read-only toggle and banner.
+
+- Admin console per-agent allowed users: the agent create and edit forms (Authentication step) manage `allowedUserObjectIds`. Pasted lists (newline, comma or space separated) are validated, duplicates are ignored case-insensitively, and any non-GUID rejects the whole paste. An edit omits the field unless the list changed; clearing a stored list shows a warning in the form and the review step. The detail view lists the IDs, or states that an empty list means any user in the tenant. The console states where the list applies: Mode A sign-in and on-behalf-of user tokens, not API-key agents. Vitest 45 tests (was 35); the Playwright wizard test adds one synthetic GUID and checks it in the detail view.
+
 - Delegated Mode A sessions can be filtered server-side by `status` (`active`, `expired`,
   `revoked`, or `all`) and `agentId`, with bounded `limit` (1–200) / `offset`; the Security console
   adds a status filter and labels the active count as “in view”. Default unfiltered API behavior

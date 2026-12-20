@@ -55,6 +55,14 @@ import {
   StatusBadge,
 } from '../components/Feedback';
 import { CopyButton, InlineLoader, TableSkeleton } from '../components/Primitives';
+import {
+  MAX_ALLOWED_USERS,
+  emptyUserListLabel,
+  parseUserObjectIds,
+  sameUserObjectIds,
+  userListEnforced,
+  userListHelp,
+} from '../lib/agentUsers';
 import { apiGet, apiPost, apiPut, errorMessage } from '../lib/api';
 import {
   authModeLabel,
@@ -83,6 +91,7 @@ interface AgentFormState {
   connectionId: string;
   policyId: string;
   allowedTools: string[];
+  allowedUserObjectIds: string[];
   entraClientId: string;
   enhancedAudit: boolean;
 }
@@ -113,6 +122,9 @@ export function AgentsPage() {
   const [editing, setEditing] = useState<AgentView | null>(null);
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<AgentFormState>(emptyForm());
+  const [userDraft, setUserDraft] = useState('');
+  const [userError, setUserError] = useState<string | undefined>(undefined);
+  const [userStatus, setUserStatus] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
   const [secret, setSecret] = useState<{ value: AgentSecretResponse; context: string } | null>(null);
@@ -198,6 +210,12 @@ export function AgentsPage() {
     (tool) => !selectedConnection || tool.supportedAuthenticationModes.includes(selectedConnection.authenticationMode),
   );
   const isPolicyAllowed = (tool: ToolView) => !selectedPolicy || policyAllowsTool(selectedPolicy.document, tool.name);
+  // Saving an empty list over a stored, enforced list widens access to every user in the tenant.
+  const userListWidens =
+    editing !== null &&
+    editing.allowedUserObjectIds.length > 0 &&
+    form.allowedUserObjectIds.length === 0 &&
+    userListEnforced(selectedConnection?.authenticationMode);
 
   const toggleSort = (key: AgentSortKey) => {
     setSort((current) =>
@@ -216,9 +234,44 @@ export function AgentsPage() {
     }));
   };
 
+  const addUserIds = () => {
+    const parsed = parseUserObjectIds(userDraft, form.allowedUserObjectIds);
+    setUserStatus(undefined);
+    if (parsed.invalid.length > 0) {
+      const shown = parsed.invalid.slice(0, 3).map((value) => `“${value}”`).join(', ');
+      const more = parsed.invalid.length > 3 ? ` and ${parsed.invalid.length - 3} more` : '';
+      setUserError(`Nothing was added. These entries are not Entra user object IDs (GUIDs): ${shown}${more}. Correct them and add again.`);
+      return;
+    }
+    if (form.allowedUserObjectIds.length + parsed.ids.length > MAX_ALLOWED_USERS) {
+      setUserError(`An agent can be assigned at most ${MAX_ALLOWED_USERS} user object IDs. Remove some before adding more.`);
+      return;
+    }
+    setForm((current) => ({ ...current, allowedUserObjectIds: [...current.allowedUserObjectIds, ...parsed.ids] }));
+    setUserDraft('');
+    setUserError(undefined);
+    const added = parsed.ids.length > 0 ? `Added ${parsed.ids.length} user object ID${parsed.ids.length === 1 ? '' : 's'}.` : 'No new user object IDs to add.';
+    const ignored = parsed.duplicates > 0 ? ` ${parsed.duplicates} duplicate${parsed.duplicates === 1 ? '' : 's'} ignored.` : '';
+    setUserStatus(`${added}${ignored}`);
+  };
+
+  const removeUserId = (id: string) => {
+    setUserStatus(undefined);
+    setForm((current) => ({ ...current, allowedUserObjectIds: current.allowedUserObjectIds.filter((value) => value !== id) }));
+  };
+
+  const removeAllUserIds = () => {
+    setUserStatus(undefined);
+    setUserError(undefined);
+    setForm((current) => ({ ...current, allowedUserObjectIds: [] }));
+  };
+
   const openCreate = () => {
     setEditing(null);
     setStep(0);
+    setUserDraft('');
+    setUserError(undefined);
+    setUserStatus(undefined);
     const defaultConnection = connectionList.find((connection) => connection.status === 'active') ?? connectionList[0];
     const defaultPolicy = policyList[0];
     const compatibleTools = toolList
@@ -244,6 +297,9 @@ export function AgentsPage() {
   const openEdit = (agent: AgentView) => {
     setEditing(agent);
     setStep(0);
+    setUserDraft('');
+    setUserError(undefined);
+    setUserStatus(undefined);
     setForm({
       name: agent.name,
       description: agent.description,
@@ -252,6 +308,7 @@ export function AgentsPage() {
       connectionId: agent.connectionId,
       policyId: agent.policyId,
       allowedTools: [...agent.allowedTools],
+      allowedUserObjectIds: [...agent.allowedUserObjectIds],
       entraClientId: agent.entraClientId ?? '',
       enhancedAudit: agent.enhancedAudit,
     });
@@ -275,6 +332,9 @@ export function AgentsPage() {
       if (!form.connectionId) return 'Choose a connection for this agent.';
       if (selectedConnection?.authenticationMode === 'onBehalfOf' && !form.entraClientId.trim()) {
         return 'An Entra client application ID is required for an On-Behalf-Of connection.';
+      }
+      if (userDraft.trim()) {
+        return 'Click “Add users” to include the user object IDs you entered, or clear that field, before continuing.';
       }
     }
     if (index === 3 && form.allowedTools.length === 0) {
@@ -311,6 +371,8 @@ export function AgentsPage() {
     }
     setSaving(true);
     try {
+      // An edit that leaves the user list alone omits the field, so the stored list is kept as is.
+      const userListChanged = !editing || !sameUserObjectIds(form.allowedUserObjectIds, editing.allowedUserObjectIds);
       const payload = {
         name: form.name.trim(),
         description: form.description.trim(),
@@ -322,11 +384,14 @@ export function AgentsPage() {
         allowedTenants: selectedConnection ? [selectedConnection.tenantId] : [],
         entraClientId: form.entraClientId.trim() || null,
         enhancedAudit: form.enhancedAudit,
+        ...(userListChanged ? { allowedUserObjectIds: form.allowedUserObjectIds } : {}),
       };
       if (editing) {
         await apiPut<AgentView>(`/api/admin/agents/${editing.id}`, payload);
         setDialogOpen(false);
-        setPageNotice(`Updated ${payload.name}. Policy and tool changes take effect on the next request.`);
+        setPageNotice(
+          `Updated ${payload.name}. Policy and tool changes take effect on the next request.${userListWidens ? ' The per-agent user restriction was removed.' : ''}`,
+        );
         agents.reload();
         inspectorEvents.reload();
       } else {
@@ -917,6 +982,68 @@ export function AgentsPage() {
                                 : 'Mock agents authenticate with the gateway API key and return synthetic data only.'}
                         </span>
                       </div>
+                      <div className="form-row form-row-wide">
+                        <label className="field-label" htmlFor="agent-user-ids">
+                          Allowed user object IDs
+                        </label>
+                        <Textarea
+                          id="agent-user-ids"
+                          value={userDraft}
+                          onChange={(_, data) => {
+                            setUserDraft(data.value);
+                            setUserError(undefined);
+                            setUserStatus(undefined);
+                          }}
+                          placeholder="Paste Entra user object IDs, separated by spaces, commas, or new lines"
+                          resize="vertical"
+                          rows={3}
+                          spellCheck={false}
+                          autoComplete="off"
+                          aria-describedby="agent-user-ids-help"
+                        />
+                        <div className="detail-action-grid">
+                          <Button size="small" appearance="secondary" onClick={addUserIds} disabled={!userDraft.trim()}>
+                            Add users
+                          </Button>
+                          {form.allowedUserObjectIds.length > 0 && (
+                            <Button size="small" appearance="subtle" onClick={removeAllUserIds}>
+                              Remove all
+                            </Button>
+                          )}
+                        </div>
+                        {userError && (
+                          <MessageBar intent="error" layout="multiline">
+                            <MessageBarBody role="alert">{userError}</MessageBarBody>
+                          </MessageBar>
+                        )}
+                        <p className="field-help" role="status">{userStatus}</p>
+                        {form.allowedUserObjectIds.length > 0 && (
+                          <ul className="token-list" aria-label="Listed user object IDs">
+                            {form.allowedUserObjectIds.map((id) => (
+                              <li key={id}>
+                                <code>{id}</code>
+                                <Button
+                                  size="small"
+                                  appearance="subtle"
+                                  icon={<Dismiss24Regular />}
+                                  aria-label={`Remove ${id}`}
+                                  onClick={() => removeUserId(id)}
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <span className="field-help" id="agent-user-ids-help">
+                          {form.allowedUserObjectIds.length} of {MAX_ALLOWED_USERS} listed. {userListHelp(selectedConnection?.authenticationMode)} Group IDs are not supported.
+                        </span>
+                        {userListWidens && (
+                          <MessageBar intent="warning" layout="multiline">
+                            <MessageBarBody>
+                              The stored list has {editing?.allowedUserObjectIds.length} user object ID{editing?.allowedUserObjectIds.length === 1 ? '' : 's'}. Saving with an empty list removes that restriction, so access is no longer limited to the listed users.
+                            </MessageBarBody>
+                          </MessageBar>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -1061,7 +1188,28 @@ export function AgentsPage() {
                             <dt>Entra client binding</dt>
                             <dd>{form.entraClientId.trim() || 'Not used'}</dd>
                           </div>
+                          <div className="summary-wide">
+                            <dt>Allowed users</dt>
+                            <dd>
+                              {form.allowedUserObjectIds.length > 0 ? (
+                                <span className="inline-code-row">
+                                  {form.allowedUserObjectIds.map((id) => (
+                                    <code key={id}>{id}</code>
+                                  ))}
+                                </span>
+                              ) : (
+                                emptyUserListLabel(selectedConnection?.authenticationMode)
+                              )}
+                            </dd>
+                          </div>
                         </dl>
+                        {userListWidens && (
+                          <MessageBar intent="warning" layout="multiline">
+                            <MessageBarBody>
+                              Saving with an empty list removes the per-agent user restriction, so access is no longer limited to the listed users.
+                            </MessageBarBody>
+                          </MessageBar>
+                        )}
                       </SummaryBlock>
                       <SummaryBlock title="Policy & tools">
                         <dl className="summary-list">
@@ -1118,7 +1266,7 @@ export function AgentsPage() {
                   </Button>
                 ) : (
                   <Button appearance="primary" onClick={save} disabled={saving}>
-                    {saving ? 'Saving…' : editing ? 'Save changes' : 'Create agent & issue key'}
+                    {saving ? 'Saving…' : userListWidens ? 'Save and remove user restriction' : editing ? 'Save changes' : 'Create agent & issue key'}
                   </Button>
                 )}
               </div>
@@ -1311,6 +1459,22 @@ function AgentDetails({
             <dd>{agent.entraClientId ? <code>{agent.entraClientId}</code> : <span className="muted">Not bound</span>}</dd>
           </div>
           <div>
+            <dt>Allowed users</dt>
+            <dd>
+              {agent.allowedUserObjectIds.length > 0 ? (
+                agent.allowedUserObjectIds.map((id) => (
+                  <span key={id} className="inline-code-row">
+                    <code>{id}</code>
+                    <CopyButton value={id} label="user object ID" />
+                  </span>
+                ))
+              ) : (
+                <span className="muted">{emptyUserListLabel(agent.authenticationMode)}</span>
+              )}
+              <span className="field-help">{userListHelp(agent.authenticationMode)}</span>
+            </dd>
+          </div>
+          <div>
             <dt>Credential prefix</dt>
             <dd>
               <code>{agent.keyPrefix}…</code>
@@ -1489,6 +1653,7 @@ function emptyForm(): AgentFormState {
     connectionId: '',
     policyId: '',
     allowedTools: [],
+    allowedUserObjectIds: [],
     entraClientId: '',
     enhancedAudit: false,
   };
