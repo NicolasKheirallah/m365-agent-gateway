@@ -13,6 +13,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     public DbSet<ApprovalEntity> Approvals => Set<ApprovalEntity>();
     public DbSet<AgentQuotaCounterEntity> AgentQuotaCounters => Set<AgentQuotaCounterEntity>();
     public DbSet<AuditEventEntity> AuditEvents => Set<AuditEventEntity>();
+    public DbSet<AuditCheckpointEntity> AuditCheckpoints => Set<AuditCheckpointEntity>();
     public DbSet<DelegatedSessionEntity> DelegatedSessions => Set<DelegatedSessionEntity>();
     public DbSet<DelegatedOAuthRequestEntity> DelegatedOAuthRequests => Set<DelegatedOAuthRequestEntity>();
     public DbSet<GatewayControlStateEntity> GatewayControlStates => Set<GatewayControlStateEntity>();
@@ -138,6 +139,19 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             e.HasIndex(x => x.ToolName);
             e.HasIndex(x => x.PolicyDecision);
             e.HasIndex(x => x.Outcome);
+        });
+
+        modelBuilder.Entity<AuditCheckpointEntity>(e =>
+        {
+            e.ToTable("AuditCheckpoints");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.LastEventHash).HasMaxLength(64);
+            e.Property(x => x.ArchiveFileName).HasMaxLength(200);
+            e.Property(x => x.ArchiveSha256).HasMaxLength(64);
+            e.Property(x => x.Signature).HasMaxLength(128);
+            e.Property(x => x.SignatureKeyId).HasMaxLength(64);
+            e.HasIndex(x => x.LastEventId);
         });
 
         modelBuilder.Entity<DelegatedSessionEntity>(e =>

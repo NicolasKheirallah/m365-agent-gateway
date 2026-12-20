@@ -21,6 +21,52 @@ public sealed class GatewaySettings
     public ApprovalSettings Approvals { get; set; } = new();
     public ApprovalWebhookSettings ApprovalWebhook { get; set; } = new();
     public ShutdownSettings Shutdown { get; set; } = new();
+    public AuditSettings Audit { get; set; } = new();
+}
+
+/// <summary>Audit chain checkpoints and retention (AGW-OBS-002, AGW-OBS-004). Retention is off by default.</summary>
+public sealed class AuditSettings
+{
+    public AuditCheckpointSettings Checkpoints { get; set; } = new();
+    public AuditRetentionSettings Retention { get; set; } = new();
+}
+
+public sealed class AuditCheckpointSettings
+{
+    public const int MinEveryEvents = 10;
+    public const int MaxEveryEvents = 1_000_000;
+    public const int MinSigningKeyBytes = 32;
+
+    /// <summary>Create checkpoints on the interval below. On by default: a checkpoint only records the chain head.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>A checkpoint is created once this many events follow the last one. 10 to 1,000,000.</summary>
+    public int EveryEvents { get; set; } = 5000;
+    /// <summary>How often the background worker checks whether a checkpoint is due. 1 to 10,080.</summary>
+    public int IntervalMinutes { get; set; } = 60;
+    /// <summary>
+    /// Optional file holding a base64 HMAC-SHA256 key (at least 32 bytes). Set it explicitly; it is never generated.
+    /// When unset, checkpoints are unsigned and say so. When set, unsigned checkpoints fail verification.
+    /// </summary>
+    public string? SigningKeyFile { get; set; }
+    /// <summary>Label stored with each signature so a rotated key can be recognised. Letters, digits, dot, underscore, hyphen; up to 64.</summary>
+    public string SigningKeyId { get; set; } = "default";
+}
+
+public sealed class AuditRetentionSettings
+{
+    public const int MaxRetainDays = 3650;
+    public const int MaxRunEvents = 5000;
+
+    /// <summary>Off by default. Nothing is deleted unless this is true.</summary>
+    public bool Enabled { get; set; }
+    /// <summary>Events older than this many days may be archived and pruned. 1 to 3650.</summary>
+    public int RetainDays { get; set; } = 365;
+    /// <summary>Directory for the verifiable archive segments. Required when Enabled. Relative paths are content-root relative.</summary>
+    public string? ArchiveDirectory { get; set; }
+    /// <summary>Most events one run may archive and prune. 1 to 5000.</summary>
+    public int MaxEventsPerRun { get; set; } = 5000;
+    /// <summary>How often the retention worker runs when enabled. 1 to 168.</summary>
+    public int IntervalHours { get; set; } = 24;
 }
 
 /// <summary>

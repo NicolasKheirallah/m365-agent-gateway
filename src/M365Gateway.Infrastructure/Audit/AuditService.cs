@@ -30,12 +30,21 @@ public sealed class AuditDraft
     public IReadOnlyDictionary<string, string>? Metadata { get; init; }
 }
 
-public sealed record AuditVerification(bool Valid, long EventsVerified, long? FirstBrokenEventId, string Summary);
+public sealed record AuditVerification(
+    bool Valid,
+    long EventsVerified,
+    long? FirstBrokenEventId,
+    string Summary,
+    int CheckpointsVerified = 0,
+    int ArchivesVerified = 0);
 
 public interface IAuditService
 {
     Task<AuditEventEntity> AppendAsync(AuditDraft draft, CancellationToken cancellationToken = default);
     Task<AuditVerification> VerifyChainAsync(CancellationToken cancellationToken = default);
+    /// <summary>Checks only events after the latest checkpoint (AGW-OBS-002). The default runs the full check.</summary>
+    Task<AuditVerification> VerifyChainIncrementalAsync(CancellationToken cancellationToken = default) =>
+        VerifyChainAsync(cancellationToken);
     /// <summary>
     /// Runs one serialized state change plus audit append under the chain gate. Callers open
     /// their DB transaction inside the operation so no SQLite write lock is held while waiting
@@ -52,7 +61,8 @@ public interface IAuditService
 public sealed class AuditService(
     GatewayDbContext db,
     TimeProvider timeProvider,
-    AuditChainGate gate) : IAuditService
+    AuditChainGate gate,
+    AuditChainOptions? chainOptions = null) : IAuditService
 {
     public const string GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
     private readonly AsyncLocal<bool> _gateHeld = new();
@@ -103,7 +113,12 @@ public sealed class AuditService(
         var previousHash = await db.AuditEvents.AsNoTracking()
             .OrderByDescending(e => e.Id)
             .Select(e => e.EventHash)
-            .FirstOrDefaultAsync(cancellationToken) ?? GenesisHash;
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? await db.AuditCheckpoints.AsNoTracking()
+                .OrderByDescending(c => c.LastEventId)
+                .Select(c => c.LastEventHash)
+                .FirstOrDefaultAsync(cancellationToken)
+            ?? GenesisHash;
 
         var now = timeProvider.GetUtcNow().ToUniversalTime();
         var entity = new AuditEventEntity
@@ -148,28 +163,120 @@ public sealed class AuditService(
         return entity;
     }
 
-    public async Task<AuditVerification> VerifyChainAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Verifies the whole chain (AGW-OBS-002, AGW-OBS-004): every checkpoint signature, every retention archive segment,
+    /// every live event, and every checkpoint pin. Checkpoint pins also catch a history rewrite that recomputes the chain,
+    /// because the rewritten hash of a pinned event no longer matches the hash the checkpoint recorded.
+    /// </summary>
+    public Task<AuditVerification> VerifyChainAsync(CancellationToken cancellationToken = default) =>
+        VerifyCoreAsync(full: true, cancellationToken);
+
+    /// <summary>
+    /// Verifies the checkpoint signatures and the events after the latest checkpoint. It does not examine events or
+    /// archives before that checkpoint; <see cref="VerifyChainAsync"/> does.
+    /// </summary>
+    public Task<AuditVerification> VerifyChainIncrementalAsync(CancellationToken cancellationToken = default) =>
+        VerifyCoreAsync(full: false, cancellationToken);
+
+    private async Task<AuditVerification> VerifyCoreAsync(bool full, CancellationToken ct)
     {
+        var options = chainOptions ?? new AuditChainOptions();
+        var checkpoints = await db.AuditCheckpoints.AsNoTracking()
+            .OrderBy(c => c.LastEventId).ThenBy(c => c.Id)
+            .ToListAsync(ct);
+        foreach (var checkpoint in checkpoints)
+        {
+            var signatureProblem = AuditCheckpointSignature.Check(checkpoint, options);
+            if (signatureProblem is not null) return new AuditVerification(false, 0, null, signatureProblem, 0, 0);
+        }
+
+        var pins = checkpoints.GroupBy(c => c.LastEventId).ToDictionary(g => g.Key, g => g.ToList());
+        var watch = new HashSet<long>(pins.Keys);
+        var observed = new Dictionary<long, string>();
+        var anchorId = 0L;
         var expectedPrevious = GenesisHash;
+        long archivedEvents = 0;
+        var archives = 0;
+
+        if (full)
+        {
+            foreach (var segment in checkpoints.Where(c => c.Kind == AuditCheckpointKinds.Retention))
+            {
+                var problem = await AuditArchive.VerifySegmentAsync(options.ArchiveDirectory, segment, expectedPrevious, watch, observed, ct);
+                if (problem is not null) return new AuditVerification(false, archivedEvents, null, problem, checkpoints.Count, archives);
+                expectedPrevious = segment.LastEventHash;
+                anchorId = segment.LastEventId;
+                archivedEvents += segment.ArchivedEventCount ?? 0;
+                archives++;
+            }
+        }
+        else if (checkpoints.Count > 0)
+        {
+            var latest = checkpoints[^1];
+            anchorId = latest.LastEventId;
+            expectedPrevious = latest.LastEventHash;
+            var liveAnchor = await db.AuditEvents.AsNoTracking()
+                .Where(e => e.Id == anchorId).Select(e => e.EventHash).FirstOrDefaultAsync(ct);
+            if (liveAnchor is not null && !string.Equals(liveAnchor, latest.LastEventHash, StringComparison.Ordinal))
+            {
+                return new AuditVerification(false, 0, anchorId,
+                    $"Checkpoint {latest.Id} pins event {anchorId} but its recorded hash no longer matches.", checkpoints.Count, 0);
+            }
+        }
+
         long verified = 0;
-        await foreach (var item in db.AuditEvents.AsNoTracking().OrderBy(e => e.Id).AsAsyncEnumerable().WithCancellation(cancellationToken))
+        await foreach (var item in db.AuditEvents.AsNoTracking()
+            .Where(e => e.Id > anchorId).OrderBy(e => e.Id).AsAsyncEnumerable().WithCancellation(ct))
         {
             if (!string.Equals(item.PreviousHash, expectedPrevious, StringComparison.Ordinal))
             {
-                return new AuditVerification(false, verified, item.Id, $"Event {item.Id} does not link to the previous event hash.");
+                return new AuditVerification(false, verified + archivedEvents, item.Id, $"Event {item.Id} does not link to the previous event hash.", checkpoints.Count, archives);
             }
 
             var recomputed = ComputeHash(item);
             if (!string.Equals(recomputed, item.EventHash, StringComparison.Ordinal))
             {
-                return new AuditVerification(false, verified, item.Id, $"Event {item.Id} content no longer matches its recorded hash.");
+                return new AuditVerification(false, verified + archivedEvents, item.Id, $"Event {item.Id} content no longer matches its recorded hash.", checkpoints.Count, archives);
             }
 
+            if (watch.Contains(item.Id)) observed[item.Id] = item.EventHash;
             expectedPrevious = item.EventHash;
             verified++;
         }
 
-        return new AuditVerification(true, verified, null, $"Verified {verified} audit events in a single unbroken hash chain.");
+        foreach (var (pinnedId, group) in pins)
+        {
+            if (!observed.TryGetValue(pinnedId, out var hash))
+            {
+                if (full)
+                {
+                    return new AuditVerification(false, verified + archivedEvents, pinnedId,
+                        $"Checkpoint {group[0].Id} pins event {pinnedId} which is missing from the chain.", checkpoints.Count, archives);
+                }
+                continue;
+            }
+            var mismatch = group.FirstOrDefault(c => !string.Equals(c.LastEventHash, hash, StringComparison.Ordinal));
+            if (mismatch is not null)
+            {
+                return new AuditVerification(false, verified + archivedEvents, pinnedId,
+                    $"Checkpoint {mismatch.Id} pins event {pinnedId} but its recorded hash no longer matches.", checkpoints.Count, archives);
+            }
+        }
+
+        if (checkpoints.Count == 0)
+        {
+            return new AuditVerification(true, verified, null, $"Verified {verified} audit events in a single unbroken hash chain.");
+        }
+        if (!full)
+        {
+            return new AuditVerification(true, verified, null, $"Verified {verified} audit events after checkpoint {anchorId}.", checkpoints.Count, 0);
+        }
+
+        var total = verified + archivedEvents;
+        var summary = archives == 0
+            ? $"Verified {total} audit events in a single unbroken hash chain, with {checkpoints.Count} checkpoints."
+            : $"Verified {total} audit events in a single unbroken hash chain ({archivedEvents} in {archives} archive segments), with {checkpoints.Count} checkpoints.";
+        return new AuditVerification(true, total, null, summary, checkpoints.Count, archives);
     }
 
     public static string ComputeHash(AuditEventEntity e)

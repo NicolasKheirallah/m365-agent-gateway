@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Hosting;
 using M365Gateway.Infrastructure.Notifications;
 using M365Gateway.Infrastructure.Security;
@@ -149,6 +150,7 @@ public static class GatewayConfigurationValidator
 
         AddApprovalWebhookErrors(settings.ApprovalWebhook, errors);
         AddShutdownErrors(settings.Shutdown, errors);
+        AddAuditErrors(settings.Audit, errors);
 
         return errors;
     }
@@ -163,6 +165,46 @@ public static class GatewayConfigurationValidator
         if (shutdown.ForceStopGraceSeconds is < ShutdownSettings.MinForceStopGraceSeconds or > ShutdownSettings.MaxForceStopGraceSeconds)
         {
             errors.Add($"Gateway:Shutdown:ForceStopGraceSeconds must be between {ShutdownSettings.MinForceStopGraceSeconds} and {ShutdownSettings.MaxForceStopGraceSeconds}. Set a value in that range.");
+        }
+    }
+
+    // AGW-OBS-002 and AGW-OBS-004. Retention is off by default; enabling it needs an archive directory. Messages name the setting.
+    private static void AddAuditErrors(AuditSettings audit, List<string> errors)
+    {
+        var checkpoints = audit.Checkpoints;
+        if (checkpoints.EveryEvents is < AuditCheckpointSettings.MinEveryEvents or > AuditCheckpointSettings.MaxEveryEvents)
+        {
+            errors.Add($"Gateway:Audit:Checkpoints:EveryEvents must be between {AuditCheckpointSettings.MinEveryEvents} and {AuditCheckpointSettings.MaxEveryEvents}. Set a value in that range.");
+        }
+        if (checkpoints.IntervalMinutes is < 1 or > 10080)
+        {
+            errors.Add("Gateway:Audit:Checkpoints:IntervalMinutes must be between 1 and 10080. Set a value in that range.");
+        }
+        if (!Regex.IsMatch(checkpoints.SigningKeyId ?? string.Empty, "^[A-Za-z0-9._-]{1,64}$", RegexOptions.CultureInvariant))
+        {
+            errors.Add("Gateway:Audit:Checkpoints:SigningKeyId must be 1 to 64 letters, digits, dots, underscores or hyphens.");
+        }
+        if (checkpoints.SigningKeyFile is not null && string.IsNullOrWhiteSpace(checkpoints.SigningKeyFile))
+        {
+            errors.Add("Gateway:Audit:Checkpoints:SigningKeyFile must be a file path or left unset.");
+        }
+
+        var retention = audit.Retention;
+        if (retention.RetainDays is < 1 or > AuditRetentionSettings.MaxRetainDays)
+        {
+            errors.Add($"Gateway:Audit:Retention:RetainDays must be between 1 and {AuditRetentionSettings.MaxRetainDays}. Set a value in that range.");
+        }
+        if (retention.MaxEventsPerRun is < 1 or > AuditRetentionSettings.MaxRunEvents)
+        {
+            errors.Add($"Gateway:Audit:Retention:MaxEventsPerRun must be between 1 and {AuditRetentionSettings.MaxRunEvents}. Set a value in that range.");
+        }
+        if (retention.IntervalHours is < 1 or > 168)
+        {
+            errors.Add("Gateway:Audit:Retention:IntervalHours must be between 1 and 168. Set a value in that range.");
+        }
+        if (retention.Enabled && string.IsNullOrWhiteSpace(retention.ArchiveDirectory))
+        {
+            errors.Add("Gateway:Audit:Retention:ArchiveDirectory is required when Gateway:Audit:Retention:Enabled is true. Set a directory for the archive segments.");
         }
     }
 

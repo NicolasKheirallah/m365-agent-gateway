@@ -323,7 +323,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /audit` | Filtered audit query (`agentId`, `tool`, `decision`, `outcome`, `since`, `limit`≤200, `offset`) |
 | `GET /audit/export` | Bounded JSON export of audit metadata, newest first, at most 5,000 rows (`truncated` says whether more matched). Unchanged |
 | `GET /audit/export/stream` | Streaming NDJSON export, oldest first, resumable by cursor (AGW-OBS-007). See [Streaming audit export](#streaming-audit-export-agw-obs-007) |
-| `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
+| `GET /audit/verify` | Verify the audit chain. `mode=full` (default) checks checkpoint signatures, retention archive segments, every event and each checkpoint pin. `mode=incremental` checks signatures and events after the latest checkpoint only. Reports `valid`, `eventsVerified`, `checkpointsVerified`, `archivesVerified`, `firstBrokenEventId` and `summary`. Any other `mode` is `400` `invalid_mode`. See [Audit checkpoints and retention](OPERATIONS.md#audit-checkpoints-and-retention-agw-obs-002-agw-obs-004) |
 | `GET /openapi.json` | OpenAPI 3 document for the `/api/admin` routes. Administrator only. See [OpenAPI document](#openapi-document-agw-dx-002) |
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |
 | `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections, and `approvalWebhook` delivery counters (AGW-APR-004; never the URL or secret) |
@@ -474,7 +474,8 @@ Response includes `valid`, `error` (safe schema path, no secret values), `tool`,
 
 Each line is one JSON object, in this order:
 
-- `{"type":"header","formatVersion":1,"exportedAt":"…","order":"id_ascending","cursor":0,"through":123,"pageSize":500}`
+- `{"type":"header","formatVersion":1,"exportedAt":"…","order":"id_ascending","cursor":0,"through":123,"pageSize":500,"archivedThroughId":null,"retainedFromId":1}`. `archivedThroughId` is the newest event id removed by retention (null if none); `retainedFromId` is the oldest id still present.
+- `{"type":"gap","fromId":1,"throughId":40,"reason":"archived"}`, only when the cursor is below `archivedThroughId`. It names an archived range that this stream does not contain. Gap lines are not affected by filters.
 - `{"type":"event","event":{…}}`, one per audit event in ascending `id` order. `event` has the same fields as an item of `/audit/export`.
 - `{"type":"trailer","exported":N,"lastId":M,"complete":true}`
 
@@ -484,7 +485,7 @@ Query parameters beyond the filters:
 - `cursor`: default 0. Only events with a greater `id` are returned. It is the `id` of the last event delivered.
 - `through`: default the highest event `id` when the request starts. Events with a greater `id` are not returned, so an export does not include rows appended while it runs. Use the header's `through` when resuming.
 
-Resuming: a stream that ends without a trailer was cut short. Request it again with `cursor` set to the `id` of the last `event` line received, the same filters and the header's `through`. Event ids are never reused (`AUTOINCREMENT`) and nothing deletes audit rows, so a resumed stream has no gaps and no repeats. The cursor does not encode the filters, so the client must repeat them.
+Resuming: a stream that ends without a trailer was cut short. Request it again with `cursor` set to the `id` of the last `event` line received, the same filters and the header's `through`. Event ids are never reused (`AUTOINCREMENT`). Retention (AGW-OBS-004), when enabled, removes an oldest archived range and says so with a `gap` line, so a resumed stream has no unexplained gaps and no repeats. The cursor does not encode the filters, so the client must repeat them.
 
 Errors are returned before any line is written: `400 invalid_cursor` (not a non-negative id, or greater than `through`), `400 invalid_through`, and `400 invalid_page_size`. Unauthenticated requests get `401` and requests without an audit role get `403`, as for the other audit routes.
 

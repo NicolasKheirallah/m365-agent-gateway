@@ -194,6 +194,26 @@ public sealed class AuditEventEntity
     public required string EventHash { get; set; }
 }
 
+/// <summary>
+/// One recorded anchor of the audit chain (AGW-OBS-002, AGW-OBS-004). LastEventId and LastEventHash name the newest event the
+/// checkpoint covers. Kind "checkpoint" is written by checkpointing. Kind "retention" also names the archive segment that holds
+/// the rows the prune removed, with its file name and SHA-256. Signature is set only when a signing key is configured.
+/// </summary>
+public sealed class AuditCheckpointEntity
+{
+    public long Id { get; set; }
+    public required string Kind { get; set; }
+    public long LastEventId { get; set; }
+    public required string LastEventHash { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public long? FirstArchivedEventId { get; set; }
+    public long? ArchivedEventCount { get; set; }
+    public string? ArchiveFileName { get; set; }
+    public string? ArchiveSha256 { get; set; }
+    public string? Signature { get; set; }
+    public string? SignatureKeyId { get; set; }
+}
+
 public sealed class DelegatedSessionEntity
 {
     public required string Id { get; set; }

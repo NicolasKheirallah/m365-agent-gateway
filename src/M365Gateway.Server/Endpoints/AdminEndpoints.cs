@@ -1223,6 +1223,12 @@ public static class AdminEndpoints
     /// snapshot bound: rows appended after the export started are not included. A stream without a trailer was cut
     /// short; resume it from the last event line received.
     /// </para>
+    /// <para>
+    /// Retention (AGW-OBS-004) can archive the oldest events. The header carries <c>archivedThroughId</c> (the newest
+    /// archived id, or null) and <c>retainedFromId</c> (the oldest id still present). When the cursor is below
+    /// <c>archivedThroughId</c>, a <c>gap</c> line with <c>fromId</c>, <c>throughId</c> and <c>reason</c> <c>archived</c>
+    /// follows the header. Gap lines are not filtered: the range is archived whatever the filters are.
+    /// </para>
     /// Filters, role checks and redaction are the same as <c>/audit/export</c>, which is unchanged.
     /// </summary>
     private static async Task<IResult> ExportAuditStream(
@@ -1252,6 +1258,12 @@ public static class AdminEndpoints
         if (since.HasValue) query = query.Where(e => e.Timestamp >= since.Value);
 
         var snapshot = requestedThrough ?? await db.AuditEvents.MaxAsync(e => (long?)e.Id, http.RequestAborted) ?? 0;
+        // Retention (AGW-OBS-004) removes an oldest prefix of events. The header names the bounds; a gap line marks any
+        // archived range this cursor would otherwise skip without a trace.
+        var archivedThrough = await db.AuditCheckpoints.AsNoTracking()
+            .Where(c => c.Kind == AuditCheckpointKinds.Retention)
+            .MaxAsync(c => (long?)c.LastEventId, http.RequestAborted);
+        var retainedFrom = await db.AuditEvents.AsNoTracking().MinAsync(e => (long?)e.Id, http.RequestAborted);
         var now = timeProvider.GetUtcNow();
         var cancellation = http.RequestAborted;
         var fileName = $"m365-audit-export-{now.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture)}.ndjson";
@@ -1259,7 +1271,15 @@ public static class AdminEndpoints
         return Results.Stream(async body =>
         {
             await using var writer = new StreamWriter(body, new System.Text.UTF8Encoding(false), leaveOpen: true) { NewLine = "\n" };
-            await WriteAuditLineAsync(writer, new { type = "header", formatVersion = 1, exportedAt = now, order = "id_ascending", cursor = startAfter, through = snapshot, pageSize = size }, cancellation);
+            await WriteAuditLineAsync(writer, new { type = "header", formatVersion = 1, exportedAt = now, order = "id_ascending", cursor = startAfter, through = snapshot, pageSize = size, archivedThroughId = archivedThrough, retainedFromId = retainedFrom }, cancellation);
+            if (archivedThrough is { } archived && startAfter < archived)
+            {
+                var gapThrough = Math.Min(archived, snapshot);
+                if (startAfter < gapThrough)
+                {
+                    await WriteAuditLineAsync(writer, new { type = "gap", fromId = startAfter + 1, throughId = gapThrough, reason = "archived" }, cancellation);
+                }
+            }
             var last = startAfter;
             var exported = 0;
             while (true)
@@ -1292,9 +1312,19 @@ public static class AdminEndpoints
         await writer.WriteLineAsync(JsonSerializer.Serialize(line, AuditExportJsonOptions).AsMemory(), cancellation);
     }
 
-    private static async Task<IResult> VerifyAudit(IAuditService audit, CancellationToken ct)
+    /// <summary>
+    /// Verifies the audit chain. <c>mode=full</c> (the default) checks every checkpoint, archive segment and event.
+    /// <c>mode=incremental</c> checks checkpoint signatures and the events after the latest checkpoint only (AGW-OBS-002).
+    /// </summary>
+    private static async Task<IResult> VerifyAudit(IAuditService audit, string? mode, CancellationToken ct)
     {
-        var result = await audit.VerifyChainAsync(ct);
+        if (mode is not null && mode is not ("full" or "incremental"))
+        {
+            return Error("invalid_mode", "mode must be full or incremental.");
+        }
+        var result = mode == "incremental"
+            ? await audit.VerifyChainIncrementalAsync(ct)
+            : await audit.VerifyChainAsync(ct);
         return Results.Ok(result);
     }
 

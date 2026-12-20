@@ -11,7 +11,8 @@ been exercised in this environment.
    provenance, policy-engine health, and validations are shown there.
 3. Verify the audit chain (`GET /api/admin/audit/verify` or Security page **Verify audit chain**).
    A failed chain means tampering or corruption: stop tool execution, preserve the database, and
-   investigate before relying on audit records.
+   investigate before relying on audit records. `?mode=incremental` is a quicker check of the
+   events after the latest checkpoint; use the default full check, which also covers archives.
 
 ## Common failure signatures
 
@@ -477,7 +478,7 @@ misbehaving or compromised agent key. Budgets are off for every agent until an a
 
 ## Audit export
 
-- **Choose the export by size.** `GET /api/admin/audit/export` returns at most 5,000 rows, newest first, and reports `truncated` when more matched. `GET /api/admin/audit/export/stream` (AGW-OBS-007) returns every matching row as NDJSON, oldest first, for retention pulls. Use the stream for anything larger than a few thousand rows.
+- **Choose the export by size.** `GET /api/admin/audit/export` returns at most 5,000 rows, newest first, and reports `truncated` when more matched. `GET /api/admin/audit/export/stream` (AGW-OBS-007) returns every matching row as NDJSON, oldest first, for retention pulls. Use the stream for anything larger than a few thousand rows. If retention has archived older events, the stream marks that range with a `gap` line (AGW-OBS-004).
 - **Resume, do not restart.** Save the `id` of the last `event` line you wrote. If the transfer fails, request the stream again with `cursor` set to that `id`, the same filters and the header's `through`. The stream is complete only when the `trailer` line arrives.
 - **Each page is a separate read.** The stream does not hold a database read transaction open while a slow client downloads, so long exports do not block the gateway. Memory use is one page (`pageSize`, default 500).
 - **Filters are not stored.** Keep the filters with the saved cursor. A resume with different filters returns a different set of rows.
@@ -566,6 +567,39 @@ startup recovery above.
   recorded `indeterminate` at its startup; that is conservative, and nothing is re-executed.
 - Background workers (approval expiry, webhook delivery, delegated session maintenance) stop with the host and do not
   wait for the drain.
+
+## Audit checkpoints and retention (AGW-OBS-002, AGW-OBS-004)
+
+**Checkpoints.** Every `Gateway:Audit:Checkpoints:IntervalMinutes` (default 60) the gateway records a checkpoint once at least `EveryEvents` (default 5,000) new events exist. A checkpoint stores the id and hash of the newest event it covers, in the `AuditCheckpoints` table. Checkpoints are on by default and add no audit events.
+
+**Signing.** A checkpoint is signed with HMAC-SHA256 only when `Gateway:Audit:Checkpoints:SigningKeyFile` names a file that holds a base64 key of at least 32 bytes. The gateway never generates a key. Keep the key in a read-only secret outside the database. The gateway refuses to start if the file cannot be read or the key is too short. Without a key, checkpoints are unsigned and verification says so. With a key, an unsigned or wrongly signed checkpoint fails verification. The gateway uses one key at a time, and `SigningKeyId` labels its signatures. Changing the key or the id makes older checkpoints fail verification, and there is no re-signing tool, so do not change the key while the chain must verify from its start.
+
+**Verification.** `GET /api/admin/audit/verify` runs the full check by default. It checks:
+- every checkpoint signature;
+- every retention archive segment: file SHA-256, header, each event's link and hash, first and last event, and count;
+- every live event: its link to the previous hash and its own hash;
+- every checkpoint pin: the event a checkpoint names must still have the hash the checkpoint recorded.
+
+`?mode=incremental` checks the signatures and the events after the latest checkpoint. It is quicker, but it does not examine anything before that checkpoint, so use the full check after an incident.
+
+**Retention.** Off by default. With `Gateway:Audit:Retention:Enabled` set to true, every `IntervalHours` (default 24) the gateway may archive and remove up to `MaxEventsPerRun` (default 5,000) of the oldest events, those older than `RetainDays` (default 365). A run:
+1. runs the full verification. If the chain is not valid it stops, removes nothing, and records `audit.retention_failed` with `chain_verification_failed`;
+2. takes the oldest events in id order. It stops at the first event that is newer than the cutoff, or that is tied to an approval still `pending`, `approved`, `consumed` or `indeterminate`. Only that prefix is removed;
+3. never removes the newest event, so the chain always has a retained tip;
+4. writes the selected events to an archive segment: NDJSON in `ArchiveDirectory`, named `audit-<first id>-<last id>-<UTC time>.ndjson`. Each line carries every stored field, including both hashes;
+5. re-reads the segment and checks it against the chain before removing anything;
+6. in one transaction, inserts a `retention` checkpoint that records the segment's file name and SHA-256, removes the selected rows, and appends `audit.retention_pruned` with the counts.
+
+Any failure leaves every row in place, deletes the partial segment, and records `audit.retention_failed`. Reason codes: `chain_verification_failed`, `archive_directory_not_configured`, `archive_write_failed`, `archive_verification_failed`, `retention_error`. The worker logs the failure and tries again at the next interval.
+
+**Readers after a prune.** The JSON export and the admin audit list show only rows that were kept. The NDJSON stream header carries `archivedThroughId` and `retainedFromId`. A cursor below `archivedThroughId` gets a `gap` line that names the archived range.
+
+**Operating the archive.**
+- Put `ArchiveDirectory` on persistent storage and back it up with the database. `scripts/lib/state-backup.mjs` backs up only the database and the keyring, so copy the archive directory separately, or archives that were removed from the database cannot be recovered.
+- An archive that is missing, changed or cut short makes full verification fail, and the message names the retention checkpoint. Do not delete archive files while the chain must verify.
+- Use an absolute path on the data volume. A relative path resolves against the application content root, which is not a persistent volume in the container image.
+
+**What this does not guarantee.** Checkpoints and archives make removal and alteration visible to someone who checks. They do not protect against a person who can write to the database and read or write the key file. Without a signing key, that person can recompute every hash and every checkpoint, and the full check reports the chain valid. With a key, that person can re-sign checkpoints if they hold the key. The gateway keeps no copy outside the database. Record verification results and archive hashes somewhere the database writer cannot reach if you need evidence that survives such a person. See [THREAT_MODEL.md](../THREAT_MODEL.md), rows T10 and T30.
 
 ## Incident response (high level)
 

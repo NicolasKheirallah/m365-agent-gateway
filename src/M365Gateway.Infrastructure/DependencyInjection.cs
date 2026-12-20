@@ -132,7 +132,16 @@ public static class DependencyInjection
         var shutdown = configuration.GetSection($"{GatewaySettings.SectionName}:Shutdown").Get<ShutdownSettings>() ?? new ShutdownSettings();
         services.Configure<Microsoft.Extensions.Hosting.HostOptions>(options =>
             options.ShutdownTimeout = TimeSpan.FromSeconds(shutdown.DrainSeconds + shutdown.ForceStopGraceSeconds + 10));
-        services.AddScoped<IAuditService, AuditService>();
+        // Audit checkpoints and retention (AGW-OBS-002, AGW-OBS-004). The options read the signing key now, so a bad key stops startup.
+        var auditSettings = configuration.GetSection($"{GatewaySettings.SectionName}:Audit").Get<AuditSettings>() ?? new AuditSettings();
+        services.AddSingleton(AuditChainOptionsFactory.Create(auditSettings, contentRootPath));
+        services.AddSingleton(auditSettings.Checkpoints);
+        services.AddSingleton(auditSettings.Retention);
+        services.AddScoped<AuditService>();
+        services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
+        services.AddScoped<AuditCheckpointService>();
+        services.AddScoped<AuditRetentionService>();
+        services.AddHostedService<AuditMaintenanceWorker>();
         services.AddScoped<ApprovalService>();
         services.AddScoped<AgentQuotaService>();
         services.AddHostedService<ApprovalExpiryWorker>();
