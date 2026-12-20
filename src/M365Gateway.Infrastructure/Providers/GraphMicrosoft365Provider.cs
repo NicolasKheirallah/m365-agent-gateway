@@ -135,6 +135,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_get_free_busy" => await GetFreeBusyAsync(graph, baseUrl, arguments, cancellationToken),
                 "m365_suggest_meeting_times" => await SuggestMeetingTimesAsync(graph, arguments, cancellationToken),
                 "m365_create_meeting" => await CreateMeetingAsync(graph, arguments, cancellationToken),
+                "m365_create_planner_task" => await CreatePlannerTaskAsync(graph, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -458,6 +459,24 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
         }, cancellationToken: ct);
         var now = DateTimeOffset.UtcNow;
         return ToElement(new { accepted = true, eventId = created?.Id, submittedAt = now.ToString("O", CultureInfo.InvariantCulture) });
+    }
+
+    private static async Task<JsonElement> CreatePlannerTaskAsync(GraphServiceClient graph, JsonElement args, CancellationToken ct)
+    {
+        var planId = PlannerTaskArguments.PlanId(args);
+        var bucketId = PlannerTaskArguments.OptionalBucketId(args);
+        var title = PlannerTaskArguments.Title(args);
+        var dueDate = ArgumentTimes.OptionalOffsetUtc(args, "due_date");
+        // The task is created with no assignments, so no assignee is notified by this call.
+        var created = await graph.Planner.Tasks.PostAsync(new PlannerTask
+        {
+            PlanId = planId,
+            BucketId = bucketId,
+            Title = title,
+            DueDateTime = dueDate,
+        }, cancellationToken: ct);
+        var now = DateTimeOffset.UtcNow;
+        return ToElement(new { accepted = true, taskId = created?.Id, submittedAt = now.ToString("O", CultureInfo.InvariantCulture) });
     }
 
     private async Task<JsonElement> FindPeopleAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)

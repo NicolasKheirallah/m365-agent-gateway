@@ -471,6 +471,16 @@ Each scheduling tool uses one delegated permission and no application permission
 
 `Calendars.ReadWrite` is wider than the read permissions the scheduling tools use. It lets the signed-in user's calendar be changed, so each call is approval-gated, and attendees are subject to the global recipient allowlist. Tenant or user consent for `Calendars.ReadWrite` must exist before an agent is assigned the tool. The gateway does not test that consent live.
 
+### Planner task permission (AGW-GRAPH-008)
+
+`m365_create_planner_task` uses one delegated permission and no application permission. It is assigned to no existing agent or policy, so the permission is requested only for an agent an administrator assigns the tool to.
+
+| Delegated permission | Tool | Graph request | Delegated admin consent | Evidence |
+|---|---|---|---|---|
+| `Tasks.ReadWrite` | `m365_create_planner_task` | `POST /planner/tasks` | Not confirmed from the pages read | Microsoft Learn `planner-post-tasks`: least privileged delegated permission `Tasks.ReadWrite`; higher privileged `Group.ReadWrite.All`; personal Microsoft accounts not supported; application least privileged `Tasks.ReadWrite.All` |
+
+The gateway requests only `Tasks.ReadWrite`. It does not request `Group.ReadWrite.All`, which Learn lists as a higher privilege. Whether a plan the user can see needs group membership or further access is not confirmed from the pages read, so it must be tested in a tenant before an agent is assigned the tool.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install

@@ -101,6 +101,8 @@ public static class PolicyTestData
 
     public static object Meeting(params string[] attendees) => new { subject = "Policy fixture", attendees, start = "2027-01-10T09:00:00Z", end = "2027-01-10T09:30:00Z" };
 
+    public static object PlannerTaskFor(object planId) => new { plan_id = planId, title = "Policy fixture" };
+
     public static PolicyRule CalendarWeek() => new()
     {
         Id = "calendar-week",
@@ -201,6 +203,12 @@ public static class PolicyTestData
         Add("meeting attendees inside the constrained domain are satisfied", ToolContext("m365_create_meeting", Meeting("ALEX@Contoso.example"), [attendeesInternal]), PolicyOutcome.Allow, "allowed", "meet-internal");
         Add("meeting attendee outside the constrained domain is not satisfied", ToolContext("m365_create_meeting", Meeting("alex@contoso.example", "x@external.test"), [attendeesInternal]), PolicyOutcome.Deny, "constraint_not_satisfied");
         Add("meeting attendee display-name form is malformed", ToolContext("m365_create_meeting", Meeting("Alex <alex@contoso.example>"), [attendeesInternal]), PolicyOutcome.Deny, "constraint_not_evaluable");
+
+        // AGW-GRAPH-008: the plan is an Identifier argument, so only the plans a policy names are satisfied.
+        var planAllowList = new PolicyRule { Id = "plan-finance", Effect = RuleEffect.Allow, Tools = ["m365_create_planner_task"], Operations = [ToolOperation.Write], Constraints = new Dictionary<string, ArgumentConstraint> { ["plan_id"] = new ArgumentConstraint { Allow = ["plan-contoso-finance"] } } };
+        Add("planner plan named in the allow list is satisfied", ToolContext("m365_create_planner_task", PlannerTaskFor("plan-contoso-finance"), [planAllowList]), PolicyOutcome.Allow, "allowed", "plan-finance");
+        Add("planner plan not named in the allow list is not satisfied", ToolContext("m365_create_planner_task", PlannerTaskFor("plan-other-team"), [planAllowList]), PolicyOutcome.Deny, "constraint_not_satisfied");
+        Add("planner plan identifier that is not a string is not evaluable", ToolContext("m365_create_planner_task", PlannerTaskFor(42), [planAllowList]), PolicyOutcome.Deny, "constraint_not_evaluable");
         Add("calendar span within maxDays", ToolContext("m365_list_calendar_events", new { start = "2026-12-18T00:00:00Z", end = "2026-12-25T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Allow, "allowed", "calendar-week");
         Add("calendar span one tick over maxDays", ToolContext("m365_list_calendar_events", new { start = "2026-12-18T00:00:00Z", end = "2026-12-25T00:00:00.0000001Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_satisfied");
         Add("calendar reversed span", ToolContext("m365_list_calendar_events", new { start = "2026-12-25T00:00:00Z", end = "2026-12-18T00:00:00Z" }, [CalendarWeek()]), PolicyOutcome.Deny, "constraint_not_satisfied");

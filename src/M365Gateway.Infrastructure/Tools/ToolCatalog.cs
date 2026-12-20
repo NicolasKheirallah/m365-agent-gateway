@@ -1210,6 +1210,50 @@ public static class ToolCatalog
             Constraints = [new ToolConstraintDescriptor("attendees", ToolConstraintType.Recipients)],
             ExampleArguments = """{"subject":"Synthetic planning meeting","attendees":["alex.wilber@contoso.example"],"start":"2027-01-10T09:00:00Z","end":"2027-01-10T09:30:00Z","body_text":"Synthetic agenda. Replace with approved content before any live use."}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_create_planner_task",
+            Title = "Create Planner task (approval required)",
+            Description = "Creates one task in an existing Planner plan; Microsoft Graph decides whether the signed-in user may add tasks to that plan. The task is created unassigned, so no assignment notifies anyone. An optional bucket and an optional due date in UTC may be given. Every execution requires an unexpired, single-use human approval bound to the exact arguments. Delegated only; application-only mode is not supported.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "plan_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+                    "bucket_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+                    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "due_date": { "type": "string", "format": "date-time" }
+                  },
+                  "required": ["plan_id", "title"],
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["accepted", "submittedAt"],
+                  "properties": {
+                    "accepted": { "type": "boolean" },
+                    "taskId": { "type": ["string", "null"] },
+                    "submittedAt": { "type": "string" }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["Tasks.ReadWrite"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Write,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = true,
+            RateLimitCategory = "write",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.StructuredServiceMetadata,
+            TimeoutSeconds = 20,
+            ResourceArgument = "plan_id",
+            Constraints = [new ToolConstraintDescriptor("plan_id", ToolConstraintType.Identifier)],
+            ExampleArguments = """{"plan_id":"plan-synthetic-1","bucket_id":"bucket-synthetic-1","title":"Synthetic follow-up task","due_date":"2027-01-30T17:00:00Z"}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

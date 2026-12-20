@@ -67,6 +67,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_get_free_busy" => GetFreeBusy(identity, arguments),
             "m365_suggest_meeting_times" => SuggestMeetingTimes(identity, arguments),
             "m365_create_meeting" => CreateMeeting(arguments, now),
+            "m365_create_planner_task" => CreatePlannerTask(arguments, now),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -416,6 +417,20 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         {
             accepted = true,
             eventId = "mock-event-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
+            submittedAt = now.ToString("O"),
+        });
+    }
+
+    private static JsonElement CreatePlannerTask(JsonElement args, DateTimeOffset now)
+    {
+        _ = PlannerTaskArguments.PlanId(args);
+        _ = PlannerTaskArguments.OptionalBucketId(args);
+        _ = PlannerTaskArguments.Title(args);
+        _ = ArgumentTimes.OptionalOffsetUtc(args, "due_date");
+        return ToElement(new
+        {
+            accepted = true,
+            taskId = "mock-planner-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)),
             submittedAt = now.ToString("O"),
         });
     }

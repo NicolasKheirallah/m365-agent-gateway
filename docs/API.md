@@ -116,7 +116,7 @@ fields, both from a closed vocabulary:
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
   `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` are `untrusted` / `tenant-content`. `m365_send_email` and
-  `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times` and `m365_create_meeting` are `structured` / `service-metadata`.
+  `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times`, `m365_create_meeting` and `m365_create_planner_task` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
 whether text is safe. The label adds no filtering: it does not change, remove or redact any content,
@@ -169,7 +169,7 @@ Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_fi
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
 (the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below). Approval-gated write tools: `m365_send_email`,
-`m365_post_teams_message`, `m365_create_meeting` (delegated modes only). There is no generic Graph request tool.
+`m365_post_teams_message`, `m365_create_meeting`, `m365_create_planner_task` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
@@ -259,6 +259,25 @@ its only delegated permission, and it offers no application mode.
 - Graph is called once per approved execution and is never retried. A transient failure, such as a 5xx or a timeout, leaves the outcome unknown: the call is reported as `indeterminate`, the approval is recorded as Indeterminate, and an operator must check whether the event exists (AGW-APR-009). A non-transient failure, such as a 403, is reported as `provider_error`.
 - The result returns `accepted`, `eventId` (the Graph event identifier) and `submittedAt`. The subject, attendees and body are not returned.
 - Unverified: live behavior, the admin-consent status of `Calendars.ReadWrite`, and whether `POST /me/events` accepts the `UTC` time-zone name. Learn says `dateTimeTimeZone` can be any Windows-supported zone but that methods "might not support all" of them.
+
+### Planner task creation (AGW-GRAPH-008)
+
+`m365_create_planner_task` creates one task in an existing Planner plan through `POST /planner/tasks` (Microsoft Learn,
+[Create plannerTask](https://learn.microsoft.com/en-us/graph/api/planner-post-tasks)). It is a write. Every execution
+needs an unexpired, single-use human approval bound to the exact arguments. It is delegated only, with `Tasks.ReadWrite`
+as its only delegated permission, and it offers no application mode.
+
+| Argument | Rules |
+|---|---|
+| `plan_id` | Required, 1 to 64 letters, digits, hyphens or underscores. Checked against any policy `plan_id` allow list (Identifier constraint). Learn requires it to name an existing plan |
+| `bucket_id` | Optional, same character rules. Learn's `bucketId` must be a bucket in the plan |
+| `title` | Required, 1 to 200 characters |
+| `due_date` | Optional ISO 8601 date-time with an explicit offset. Sent in UTC |
+
+- The request carries no assignments, so the call does not assign the task to anyone. Assignments, descriptions, checklists, priority and percent complete are refused by the input schema.
+- Graph is called once per approved execution and is never retried. A transient failure leaves the outcome unknown: the call is reported as `indeterminate`, and the approval is recorded as Indeterminate (AGW-APR-009). A forbidden response is reported as `permission_denied`.
+- The result returns `accepted`, `taskId` (the Graph task identifier) and `submittedAt`. The title and other fields are not returned.
+- Unverified: whether the signed-in user needs plan membership or group access beyond `Tasks.ReadWrite` (not confirmed from the pages read), whether Graph requires `bucketId`, the admin-consent status of `Tasks.ReadWrite`, and live behavior.
 
 ### Pagination
 

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using M365Gateway.Core.Providers;
@@ -20,11 +19,6 @@ internal static class MeetingArguments
 
     /// <summary>Longest meeting that may be created.</summary>
     public static readonly TimeSpan MaxLength = TimeSpan.FromHours(24);
-
-    // RFC 3339 date-time with an explicit offset (Z or +/-HH:MM) and up to 7 fractional digits.
-    private static readonly Regex OffsetDateTime = new(
-        @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})\z",
-        RegexOptions.CultureInvariant);
 
     // One '@', no whitespace, and no leading or trailing '@'.
     private static readonly Regex Address = new(@"^[^\s@]+@[^\s@]+\z", RegexOptions.CultureInvariant);
@@ -83,17 +77,7 @@ internal static class MeetingArguments
         return text;
     }
 
-    private static DateTimeOffset OffsetTime(JsonElement args, string name)
-    {
-        var text = args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-        if (text is null
-            || !OffsetDateTime.IsMatch(text)
-            || !DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-        {
-            throw Invalid($"{name} must be an ISO-8601 date-time with an explicit UTC offset.");
-        }
-        return parsed.ToUniversalTime();
-    }
+    private static DateTimeOffset OffsetTime(JsonElement args, string name) => ArgumentTimes.RequiredOffsetUtc(args, name);
 
     private static string RequiredString(JsonElement args, string name)
     {
