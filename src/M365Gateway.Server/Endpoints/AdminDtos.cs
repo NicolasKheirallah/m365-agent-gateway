@@ -16,6 +16,14 @@ public sealed class CreateAgentRequest
     public List<string>? AllowedTenants { get; set; }
     public string? EntraClientId { get; set; }
     public List<string>? AllowedUserObjectIds { get; set; }
+    /// <summary>Lifetime of the issued key in days (1-3650, never beyond the global MaxAgeDays). Omitted uses the default.</summary>
+    public int? KeyLifetimeDays { get; set; }
+}
+
+/// <summary>Optional body for rotate-key. An omitted body or lifetime uses the default lifetime.</summary>
+public sealed class RotateAgentKeyRequest
+{
+    public int? KeyLifetimeDays { get; set; }
 }
 
 public sealed class UpdateAgentRequest
@@ -54,6 +62,7 @@ public sealed record AgentView(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? LastUsedAt,
     DateTimeOffset? KeyRotatedAt,
+    DateTimeOffset? KeyExpiresAt,
     IReadOnlyList<string> AllowedUserObjectIds,
     bool LiveVerified);
 

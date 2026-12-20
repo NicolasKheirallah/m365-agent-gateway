@@ -254,7 +254,12 @@ tenant-side Conditional Access, network policy, backups, monitoring or an indepe
    prefixes. Expired keys fail `agent_key_expired`; disallowed sources fail
    `agent_source_not_allowed`; both return generic `401` and persist `auth.failure` audit events.
    Rotate through the administrator API: replacement keys authenticate and old keys remain `401`.
-   These are global policies; per-agent lifetimes/CIDRs are not implemented.
+   Each key also has its own expiry (`keyExpiresAt`), chosen by the administrator at create and rotate
+   (`keyLifetimeDays`, `1..3650`; 90 days by default; never beyond `MaxAgeDays` when it is set). An expired
+   key fails `agent_key_expired`. Keys issued before this version have no per-key expiry, so only the global
+   limit applies to them until the agent is rotated. The security overview lists keys that expire within
+   14 days (`agent_key_expiring_soon`) and keys that have expired (`agent_key_expired`); rotate them before
+   they lapse, so the agent keeps working. Per-agent source CIDRs are not implemented.
 5. **Bound concurrent work per agent.** Set `Gateway__Concurrency__MaxInFlightPerAgent` to a small
    positive value (accepted `0..1000`; default `0` disabled). Excess concurrent MCP requests fail
    fast with `rate_limited` / `agent_concurrency_limited` and `retryAfterSeconds=1`; the lease is

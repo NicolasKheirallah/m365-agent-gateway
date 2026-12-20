@@ -43,6 +43,8 @@ public sealed class AgentEntity
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? LastUsedAt { get; set; }
     public DateTimeOffset? KeyRotatedAt { get; set; }
+    /// <summary>When the current local API key stops authenticating (AGW-AUTH-005). Null for keys issued before per-key expiry existed.</summary>
+    public DateTimeOffset? KeyExpiresAt { get; set; }
 }
 
 public sealed class PolicyEntity

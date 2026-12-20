@@ -25,7 +25,8 @@ public sealed record AgentDraft(
     IReadOnlyList<string>? AllowedTools,
     IReadOnlyList<string>? AllowedTenants,
     string? EntraClientId,
-    IReadOnlyList<string>? AllowedUserObjectIds = null);
+    IReadOnlyList<string>? AllowedUserObjectIds = null,
+    int? KeyLifetimeDays = null);
 
 public sealed record AgentUpdateDraft(
     string Name,
@@ -101,6 +102,7 @@ public sealed partial class RegistryService(
         {
             errors.Add("EntraClientId is already bound to another agent.");
         }
+        var keyLifetimeDays = ResolveKeyLifetime(draft.KeyLifetimeDays, errors);
         if (errors.Count > 0 || connection is null || policy is null) return RegistryResult<AgentSecret>.Fail([.. errors]);
 
         var now = timeProvider.GetUtcNow();
@@ -120,6 +122,7 @@ public sealed partial class RegistryService(
             EntraClientId = NormalizeGuidNullable(draft.EntraClientId),
             KeyHash = AgentKeyService.HashKey(rawKey),
             KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey),
+            KeyExpiresAt = now.AddDays(keyLifetimeDays),
             Status = AgentStatus.Active,
             CreatedAt = now,
             UpdatedAt = now,
@@ -143,6 +146,7 @@ public sealed partial class RegistryService(
                     ["policyId"] = agent.PolicyId,
                     ["toolCount"] = tools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["authMode"] = connection.AuthenticationMode.ToString(),
+                    ["keyLifetimeDays"] = keyLifetimeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 },
             }, ct), ct);
     }
@@ -242,16 +246,21 @@ public sealed partial class RegistryService(
             }, ct), ct);
     }
 
-    public async Task<RegistryResult<AgentSecret>> RotateAgentKeyAsync(string agentId, string adminId, CancellationToken ct)
+    public async Task<RegistryResult<AgentSecret>> RotateAgentKeyAsync(string agentId, string adminId, CancellationToken ct, int? keyLifetimeDays = null)
     {
         var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null) return RegistryResult<AgentSecret>.Fail("not_found", "Agent not found.");
         if (agent.Status == AgentStatus.Revoked) return RegistryResult<AgentSecret>.Fail("agent_revoked", "A revoked agent cannot receive a new key.");
+        // Validate before touching the tracked entity so a refused lifetime leaves the current key in place.
+        var errors = new List<string>();
+        var lifetimeDays = ResolveKeyLifetime(keyLifetimeDays, errors);
+        if (errors.Count > 0) return RegistryResult<AgentSecret>.Fail([.. errors]);
         var now = timeProvider.GetUtcNow();
         var rawKey = AgentKeyService.GenerateAgentKey();
         agent.KeyHash = AgentKeyService.HashKey(rawKey);
         agent.KeyPrefix = AgentKeyService.PrefixForDisplay(rawKey);
         agent.KeyRotatedAt = now;
+        agent.KeyExpiresAt = now.AddDays(lifetimeDays);
         agent.UpdatedAt = now;
         return await PersistWithAuditAsync(async () =>
             {
@@ -265,7 +274,21 @@ public sealed partial class RegistryService(
                 ActorId = adminId,
                 AgentId = agent.Id,
                 Outcome = "rotated",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["keyLifetimeDays"] = lifetimeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
             }, ct), ct);
+    }
+
+    /// <summary>Resolves the lifetime for create or rotate, adding a validation error when it is out of range or beyond the global limit.</summary>
+    private int ResolveKeyLifetime(int? requestedDays, List<string> errors)
+    {
+        var globalMaxAgeDays = settings.Value.AgentKeys.MaxAgeDays;
+        if (requestedDays is null) return AgentKeyLifetime.DefaultFor(globalMaxAgeDays);
+        var message = AgentKeyLifetime.Validate(requestedDays.Value, globalMaxAgeDays);
+        if (message is not null) errors.Add(message);
+        return requestedDays.Value;
     }
 
     public async Task<RegistryResult<ConnectionEntity>> CreateConnectionAsync(ConnectionDraft draft, string adminId, CancellationToken ct)

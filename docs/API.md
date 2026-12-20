@@ -184,11 +184,11 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /session` | Caller identity and its effective admin role (`Gateway.Administrator`, `Gateway.Approver`, `Gateway.Auditor` or `Gateway.Operator`), environment, version. Every admin role may read it; agent keys, delegated sessions and tokens without an admin role are refused. |
 | `GET /overview` | Metrics, providers, recent activity/denials, cost disclosure, pending approvals |
 | `GET /agents` | Agent views (no raw keys) |
-| `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide behaviour) |
+| `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide behaviour). Optional `keyLifetimeDays` (see [Agent key expiry](#agent-key-expiry)) |
 | `GET /agents/{id}` | Agent detail |
 | `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding. Omitting `allowedUserObjectIds` keeps the stored list; an explicit `[]` clears it |
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
-| `POST /agents/{id}/rotate-key` | Rotate and return new key once |
+| `POST /agents/{id}/rotate-key` | Rotate and return new key once. Optional JSON body `{ "keyLifetimeDays": n }`; omitted or an empty body uses the default. A refused lifetime is `400` and the current key stays valid |
 | `GET /connections` | Connection views including credential-configured status and active agent count |
 | `POST /connections` | Create explicit Graph connection (`onBehalfOf`, `application`, or `delegated` only when delegated OAuth is enabled with an absolute redirect URI) |
 | `PUT /connections/{id}` | Update display name/description/tenant name only |
@@ -209,7 +209,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /audit/verify` | Recompute hash chain; reports `valid`, verified count, first broken event ID |
 | `GET /security` | Local findings, agent permission exposure, credential health, audit status |
 | `GET /diagnostics` | Runtime configuration, validation-status matrix, configured connections |
-| `GET /settings` | Read-only settings and metering disclosure |
+| `GET /settings` | Read-only settings, metering disclosure, and `agentKeyLifetime` (default, minimum and effective maximum key lifetime in days, and the global `MaxAgeDays`) |
 | `GET /controls` | Emergency control state (see below). Administrator or Auditor |
 | `PUT /controls` | Change the freeze, read-only mode, or disabled-tool list under optimistic concurrency. Administrator only |
 
@@ -311,6 +311,23 @@ denies all users.
 
 The agent list also applies to Entra on-behalf-of user tokens. It has no effect on agents that use an API
 key (application-only and mock), because those calls carry no user identity.
+
+### Agent key expiry
+
+Each local agent key has its own expiry, stored on the agent and returned as `agent.keyExpiresAt` (ISO 8601
+UTC) by every agent response, including the one returned by `POST /agents` and `POST /agents/{id}/rotate-key`.
+
+- **Create and rotate choose the lifetime.** `keyLifetimeDays` is an integer from `1` to `3650`. When it is
+  omitted, or `null`, the default is `90` days. When `Gateway:AgentKeys:MaxAgeDays` is set, the lifetime must not
+  exceed it, and the default is capped to it. A value outside the range, or beyond the cap, is refused with `400`
+  and nothing changes. Rotation starts a new lifetime from the rotation time.
+- **Expired keys are refused** with the same generic `401` as any other refused key. The audit event is
+  `auth.failure` with reason `agent_key_expired`. The global `Gateway:AgentKeys:MaxAgeDays` limit still applies to
+  every key, and either limit can expire a key first.
+- **Keys issued before this version** have `keyExpiresAt: null`. They get no per-key expiry, so only the global
+  limit applies to them. Rotating such an agent gives it a per-key expiry.
+- **Security findings** (`GET /security`, active agents only): `agent_key_expiring_soon` (low) for a key that
+  expires within 14 days, and `agent_key_expired` (medium) for a key that has already expired.
 
 ## Health endpoints
 

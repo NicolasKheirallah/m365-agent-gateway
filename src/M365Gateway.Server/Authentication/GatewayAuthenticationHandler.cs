@@ -225,6 +225,11 @@ public sealed class GatewayAuthenticationHandler(
         {
             return await RejectAsync("agent_key_expired", "agent-key", "agent-key");
         }
+        // Per-key expiry (AGW-AUTH-005). Keys issued before it existed have no KeyExpiresAt and only the global limit applies.
+        if (agent.KeyExpiresAt is { } keyExpiresAt && keyExpiresAt <= timeProvider.GetUtcNow())
+        {
+            return await RejectAsync("agent_key_expired", "agent-key", "agent-key");
+        }
         var allowedSources = settings.Value.AgentKeys.AllowedSourceCidrs
             .Where(entry => !string.IsNullOrWhiteSpace(entry)).ToArray();
         if (allowedSources.Length > 0)

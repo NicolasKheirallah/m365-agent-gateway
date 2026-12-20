@@ -115,7 +115,17 @@ export interface AgentView {
   updatedAt: string;
   lastUsedAt?: string | null;
   keyRotatedAt?: string | null;
+  /** When the current key stops working. Null for keys issued before per-key expiry existed (only the global limit applies). */
+  keyExpiresAt?: string | null;
   liveVerified: boolean;
+}
+
+/** Key lifetime limits from GET /api/admin/settings (agentKeyLifetime). maxDays is already capped by the global limit. */
+export interface AgentKeyLifetimeView {
+  defaultDays: number;
+  minDays: number;
+  maxDays: number;
+  globalMaxAgeDays: number;
 }
 
 export interface AgentSecretResponse {

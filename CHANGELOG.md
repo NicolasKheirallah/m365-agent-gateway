@@ -8,6 +8,7 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Breaking
 
+- **New and rotated agent keys now expire after 90 days by default.** Each agent key gets its own expiry when it is created or rotated (`keyLifetimeDays`, 1 to 3650 days; never beyond `Gateway:AgentKeys:MaxAgeDays` when that is set). An expired key is refused with the generic `401` and audited as `agent_key_expired`. Existing agents are not expired by this change: their current keys have no per-key expiry, so only the global limit applies to them until they are rotated. Automation that creates or rotates agent keys must rotate before the lifetime ends or send `keyLifetimeDays`. See docs/API.md, "Agent key expiry".
 - Production refuses to start until an administrator tenant (`Gateway:Entra:AdminTenantIds`), a key-ring
   certificate (`Gateway:DataProtection:CertificatePath`) and an agent key lifetime
   (`Gateway:AgentKeys:MaxAgeDays`) are configured. See "Required in Production" in DEPLOYMENT.md before
@@ -37,6 +38,7 @@ schemas, and behavior may change. This is **not** a production release.
 
 ### Added
 
+- Per-key expiry for local agent API keys (AGW-AUTH-005). Each agent stores its own `KeyExpiresAt`, set at create and at rotate from `keyLifetimeDays` (1 to 3650, default 90, capped by `Gateway:AgentKeys:MaxAgeDays` when set). The API returns `keyExpiresAt` on every agent view, and rotate accepts an optional body. The security overview lists keys expiring within 14 days (`agent_key_expiring_soon`) and expired keys (`agent_key_expired`). The admin console shows each key's expiry with a badge inside 14 days, offers the lifetime on create and rotate, and reads the limits from `GET /api/admin/settings` (`agentKeyLifetime`). EF migration `AddAgentKeyExpiry` adds a nullable `Agents.KeyExpiresAt`; existing rows stay NULL, so their keys get no per-key expiry and only the global limit applies. Backend: 453 tests pass in `M365AgentGateway.sln` (9 added: 8 in `AgentKeyLifetimeTests`, 1 upgrade test in `ReadinessAndMigrationTests`). Console: 77 Vitest tests (14 added).
 - Startup configuration validation (AGW-FND-001): one validator reports every configuration problem in a single startup error, naming each setting and its fix. Messages never include configured secrets. Production also refuses a plain HTTP public origin, a development or demo deployment mode, and a plain HTTP delegated OAuth callback.
 - `scripts/backup.mjs` and `scripts/restore.mjs` for the database and key ring, with upgrade and rollback notes in
   docs/OPERATIONS.md. Tested with synthetic data only, not against a running gateway.

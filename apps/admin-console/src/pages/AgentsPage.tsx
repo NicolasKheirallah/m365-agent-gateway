@@ -73,7 +73,15 @@ import {
 } from '../lib/format';
 import { useAsync, type AsyncState } from '../lib/hooks';
 import { policyAllowsTool } from '../lib/policyTools';
+import {
+  FALLBACK_KEY_LIFETIME,
+  KEY_EXPIRY_WARNING_DAYS,
+  keyExpiryState,
+  keyLifetimeHelp,
+  parseKeyLifetimeDays,
+} from '../lib/agentKeys';
 import type {
+  AgentKeyLifetimeView,
   AgentSecretResponse,
   AgentView,
   AuditPageResponse,
@@ -93,6 +101,7 @@ interface AgentFormState {
   allowedTools: string[];
   allowedUserObjectIds: string[];
   entraClientId: string;
+  keyLifetimeDays: string;
 }
 
 type AgentAction = { kind: 'disable' | 'enable' | 'revoke' | 'rotate'; agent: AgentView };
@@ -123,6 +132,14 @@ export function AgentsPage() {
   const [sort, setSort] = useState<{ key: AgentSortKey; dir: SortDirection }>({ key: 'name', dir: 'ascending' });
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // Key lifetime limits are administrator-only, so operators never read them and fall back to the defaults.
+  const lifetimeSettings = useAsync<AgentKeyLifetimeView>(
+    (signal) => apiGet<{ agentKeyLifetime: AgentKeyLifetimeView }>('/api/admin/settings', signal).then((body) => body.agentKeyLifetime),
+    [],
+    { enabled: canManage },
+  );
+  const keyLifetime = lifetimeSettings.data ?? FALLBACK_KEY_LIFETIME;
+  const [rotateLifetime, setRotateLifetime] = useState('');
   const [editing, setEditing] = useState<AgentView | null>(null);
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<AgentFormState>(emptyForm());
@@ -287,6 +304,7 @@ export function AgentsPage() {
       .map((tool) => tool.name);
     setForm({
       ...emptyForm(),
+      keyLifetimeDays: String(keyLifetime.defaultDays),
       connectionId: defaultConnection?.id ?? '',
       policyId: defaultPolicy?.id ?? '',
       allowedTools:
@@ -314,6 +332,8 @@ export function AgentsPage() {
       allowedTools: [...agent.allowedTools],
       allowedUserObjectIds: [...agent.allowedUserObjectIds],
       entraClientId: agent.entraClientId ?? '',
+      // The lifetime is chosen at create and rotate only, so an edit never sends it.
+      keyLifetimeDays: String(keyLifetime.defaultDays),
     });
     setFormError(undefined);
     setDialogOpen(true);
@@ -339,6 +359,10 @@ export function AgentsPage() {
       if (userDraft.trim()) {
         return 'Click “Add users” to include the user object IDs you entered, or clear that field, before continuing.';
       }
+    }
+    if (index === 2 && !editing) {
+      const lifetime = parseKeyLifetimeDays(form.keyLifetimeDays, keyLifetime);
+      if ('error' in lifetime) return lifetime.error;
     }
     if (index === 3 && form.allowedTools.length === 0) {
       return 'Assign at least one reviewed tool. An agent with no tools cannot serve useful work.';
@@ -397,7 +421,11 @@ export function AgentsPage() {
         agents.reload();
         inspectorEvents.reload();
       } else {
-        const created = await apiPost<AgentSecretResponse>('/api/admin/agents', payload);
+        const lifetime = parseKeyLifetimeDays(form.keyLifetimeDays, keyLifetime);
+        const created = await apiPost<AgentSecretResponse>('/api/admin/agents', {
+          ...payload,
+          keyLifetimeDays: 'days' in lifetime ? lifetime.days : null,
+        });
         setDialogOpen(false);
         setCopied(false);
         setSecret({ value: created, context: 'new agent' });
@@ -418,7 +446,12 @@ export function AgentsPage() {
     const { kind, agent } = confirmAction;
     try {
       if (kind === 'rotate') {
-        const rotated = await apiPost<AgentSecretResponse>(`/api/admin/agents/${agent.id}/rotate-key`, {});
+        const lifetime = parseKeyLifetimeDays(rotateLifetime, keyLifetime);
+        if ('error' in lifetime) {
+          setActionError(lifetime.error);
+          return;
+        }
+        const rotated = await apiPost<AgentSecretResponse>(`/api/admin/agents/${agent.id}/rotate-key`, { keyLifetimeDays: lifetime.days });
         setConfirmAction(null);
         setCopied(false);
         setSecret({ value: rotated, context: `key rotation for ${agent.name}` });
@@ -458,6 +491,7 @@ export function AgentsPage() {
 
   const requestAction = (kind: AgentAction['kind'], agent: AgentView) => {
     setActionError(undefined);
+    if (kind === 'rotate') setRotateLifetime(String(keyLifetime.defaultDays));
     setConfirmAction({ kind, agent });
   };
 
@@ -701,6 +735,7 @@ export function AgentsPage() {
                         <span className="cell-secondary">
                           {agent.keyRotatedAt ? `Rotated ${formatDateTime(agent.keyRotatedAt)}` : `Created ${formatDateTime(agent.createdAt)}`}
                         </span>
+                        <KeyExpiryNotice keyExpiresAt={agent.keyExpiresAt} />
                         <span className="cell-secondary">
                           {agent.lastUsedAt ? `Last used ${formatDateTime(agent.lastUsedAt)}` : 'Not used yet'}
                         </span>
@@ -991,6 +1026,23 @@ export function AgentsPage() {
                                 : 'Mock agents authenticate with the gateway API key and return synthetic data only.'}
                         </span>
                       </div>
+                      {!editing && (
+                        <div className="form-row form-row-wide">
+                          <label className="field-label" htmlFor="agent-key-lifetime">
+                            Key lifetime (days) <span className="required-mark">*</span>
+                          </label>
+                          <Input
+                            id="agent-key-lifetime"
+                            type="number"
+                            min={keyLifetime.minDays}
+                            max={keyLifetime.maxDays}
+                            step={1}
+                            value={form.keyLifetimeDays}
+                            onChange={(_, data) => setForm({ ...form, keyLifetimeDays: data.value })}
+                          />
+                          <span className="field-help">{keyLifetimeHelp(keyLifetime)}</span>
+                        </div>
+                      )}
                       <div className="form-row form-row-wide">
                         <label className="field-label" htmlFor="agent-user-ids">
                           Allowed user object IDs
@@ -1346,6 +1398,24 @@ export function AgentsPage() {
                   <MessageBarBody>The current key stops working immediately. The replacement is shown once after rotation.</MessageBarBody>
                 </MessageBar>
               )}
+              {confirmAction?.kind === 'rotate' && (
+                <div className="form-row form-row-wide">
+                  <label className="field-label" htmlFor="rotate-key-lifetime">
+                    New key lifetime (days) <span className="required-mark">*</span>
+                  </label>
+                  <Input
+                    id="rotate-key-lifetime"
+                    type="number"
+                    min={keyLifetime.minDays}
+                    max={keyLifetime.maxDays}
+                    step={1}
+                    value={rotateLifetime}
+                    disabled={acting}
+                    onChange={(_, data) => setRotateLifetime(data.value)}
+                  />
+                  <span className="field-help">{keyLifetimeHelp(keyLifetime)}</span>
+                </div>
+              )}
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={() => setConfirmAction(null)} disabled={acting}>
@@ -1489,7 +1559,14 @@ function AgentDetails({
             <dt>Key last rotated</dt>
             <dd>{agent.keyRotatedAt ? formatDateTime(agent.keyRotatedAt) : 'Never rotated'}</dd>
           </div>
+          <div>
+            <dt>Key expires</dt>
+            <dd>
+              <KeyExpiryNotice keyExpiresAt={agent.keyExpiresAt} />
+            </dd>
+          </div>
         </dl>
+        <KeyExpiryWarning keyExpiresAt={agent.keyExpiresAt} />
       </section>
 
       <section className="detail-section">
@@ -1601,6 +1678,55 @@ function AgentDetails({
   );
 }
 
+/** Shows when a local API key stops working, with a badge inside the warning window (AGW-AUTH-005). */
+function KeyExpiryNotice({ keyExpiresAt }: { keyExpiresAt?: string | null }) {
+  const state = keyExpiryState(keyExpiresAt, new Date());
+  if (state.kind === 'none') return <span className="cell-secondary">No per-key expiry</span>;
+  const expiresText = formatDateTime(keyExpiresAt ?? '');
+  if (state.kind === 'expired') {
+    return (
+      <>
+        <Badge appearance="filled" color="danger">
+          Expired
+        </Badge>
+        <span className="cell-secondary">Expired {expiresText}</span>
+      </>
+    );
+  }
+  if (state.kind === 'expiring') {
+    return (
+      <>
+        <span className="cell-secondary">Expires {expiresText}</span>
+        <Badge appearance="tint" color="warning">
+          Expires in {state.days} {state.days === 1 ? 'day' : 'days'}
+        </Badge>
+      </>
+    );
+  }
+  return <span className="cell-secondary">Expires {expiresText}</span>;
+}
+
+function KeyExpiryWarning({ keyExpiresAt }: { keyExpiresAt?: string | null }) {
+  const state = keyExpiryState(keyExpiresAt, new Date());
+  if (state.kind === 'expired') {
+    return (
+      <MessageBar intent="error" layout="multiline">
+        <MessageBarBody>This key has expired, so the agent cannot authenticate. Rotate the key and give the replacement to the agent.</MessageBarBody>
+      </MessageBar>
+    );
+  }
+  if (state.kind === 'expiring') {
+    return (
+      <MessageBar intent="warning" layout="multiline">
+        <MessageBarBody>
+          This key expires within {KEY_EXPIRY_WARNING_DAYS} days. Rotate it and give the replacement to the agent before then.
+        </MessageBarBody>
+      </MessageBar>
+    );
+  }
+  return null;
+}
+
 function SummaryBlock({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="summary-block">
@@ -1664,6 +1790,7 @@ function emptyForm(): AgentFormState {
     allowedTools: [],
     allowedUserObjectIds: [],
     entraClientId: '',
+    keyLifetimeDays: String(FALLBACK_KEY_LIFETIME.defaultDays),
   };
 }
 

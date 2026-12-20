@@ -5,11 +5,17 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentsPage } from './AgentsPage';
 import { AccessContext, OPERATOR_ROLE } from '../lib/access';
-import type { AgentView, ConnectionView, PolicyView, ToolView } from '../lib/types';
+import type { AgentKeyLifetimeView, AgentView, ConnectionView, PolicyView, ToolView } from '../lib/types';
 
 const TENANT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const USER_A = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const USER_B = '6b1d4e0a-2c3f-4a5b-8c9d-0e1f2a3b4c5d';
+const DAY_MS = 86_400_000;
+const keyLifetimeSettings: AgentKeyLifetimeView = { defaultDays: 90, minDays: 1, maxDays: 3650, globalMaxAgeDays: 0 };
+
+function inDays(days: number): string {
+  return new Date(Date.now() + days * DAY_MS).toISOString();
+}
 
 const connection: ConnectionView = {
   id: 'conn_delegated',
@@ -104,6 +110,7 @@ function agentView(overrides: Partial<AgentView> = {}): AgentView {
     updatedAt: '2026-12-19T10:00:00Z',
     lastUsedAt: null,
     keyRotatedAt: null,
+    keyExpiresAt: null,
     liveVerified: false,
     ...overrides,
   };
@@ -144,6 +151,14 @@ function stubAdminApi(agent: AgentView, respondToPut: (body: Record<string, unkn
       if (method === 'GET' && url === '/api/admin/policies') return jsonResponse([policy]);
       if (method === 'GET' && url === '/api/admin/tools') {
         return jsonResponse({ catalogVersion: 'test', liveValidation: 'none', tools: [readTool] });
+      }
+      if (method === 'GET' && url === '/api/admin/settings') return jsonResponse({ agentKeyLifetime: keyLifetimeSettings });
+      if (method === 'POST' && url === `/api/admin/agents/${agent.id}/rotate-key`) {
+        return jsonResponse({
+          agent: agentView({ ...agent, keyRotatedAt: inDays(0), keyExpiresAt: inDays(90) }),
+          apiKey: 'm365agt_rotated_fixture_not_a_real_credential',
+          warning: 'The previous key is invalid immediately. Store this new key now; it is shown once.',
+        });
       }
       if (method === 'PUT' && url === `/api/admin/agents/${agent.id}`) return respondToPut(body ?? {});
       if (method === 'POST' && url === '/api/admin/agents') {
@@ -346,4 +361,99 @@ describe('AgentsPage role access', () => {
     const reads = requests.filter((request) => request.method === 'GET').map((request) => request.url);
     expect(reads).toEqual(['/api/admin/agents']);
   }, PAGE_TEST_TIMEOUT);
+});
+
+describe('AgentsPage key lifetime (AGW-AUTH-005)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('offers a key lifetime on create, defaults to the gateway default, and sends the chosen value', async () => {
+    const user = userEvent.setup();
+    const requests = stubAdminApi(agentView());
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New agent' })).toBeEnabled(), UI_TIMEOUT);
+
+    await user.click(screen.getByRole('button', { name: 'New agent' }));
+    const wizard = await screen.findByRole('dialog', { name: 'Register an agent' }, UI_TIMEOUT);
+    await user.type(within(wizard).getByLabelText(/Display name/), 'Finance reporting bot');
+    await goToAuthenticationStep(user, wizard);
+
+    const lifetime = within(wizard).getByLabelText(/Key lifetime \(days\)/);
+    expect(lifetime).toHaveValue(90);
+    await user.clear(lifetime);
+    await user.type(lifetime, '45');
+
+    await goToReview(user, wizard);
+    await user.click(within(wizard).getByRole('button', { name: 'Create agent & issue key' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST')).toBe(true), UI_TIMEOUT);
+    const post = requests.find((request) => request.method === 'POST');
+    expect(post?.body).toEqual(expect.objectContaining({ keyLifetimeDays: 45 }));
+  }, PAGE_TEST_TIMEOUT);
+
+  it('refuses a create lifetime outside 1 to 3650 days without sending the request', async () => {
+    const user = userEvent.setup();
+    const requests = stubAdminApi(agentView());
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New agent' })).toBeEnabled(), UI_TIMEOUT);
+
+    await user.click(screen.getByRole('button', { name: 'New agent' }));
+    const wizard = await screen.findByRole('dialog', { name: 'Register an agent' }, UI_TIMEOUT);
+    await user.type(within(wizard).getByLabelText(/Display name/), 'Finance reporting bot');
+    await goToAuthenticationStep(user, wizard);
+
+    const lifetime = within(wizard).getByLabelText(/Key lifetime \(days\)/);
+    await user.clear(lifetime);
+    await user.type(lifetime, '5000');
+    // Validation stops the wizard on the authentication step, so the lifetime is never sent.
+    await user.click(within(wizard).getByRole('button', { name: 'Next' }));
+
+    expect(await within(wizard).findByText(/Enter a whole number of days from 1 to 3650/, undefined, UI_TIMEOUT)).toBeTruthy();
+    expect(within(wizard).getByRole('heading', { name: 'Authentication' })).toBeTruthy();
+    expect(requests.some((request) => request.method === 'POST')).toBe(false);
+  }, PAGE_TEST_TIMEOUT);
+
+  it('sends the chosen lifetime when a key is rotated', async () => {
+    const user = userEvent.setup();
+    const requests = stubAdminApi(agentView());
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'More actions for Mail reader' }, UI_TIMEOUT));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rotate key' }, UI_TIMEOUT));
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm agent action' }, UI_TIMEOUT);
+    const lifetime = within(dialog).getByLabelText(/New key lifetime \(days\)/);
+    expect(lifetime).toHaveValue(90);
+    await user.clear(lifetime);
+    await user.type(lifetime, '30');
+    await user.click(within(dialog).getByRole('button', { name: 'Rotate key' }));
+
+    await waitFor(() => expect(requests.some((request) => request.url.endsWith('/rotate-key'))).toBe(true), UI_TIMEOUT);
+    expect(requests.find((request) => request.url.endsWith('/rotate-key'))?.body).toEqual({ keyLifetimeDays: 30 });
+  }, PAGE_TEST_TIMEOUT);
+
+  it('shows the expiry of each key and warns when it expires within 14 days', async () => {
+    stubAdminApi(agentView({ keyExpiresAt: inDays(5) }));
+    renderPage();
+    expect(await screen.findByText('Expires in 5 days', undefined, UI_TIMEOUT)).toBeTruthy();
+  });
+
+  it('marks a key that has already expired', async () => {
+    stubAdminApi(agentView({ keyExpiresAt: inDays(-2) }));
+    renderPage();
+    expect(await screen.findByText('Expired', { exact: true }, UI_TIMEOUT)).toBeTruthy();
+  });
+
+  it('shows no warning for a key that expires after 14 days', async () => {
+    stubAdminApi(agentView({ keyExpiresAt: inDays(60) }));
+    renderPage();
+    expect(await screen.findByText(/^Expires /, undefined, UI_TIMEOUT)).toBeTruthy();
+    expect(screen.queryByText(/^Expires in /)).toBeNull();
+    expect(screen.queryByText('Expired', { exact: true })).toBeNull();
+  });
+
+  it('says so for a key issued before per-key expiry, which only the global limit governs', async () => {
+    stubAdminApi(agentView({ keyExpiresAt: null }));
+    renderPage();
+    expect(await screen.findByText('No per-key expiry', undefined, UI_TIMEOUT)).toBeTruthy();
+  });
 });

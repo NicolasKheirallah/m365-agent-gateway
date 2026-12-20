@@ -305,7 +305,8 @@ public static class AdminEndpoints
             request.AllowedTools,
             request.AllowedTenants,
             request.EntraClientId,
-            request.AllowedUserObjectIds), AdminId(http), ct);
+            request.AllowedUserObjectIds,
+            request.KeyLifetimeDays), AdminId(http), ct);
         if (!result.Success || result.Value is null)
         {
             return Error(result.ErrorCode ?? "validation_failed", "The agent could not be created.", errors: result.Errors);
@@ -379,12 +380,17 @@ public static class AdminEndpoints
     }
 
     private static async Task<IResult> RotateAgentKey(
-        string id, HttpContext http, GatewayDbContext db, RegistryService registry, CancellationToken ct)
+        string id, RotateAgentKeyRequest? request, HttpContext http, GatewayDbContext db, RegistryService registry, CancellationToken ct)
     {
-        var result = await registry.RotateAgentKeyAsync(id, AdminId(http), ct);
+        var result = await registry.RotateAgentKeyAsync(id, AdminId(http), ct, request?.KeyLifetimeDays);
         if (!result.Success || result.Value is null)
         {
-            var status = result.ErrorCode == "not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;
+            var status = result.ErrorCode switch
+            {
+                "not_found" => StatusCodes.Status404NotFound,
+                "validation_error" => StatusCodes.Status400BadRequest,
+                _ => StatusCodes.Status409Conflict,
+            };
             return Error(result.ErrorCode ?? "key_rotation_failed", "The agent key could not be rotated.", status, result.Errors);
         }
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == result.Value.Agent.ConnectionId, ct);
@@ -426,6 +432,7 @@ public static class AdminEndpoints
             agent.UpdatedAt,
             agent.LastUsedAt,
             agent.KeyRotatedAt,
+            agent.KeyExpiresAt,
             ParseStrings(agent.AllowedUserObjectIdsJson),
             LiveVerified: false);
     }
@@ -1048,6 +1055,21 @@ public static class AdminEndpoints
             }
         }
 
+        // Per-key expiry (AGW-AUTH-005). Keys issued before per-key expiry existed have no expiry and are not listed here.
+        foreach (var agent in agents.Where(a => a.Status == AgentStatus.Active && a.KeyExpiresAt is not null))
+        {
+            var keyExpiresAt = agent.KeyExpiresAt!.Value;
+            var expiresText = keyExpiresAt.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+            if (keyExpiresAt <= now)
+            {
+                findings.Add(new FindingView("medium", "agent_key_expired", $"API key expired for '{agent.Name}'", $"The local API key for this agent expired at {expiresText}. The agent cannot authenticate with it.", "Rotate the agent key and deliver the new key to the agent, or disable the agent if it is no longer needed."));
+            }
+            else if (keyExpiresAt <= now.AddDays(AgentKeyLifetime.ExpiringSoonDays))
+            {
+                findings.Add(new FindingView("low", "agent_key_expiring_soon", $"API key expires within 14 days for '{agent.Name}'", $"The local API key for this agent expires at {expiresText}.", "Rotate the agent key before it expires and deliver the replacement to the agent. Rotation issues a new key with a fresh lifetime."));
+            }
+        }
+
         foreach (var policy in policies.Values.Where(p => p.IsActive))
         {
             PolicyDocument document;
@@ -1232,6 +1254,13 @@ public static class AdminEndpoints
                 authorityHost = settings.Value.Entra.AuthorityHost,
             },
             bootstrapAdministrator = new { enabled = bootstrapAdmin.Enabled, source = bootstrapAdmin.Source },
+            agentKeyLifetime = new
+            {
+                defaultDays = AgentKeyLifetime.DefaultFor(settings.Value.AgentKeys.MaxAgeDays),
+                minDays = AgentKeyLifetime.MinimumDays,
+                maxDays = AgentKeyLifetime.EffectiveMaximumFor(settings.Value.AgentKeys.MaxAgeDays),
+                globalMaxAgeDays = settings.Value.AgentKeys.MaxAgeDays,
+            },
             graphConnections = new { total = connections.Count(c => c.Provider == "graph"), credentialsConfigured = graphCredentialsConfigured },
             telemetry = new { otlpConfigured = !string.IsNullOrWhiteSpace(settings.Value.Telemetry.OtlpEndpoint), serviceName = settings.Value.Telemetry.ServiceName },
             costMetering = new { mode = "not_configured", note = "Gateway request counts are operational observations. Microsoft 365 usage and billing are not queried; no currency cost is estimated or displayed." },

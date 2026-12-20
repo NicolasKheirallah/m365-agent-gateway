@@ -62,11 +62,12 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.MigrateAsync();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.Equal(4, applied.Length);
+                Assert.Equal(5, applied.Length);
                 Assert.EndsWith("_InitialCreate", applied[0]);
                 Assert.EndsWith("_AddDelegatedOAuthSessions", applied[1]);
                 Assert.EndsWith("_M1EmergencyControlsAndAgentCredentials", applied[2]);
                 Assert.EndsWith("_RemoveAgentEnhancedAudit", applied[3]);
+                Assert.EndsWith("_AddAgentKeyExpiry", applied[4]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -104,6 +105,90 @@ public sealed class ReadinessAndMigrationTests
                 await db.Database.OpenConnectionAsync();
                 command.CommandText = "PRAGMA journal_mode;";
                 Assert.Equal("wal", (await command.ExecuteScalarAsync())?.ToString()?.ToLowerInvariant());
+                await db.Database.CloseConnectionAsync();
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                if (File.Exists(dbPath + suffix)) File.Delete(dbPath + suffix);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Upgrading_an_existing_agent_leaves_its_key_without_per_key_expiry()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"m365-key-expiry-upgrade-{Guid.NewGuid():N}.db");
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddDbContext<GatewayDbContext>(options =>
+                options.UseSqlite($"Data Source={dbPath};Pooling=False;Foreign Keys=True;Default Timeout=30"));
+            await using var provider = services.BuildServiceProvider();
+
+            // Stand at the schema an install has before per-key expiry existed, with an agent whose key was issued earlier.
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+                await db.GetService<IMigrator>().MigrateAsync("20261220083657_RemoveAgentEnhancedAudit");
+                db.Connections.Add(new ConnectionEntity
+                {
+                    Id = "conn_key_upgrade_fixture",
+                    Name = "Key upgrade fixture connection",
+                    Provider = "mock",
+                    TenantId = "11111111-1111-4111-8111-111111111111",
+                    ClientId = "22222222-2222-4222-8222-222222222222",
+                    AuthenticationMode = AuthenticationMode.MockDelegated,
+                });
+                db.Policies.Add(new PolicyEntity
+                {
+                    Id = "pol_key_upgrade_fixture",
+                    Name = "Key upgrade fixture policy",
+                    DocumentJson = "{}",
+                });
+                await db.SaveChangesAsync();
+
+                await db.Database.OpenConnectionAsync();
+                await using (var command = db.Database.GetDbConnection().CreateCommand())
+                {
+                    command.CommandText = """
+                        INSERT INTO Agents (Id, Name, Description, Owner, ClientType, ConnectionId, PolicyId,
+                            AllowedToolsJson, AllowedTenantsJson, AllowedUserObjectIdsJson, EntraClientId,
+                            KeyHash, KeyPrefix, Status, CreatedAt, UpdatedAt, LastUsedAt, KeyRotatedAt)
+                        VALUES ('agt_key_upgrade_fixture', 'Key upgrade fixture agent', '', 'tests', 'mcp-client',
+                            'conn_key_upgrade_fixture', 'pol_key_upgrade_fixture', '["m365_user_profile"]', '[]', '[]', NULL,
+                            'hash-key-upgrade-fixture', 'm365agt_keyu', 0,
+                            639317160000000000, 639317160000000000, NULL, NULL);
+                        """;
+                    await command.ExecuteNonQueryAsync();
+                }
+                await db.Database.CloseConnectionAsync();
+            }
+
+            // Upgrade exactly as startup does: versioned migrations, then WAL.
+            await GatewayDatabaseBootstrapper.MigrateAsync(provider);
+
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+                Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+
+                await db.Database.OpenConnectionAsync();
+                await using (var command = db.Database.GetDbConnection().CreateCommand())
+                {
+                    command.CommandText = "SELECT KeyExpiresAt IS NULL, KeyHash, KeyPrefix, Status, CreatedAt FROM Agents WHERE Id = 'agt_key_upgrade_fixture'";
+                    await using var reader = await command.ExecuteReaderAsync();
+                    Assert.True(await reader.ReadAsync());
+                    // The existing key gets no per-key expiry, so only the global Gateway:AgentKeys:MaxAgeDays limit applies to it.
+                    Assert.Equal(1L, reader.GetInt64(0));
+                    Assert.Equal("hash-key-upgrade-fixture", reader.GetString(1));
+                    Assert.Equal("m365agt_keyu", reader.GetString(2));
+                    Assert.Equal((long)AgentStatus.Active, reader.GetInt64(3));
+                    Assert.Equal(639317160000000000L, reader.GetInt64(4));
+                }
                 await db.Database.CloseConnectionAsync();
             }
         }
@@ -176,7 +261,7 @@ public sealed class ReadinessAndMigrationTests
                 var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-                Assert.EndsWith("_RemoveAgentEnhancedAudit", applied[^1]);
+                Assert.EndsWith("_AddAgentKeyExpiry", applied[^1]);
 
                 await db.Database.OpenConnectionAsync();
                 await using (var command = db.Database.GetDbConnection().CreateCommand())
@@ -189,6 +274,7 @@ public sealed class ReadinessAndMigrationTests
                     }
                     Assert.DoesNotContain("EnhancedAudit", columns);
                     Assert.Contains("KeyHash", columns);
+                    Assert.Contains("KeyExpiresAt", columns);
                 }
                 await db.Database.CloseConnectionAsync();
 
