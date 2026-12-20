@@ -65,7 +65,7 @@ export function PageIntro({
 export function LoadingPanel({ label = 'Loading gateway data…' }: { label?: string }) {
   return (
     <div className="state-panel" role="status" aria-live="polite">
-      <Spinner size="tiny" />
+      <Spinner size="tiny" aria-label={label} />
       <span>{label}</span>
     </div>
   );

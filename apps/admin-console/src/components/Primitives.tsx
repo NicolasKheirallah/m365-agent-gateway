@@ -223,7 +223,7 @@ export function TableSkeleton({
 export function InlineLoader({ label }: { label: string }) {
   return (
     <div className="inline-loader" role="status" aria-live="polite">
-      <Spinner size="tiny" />
+      <Spinner size="tiny" aria-label={label} />
       <span>{label}</span>
     </div>
   );
