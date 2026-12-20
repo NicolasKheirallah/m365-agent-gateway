@@ -1,0 +1,15 @@
+# Values for the CI kind install test (AGW-OPS-002, job helm-kind-install in .github/workflows/ci.yml).
+# Placeholders only. The tenant is a fixed non-tenant GUID, the host is a reserved example name, and the
+# key ring is generated inside the CI job and stored only in the cluster Secret. Do not reuse these
+# values for a real deployment; see DEPLOYMENT.md.
+image:
+  repository: m365-agent-gateway
+  tag: kind
+
+production:
+  publicBaseUrl: https://gateway.example.test
+  adminTenantIds:
+    - 11111111-1111-4111-8111-111111111111
+  agentKeyMaxAgeDays: 90
+  keyRingCertificate:
+    secretName: gateway-keyring

@@ -185,3 +185,65 @@ jobs:
       - name: Remove smoke container
         if: always()
         run: docker rm --force gateway-smoke || true
+
+  helm-kind-install:
+    # AGW-OPS-002. Installs the chart on a throwaway kind cluster with Production settings, a key ring
+    # generated inside this job (never committed) and the OPA sidecar. Values: deploy/helm/ci/kind-values.yaml.
+    name: Helm install test on kind (Production settings)
+    needs: [backend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: v3.19.0
+      - name: Lint and render the chart with the CI values
+        run: |
+          set -euo pipefail
+          helm lint deploy/helm/m365-agent-gateway --strict
+          helm template gateway deploy/helm/m365-agent-gateway --namespace m365-gateway -f deploy/helm/ci/kind-values.yaml > "$RUNNER_TEMP/rendered.yaml"
+      - name: Build the gateway image from the Dockerfile
+        run: docker build --file Dockerfile --tag m365-agent-gateway:kind .
+      - name: Create the kind cluster
+        uses: helm/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1.12.0
+        with:
+          cluster_name: gateway-helm
+          wait: 120s
+      - name: Load the image into kind
+        run: kind load docker-image m365-agent-gateway:kind --name gateway-helm
+      - name: Create an ephemeral key ring and its Secret
+        # The PKCS#12 file and its password exist only in this job's temporary directory and in the cluster.
+        run: |
+          set -euo pipefail
+          workdir="$RUNNER_TEMP/keyring"
+          mkdir -p "$workdir"
+          password="$(openssl rand -hex 24)"
+          openssl req -x509 -newkey rsa:3072 -nodes -days 2 -subj "/CN=m365-gateway-ci-keyring" \
+            -keyout "$workdir/key.pem" -out "$workdir/cert.pem" >/dev/null 2>&1
+          openssl pkcs12 -export -inkey "$workdir/key.pem" -in "$workdir/cert.pem" \
+            -passout "pass:$password" -out "$workdir/keyring.pfx"
+          kubectl create namespace m365-gateway
+          kubectl -n m365-gateway create secret generic gateway-keyring \
+            --from-file=keyring.pfx="$workdir/keyring.pfx" --from-literal=password="$password"
+      - name: Install the chart with Production settings
+        run: |
+          set -euo pipefail
+          helm upgrade --install gateway deploy/helm/m365-agent-gateway --namespace m365-gateway \
+            -f deploy/helm/ci/kind-values.yaml --set image.tag=kind --wait --timeout 5m
+      - name: Probe readiness and liveness from inside the gateway container
+        run: |
+          set -euo pipefail
+          kubectl -n m365-gateway get pods -o wide
+          kubectl -n m365-gateway exec deploy/gateway-m365-agent-gateway -c gateway -- curl -fsS http://127.0.0.1:8080/health/ready
+          kubectl -n m365-gateway exec deploy/gateway-m365-agent-gateway -c gateway -- curl -fsS http://127.0.0.1:8080/health/live
+      - name: Collect diagnostics on failure
+        if: failure()
+        run: |
+          kubectl -n m365-gateway get all,pvc,events || true
+          kubectl -n m365-gateway describe deployment gateway-m365-agent-gateway || true
+          kubectl -n m365-gateway logs deploy/gateway-m365-agent-gateway -c gateway --tail=200 || true
+          kubectl -n m365-gateway logs deploy/gateway-m365-agent-gateway -c opa --tail=50 || true
+      - name: Delete the kind cluster
+        if: always()
+        run: kind delete cluster --name gateway-helm || true

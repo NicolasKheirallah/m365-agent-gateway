@@ -103,6 +103,14 @@ Supply tenant-specific settings without committing them:
   in `verify-deploy.mjs`, and `values.schema.json` rejects multiple replicas or `:latest` tags.
   No Kubernetes API server/admission/CNI behavior was exercised.
 
+**CI kind install test (AGW-OPS-002, not executed in this repository).** The `helm-kind-install` job in
+`.github/workflows/ci.yml` installs the chart on a throwaway kind cluster using
+[deploy/helm/ci/kind-values.yaml](deploy/helm/ci/kind-values.yaml): Production mode, a placeholder tenant GUID and
+public origin, and a key ring generated inside the job and stored only in a Secret. It then probes `/health/ready`
+and `/health/live` inside the gateway container. No run of that job exists for this repository state.
+`verify-deploy.mjs` checks the job's action pins and that the rendered environment satisfies the Production
+startup rules; it does not start the gateway.
+
 ## First administrator access (important)
 
 The bootstrap administrator is **off by default** in every environment (`Gateway:Admin:AllowBootstrapKey`

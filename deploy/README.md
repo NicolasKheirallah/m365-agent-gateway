@@ -13,6 +13,7 @@ installed on a Kubernetes cluster (none was available). See
 | [../.dockerignore](../.dockerignore) | Excludes git, secrets, data, build outputs, docs, tests, deploy, scripts from build context |
 | [docker-compose.yml](docker-compose.yml) | Single-node gateway + local OPA sidecar; loopback-published 8080; named `gateway-data` volume; read-only/cap-drop/no-new-privileges; optional root `.env` via env_file |
 | [helm/m365-agent-gateway/](helm/m365-agent-gateway) | Chart v2, pinned to one replica/Recreate; PVC; hardened pod/container contexts; optional OPA sidecar ConfigMap/Deployment/Service; optional ingress, network policy, PDB (off by default); `values.schema.json` blocks multi-replica and `:latest` overrides; `policy.engine` follows `opa.enabled` unless overridden |
+| [helm/ci/kind-values.yaml](helm/ci/kind-values.yaml) | Production-mode values for the CI kind install job (`helm-kind-install`, AGW-OPS-002); placeholders only, not executed in this repository |
 | [../examples/](../examples) | Production appsettings example, MCP client HTTP example, three seed-equivalent policy documents |
 | [../.env.example](../.env.example) | Annotated environment variable template with placeholders (never real secrets) |
 | [../.github/workflows/](../.github/workflows) | CI (`ci.yml`) and security (`security.yml`) workflows; Dependabot config at `.github/dependabot.yml` |

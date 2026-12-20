@@ -355,6 +355,44 @@ check(rejectedLatestTag.error.includes('latest') || rejectedLatestTag.error.incl
 const rejectedHttpCallback = renderHelm('delegatedOAuth.redirectUri=http should fail schema', { delegatedOAuth: { enabled: true, redirectUri: 'http://gateway.example.test/oauth/delegated/callback' } }, { expectSuccess: false });
 check(rejectedHttpCallback.error.includes('redirectUri') || rejectedHttpCallback.error.includes('pattern'), 'Helm values schema must reject a plain-HTTP Mode A callback URI', 'Helm schema guardrails');
 
+// ------------------------------------------------------------------ CI kind install and Production startup (AGW-OPS-002)
+// Mirrors ProductionRequirements and GatewayConfigurationValidator for the settings a Production pod receives.
+// It inspects rendered environment variables only; it does not start the gateway.
+function productionStartupGaps(env) {
+  const value = (name) => env[name]?.value;
+  const gaps = [];
+  if (!/^https:\/\/[^/\s]+$/.test(value('Gateway__PublicBaseUrl') ?? '')) gaps.push('Gateway__PublicBaseUrl must be an absolute HTTPS origin');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value('Gateway__Entra__AdminTenantIds__0') ?? '')) gaps.push('Gateway__Entra__AdminTenantIds__0 must be a tenant GUID');
+  const maxAge = Number(value('Gateway__AgentKeys__MaxAgeDays'));
+  if (!Number.isInteger(maxAge) || maxAge < 1 || maxAge > 3650) gaps.push('Gateway__AgentKeys__MaxAgeDays must be 1 to 3650');
+  if (!value('Gateway__DataProtection__CertificatePath')) gaps.push('Gateway__DataProtection__CertificatePath is required');
+  if (!env.Gateway__DataProtection__CertificatePassword?.valueFrom?.secretKeyRef?.name) gaps.push('Gateway__DataProtection__CertificatePassword must come from a Secret');
+  if (['LocalDeveloper', 'Demo'].includes(value('Gateway__DeploymentMode'))) gaps.push('Gateway__DeploymentMode must be a production mode');
+  const hosts = (value('AllowedHosts') ?? '').split(';');
+  if (hosts.length === 0 || hosts.some((host) => host === '' || host.includes('*'))) gaps.push('AllowedHosts must list exact hostnames');
+  if (env.Gateway__Admin__BootstrapKey || value('Gateway__Admin__AllowBootstrapKey') === 'true') gaps.push('the bootstrap administrator must stay off');
+  return gaps;
+}
+const kindValues = parseYamlFile('deploy/helm/ci/kind-values.yaml', 'CI kind values');
+const kindRender = renderHelm('CI kind install values', kindValues);
+const kindDeployment = kindRender.docs.find((doc) => doc?.kind === 'Deployment' && doc.spec?.template?.spec?.containers?.some((container) => container.name === 'gateway'));
+const kindGatewayContainer = kindDeployment?.spec?.template?.spec?.containers?.find((container) => container.name === 'gateway');
+const kindEnv = Object.fromEntries((kindGatewayContainer?.env ?? []).map((entry) => [entry.name, entry]));
+check(kindDeployment?.metadata?.name === 'gateway-m365-agent-gateway', 'Rendered gateway Deployment for release "gateway" must be named gateway-m365-agent-gateway (CI probes it by name)', 'CI kind install');
+check(kindEnv.ASPNETCORE_ENVIRONMENT?.value === 'Production' && kindEnv.Gateway__DeploymentMode?.value === 'KubernetesSingleNode', 'CI kind render must run Production in KubernetesSingleNode mode', 'CI kind install');
+check(productionStartupGaps(kindEnv).length === 0, `CI kind render must satisfy Production startup checks: ${productionStartupGaps(kindEnv).join('; ')}`, 'CI kind install');
+check(kindDeployment?.spec?.template?.spec?.volumes?.some((volume) => volume.secret?.secretName === 'gateway-keyring'), 'CI kind render must mount the key ring Secret', 'CI kind install');
+const defaultEnvEntries = Object.fromEntries((gatewayContainer?.env ?? []).map((entry) => [entry.name, entry]));
+check(productionStartupGaps(defaultEnvEntries).length > 0, 'Default Helm values must not pass Production startup checks (no tenant, key ring, public origin or key expiry is configured by default)', 'CI kind install');
+const ciWorkflow = read('.github/workflows/ci.yml');
+const kindJob = parseYamlFile('.github/workflows/ci.yml', 'GitHub Actions')?.jobs?.['helm-kind-install'];
+check(Boolean(kindJob), 'ci.yml must define the helm-kind-install job (AGW-OPS-002)', 'CI kind install');
+check(/helm\/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1\.12\.0/.test(ciWorkflow) && /azure\/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4\.3\.0/.test(ciWorkflow), 'ci.yml must pin helm/kind-action v1.12.0 and azure/setup-helm v4.3.0 to the commit SHAs verified with gh api', 'CI kind install');
+check(ciWorkflow.includes('helm upgrade --install gateway deploy/helm/m365-agent-gateway') && ciWorkflow.includes('-f deploy/helm/ci/kind-values.yaml'), 'ci.yml must install the chart with deploy/helm/ci/kind-values.yaml', 'CI kind install');
+check(ciWorkflow.includes('kubectl -n m365-gateway exec deploy/gateway-m365-agent-gateway -c gateway -- curl -fsS http://127.0.0.1:8080/health/ready'), 'ci.yml must probe /health/ready inside the gateway container', 'CI kind install');
+check(/RUNNER_TEMP[\s\S]*openssl pkcs12 -export/.test(ciWorkflow) && !existsSync(path.join(root, 'deploy/helm/ci/keyring.pfx')), 'The CI key ring must be generated under RUNNER_TEMP and never committed', 'CI kind install');
+check(!/--from-literal=password=(?!"\$password")/.test(ciWorkflow), 'ci.yml must not put a literal key-ring password in a command', 'CI kind install');
+
 const totalChecks = checks.length;
 if (problems.length > 0) {
   console.error('Deployment asset verification failed:');
