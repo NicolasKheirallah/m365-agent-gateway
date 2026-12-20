@@ -1254,6 +1254,58 @@ public static class ToolCatalog
             Constraints = [new ToolConstraintDescriptor("plan_id", ToolConstraintType.Identifier)],
             ExampleArguments = """{"plan_id":"plan-synthetic-1","bucket_id":"bucket-synthetic-1","title":"Synthetic follow-up task","due_date":"2027-01-30T17:00:00Z"}""",
         },
+        new ToolDefinition
+        {
+            Name = "m365_list_my_groups",
+            Title = "List my groups",
+            Description = "Lists the groups the signed-in user is a direct member of, with id, display name and mail and security flags. Only group entries are returned. Names and flags may be null when Microsoft Graph does not return them. Returns at most 25 groups per page and at most 500 directory objects per list. Pass nextCursor back as cursor to read the next page; a cursor is bound to this exact call and expires after 15 minutes.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "cursor": { "type": "string", "minLength": 1, "maxLength": 8192 },
+                    "top": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 }
+                  },
+                  "additionalProperties": false
+                }
+                """,
+            OutputSchema = """
+                {
+                  "type": "object",
+                  "required": ["count", "groups"],
+                  "properties": {
+                    "nextCursor": { "type": ["string", "null"], "maxLength": 8192 },
+                    "hasMore": { "type": "boolean" },
+                    "count": { "type": "integer", "minimum": 0 },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "displayName": { "type": ["string", "null"] },
+                          "mailEnabled": { "type": ["boolean", "null"] },
+                          "securityEnabled": { "type": ["boolean", "null"] }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            RequiredDelegatedPermissions = ["GroupMember.Read.All"],
+            RequiredApplicationPermissions = [],
+            SupportedAuthenticationModes = [.. DelegatedReadModes],
+            Operation = ToolOperation.Read,
+            Risk = ToolRisk.Medium,
+            RequiresApproval = false,
+            RateLimitCategory = "read",
+            DataSensitivity = DataSensitivity.Confidential,
+            Provider = GraphProviderFamily,
+            ContentTrust = ToolContentTrust.UntrustedTenantContent,
+            TimeoutSeconds = 20,
+            ExampleArguments = """{"top":5}""",
+        },
     ];
 
     private static readonly Dictionary<string, ToolDefinition> ByName =

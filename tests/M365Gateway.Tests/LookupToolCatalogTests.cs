@@ -75,12 +75,13 @@ public sealed class LookupToolCatalogTests
         // AGW-TMO-005 adds m365_get_free_busy and m365_suggest_meeting_times; see FreeBusyCatalogTests.
         // AGW-TMO-006 adds m365_create_meeting; see MeetingCreateCatalogTests.
         // AGW-GRAPH-008 adds m365_create_planner_task; see PlannerTaskCreateCatalogTests.
-        Assert.Equal(22, ToolCatalog.All.Count);
+        // AGW-GRAPH-009 adds m365_list_my_groups; see GroupMembershipCatalogTests.
+        Assert.Equal(23, ToolCatalog.All.Count);
         foreach (var name in OriginalTools.Concat(LookupTools).Append(SharePointSearchTool))
         {
             Assert.True(ToolCatalog.TryGet(name, out _), $"{name} is missing from the catalog.");
         }
-        Assert.Equal(OriginalTools.Length + LookupTools.Length + 8, ToolCatalog.Names.Count);
+        Assert.Equal(OriginalTools.Length + LookupTools.Length + 9, ToolCatalog.Names.Count);
     }
 
     [Fact]

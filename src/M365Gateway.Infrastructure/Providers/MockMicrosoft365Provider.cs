@@ -68,6 +68,7 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
             "m365_suggest_meeting_times" => SuggestMeetingTimes(identity, arguments),
             "m365_create_meeting" => CreateMeeting(arguments, now),
             "m365_create_planner_task" => CreatePlannerTask(arguments, now),
+            "m365_list_my_groups" => ListMyGroups(identity, arguments),
             _ => throw new ProviderException("unsupported_operation", "The mock provider does not implement this operation."),
         };
 
@@ -131,6 +132,22 @@ public sealed class MockMicrosoft365Provider(TimeProvider timeProvider, Paginati
         var (page, nextCursor) = Page(identity, args, matches, top);
         var people = page.Select(p => new { id = p.Id, displayName = p.DisplayName, mail = p.Mail, userPrincipalName = p.UserPrincipalName }).ToArray();
         return ToElement(new { count = people.Length, people, nextCursor, hasMore = nextCursor is not null });
+    }
+
+    // AGW-GRAPH-009 synthetic group memberships. Names are fictional and carry no tenant data.
+    private static readonly (string Id, string DisplayName, bool MailEnabled, bool SecurityEnabled)[] SyntheticGroups =
+    [
+        ("mock-group-0001", "Synthetic Project Alpha", true, false),
+        ("mock-group-0002", "Synthetic Engineering Forum", true, true),
+        ("mock-group-0003", "Synthetic Field Operations", false, true),
+    ];
+
+    private JsonElement ListMyGroups(IdentityContext identity, JsonElement args)
+    {
+        var top = LookupArguments.Top(args);
+        var (page, nextCursor) = Page(identity, args, SyntheticGroups, top);
+        var groups = page.Select(g => new { id = g.Id, displayName = g.DisplayName, mailEnabled = g.MailEnabled, securityEnabled = g.SecurityEnabled }).ToArray();
+        return ToElement(new { count = groups.Length, groups, nextCursor, hasMore = nextCursor is not null });
     }
 
     private JsonElement ListJoinedTeams(MockData.Dataset data, IdentityContext identity, JsonElement args)

@@ -136,6 +136,7 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
                 "m365_suggest_meeting_times" => await SuggestMeetingTimesAsync(graph, arguments, cancellationToken),
                 "m365_create_meeting" => await CreateMeetingAsync(graph, arguments, cancellationToken),
                 "m365_create_planner_task" => await CreatePlannerTaskAsync(graph, arguments, cancellationToken),
+                "m365_list_my_groups" => await ListMyGroupsAsync(graph, identity, baseUrl, arguments, cancellationToken),
                 _ => throw new ProviderException("unsupported_operation", "The Graph provider does not implement this operation."),
             };
             return new ProviderResult(data, DataSource, IsSynthetic: false, CallTrace: trace.Snapshot());
@@ -511,6 +512,41 @@ public sealed class GraphMicrosoft365Provider : IMicrosoft365Provider
             people,
             nextCursor = CursorFor(identity, args, response?.OdataNextLink, graphBase, expectedPath),
             hasMore = response?.OdataNextLink is not null,
+        });
+    }
+
+    private async Task<JsonElement> ListMyGroupsAsync(GraphServiceClient graph, IdentityContext identity, string baseUrl, JsonElement args, CancellationToken ct)
+    {
+        var top = LookupArguments.Top(args);
+        var offset = LocalOffsetFor(identity, args);
+        var graphBase = new Uri(baseUrl);
+        var expectedPath = graphBase.AbsolutePath.TrimEnd('/') + "/me/memberOf";
+        // memberOf is direct membership only and takes no query options here, so the pages are followed without $select,
+        // $top or $filter. Only entries whose type is a group are kept; other directory objects are dropped.
+        var (objects, incomplete) = await CollectAsync<DirectoryObject, DirectoryObjectCollectionResponse>(
+            token => graph.Me.MemberOf.GetAsync(cancellationToken: token),
+            (url, token) => graph.RequestAdapter.SendAsync(PageRequest(url), DirectoryObjectCollectionResponse.CreateFromDiscriminatorValue, errorMapping: null, cancellationToken: token),
+            response => response.Value ?? new List<DirectoryObject>(),
+            response => response.OdataNextLink,
+            graphBase,
+            expectedPath,
+            ct);
+        var groups = objects.OfType<Group>().ToList();
+        var page = groups.Skip(offset).Take(top).Select(g => new
+        {
+            id = g.Id ?? string.Empty,
+            // Graph may return only the identifier and type for groups the app cannot read. Those names stay null.
+            displayName = g.DisplayName,
+            mailEnabled = g.MailEnabled,
+            securityEnabled = g.SecurityEnabled,
+        }).ToArray();
+        var nextOffset = offset + page.Length;
+        return ToElement(new
+        {
+            count = page.Length,
+            groups = page,
+            nextCursor = nextOffset < groups.Count ? SealOffset(identity, args, nextOffset) : null,
+            hasMore = nextOffset < groups.Count || incomplete,
         });
     }
 

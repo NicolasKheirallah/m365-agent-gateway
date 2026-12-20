@@ -23,7 +23,7 @@ modes, deny-by-default policy, human approval for writes, and a hash-chained aud
   not remote Streamable HTTP with custom headers (some local-LLM hosts). It forwards tools and
   cancellation to the gateway over HTTPS/loopback HTTP using an env-only agent key; policy,
   approvals, and execution stay in the gateway.
-- **Twenty-two reviewed tools**: eighteen read tools, including the people and Teams lookups (`m365_find_people`,
+- **Twenty-three reviewed tools**: nineteen read tools, including the people and Teams lookups (`m365_find_people`,
   `m365_list_joined_teams`, `m365_list_team_channels`), and four approval-gated writes (`m365_send_email`,
   `m365_post_teams_message`, `m365_create_meeting`, `m365_create_planner_task`) with pinned JSON input/output schemas, least-privilege permission
   contracts, risk, sensitivity, and timeouts. No raw Graph request tool exists.

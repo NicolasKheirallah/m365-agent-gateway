@@ -115,7 +115,7 @@ fields, both from a closed vocabulary:
   errors. A call that names no catalog tool has no label.
 - Current values: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
   `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata` and
-  `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` are `untrusted` / `tenant-content`. `m365_send_email` and
+  `m365_get_message_metadata`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` and `m365_list_my_groups` are `untrusted` / `tenant-content`. `m365_send_email` and
   `m365_post_teams_message`, `m365_get_free_busy`, `m365_suggest_meeting_times`, `m365_create_meeting` and `m365_create_planner_task` are `structured` / `service-metadata`.
 
 This is a label for clients. It does not prevent prompt injection, and the gateway does not judge
@@ -168,7 +168,7 @@ refused write keeps its approval. Retry after the period. The refusal is audited
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,
 `m365_get_site`, `m365_list_drives`, `m365_list_calendar_events`, `m365_list_mail_metadata`,
 `m365_get_message_metadata`, `m365_find_people`, `m365_list_joined_teams` and `m365_list_team_channels`
-(the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below). Approval-gated write tools: `m365_send_email`,
+(the lookup tools, see "Lookup tools" below), `m365_list_planner_tasks` (see "Planner tasks" below), and `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` (see "SharePoint lists and list items" below), and `m365_get_free_busy` and `m365_suggest_meeting_times` (see "Scheduling tools" below), and `m365_list_my_groups` (see "Group membership" below). Approval-gated write tools: `m365_send_email`,
 `m365_post_teams_message`, `m365_create_meeting`, `m365_create_planner_task` (delegated modes only). There is no generic Graph request tool.
 `m365_list_sites` requires `query` for delegated calls (the Graph provider enforces this; the mock
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
@@ -279,10 +279,41 @@ as its only delegated permission, and it offers no application mode.
 - The result returns `accepted`, `taskId` (the Graph task identifier) and `submittedAt`. The title and other fields are not returned.
 - Unverified: whether the signed-in user needs plan membership or group access beyond `Tasks.ReadWrite` (not confirmed from the pages read), whether Graph requires `bucketId`, the admin-consent status of `Tasks.ReadWrite`, and live behavior.
 
+### Group membership (AGW-GRAPH-009)
+
+`m365_list_my_groups` lists the groups the signed-in user is a direct member of, through `GET /me/memberOf` (Microsoft
+Learn, [List memberOf](https://learn.microsoft.com/en-us/graph/api/user-list-memberof)). It is a read and needs no
+approval. It is delegated only. Learn states that application permissions are not supported on `/me/memberOf`, so the
+tool offers no application mode.
+
+| Argument | Rules |
+|---|---|
+| `top` | 1 to 25, default 10 |
+| `cursor` | The sealed cursor from `nextCursor`, bound to this exact call |
+
+The tool takes no argument that names another user, so it lists only the signed-in user's memberships. The input schema
+refuses any other argument.
+
+- Only entries whose type is a group are returned. Other directory objects that `memberOf` can return, such as directory
+  roles, are dropped. Learn documents `memberOf` as direct membership, not nested membership.
+- Each group returns `id`, `displayName`, `mailEnabled` and `securityEnabled`. Learn's permissions overview says that when
+  an app lacks permission to read an object type, the object returns only `@odata.type` and `id`, and that this applies to
+  `/users/{id}/memberOf` (Microsoft Learn, [Permissions overview](https://learn.microsoft.com/en-us/graph/permissions-overview)).
+  In that case the names and flags are `null`. The gateway does not fill them in.
+- The permission is `GroupMember.Read.All`. Learn lists `User.Read` as the least privileged delegated permission for
+  `/me/memberOf` and lists `GroupMember.Read.All` among the higher ones. The gateway requests `GroupMember.Read.All`
+  because, under the limited-information rule above, `User.Read` alone may return group entries without names. This
+  inference is not verified live, and the choice is broader than the least privileged permission. It is recorded for review.
+- Pages are followed within the same bound as the other list tools: at most 500 directory objects per list. A list that
+  stops at the bound, or whose next link is not followed, returns `hasMore` `true` and `nextCursor` `null`.
+- Results carry `meta.contentTrust` `untrusted` and source `tenant-content`, because group names are tenant content.
+- Unverified: admin consent for `GroupMember.Read.All`, the exact scope of that permission (the permissions reference was not
+  retrieved in full), whether names are returned under this permission in a live tenant, and live paging behaviour.
+
 ### Pagination
 
 `m365_search_files`, `m365_search_sharepoint_files`, `m365_list_sites`, `m365_list_drives`, `m365_list_calendar_events`,
-`m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams`, `m365_list_team_channels`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
+`m365_list_mail_metadata`, `m365_find_people`, `m365_list_joined_teams`, `m365_list_team_channels`, `m365_list_my_groups`, `m365_list_planner_tasks`, `m365_list_sharepoint_lists` and `m365_list_sharepoint_list_items` return at most `top` items per page (1 to 25, default 10) and a `nextCursor`
 (string, or `null` on the last page). To read the next page, repeat the same arguments and add `cursor`
 set to the previous `nextCursor`. The cursor is opaque and sealed by the gateway. It holds no Graph URL or
 skip token, is bound to the tool, the calling agent, tenant, user and the exact arguments (other than

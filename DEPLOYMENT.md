@@ -481,6 +481,16 @@ Each scheduling tool uses one delegated permission and no application permission
 
 The gateway requests only `Tasks.ReadWrite`. It does not request `Group.ReadWrite.All`, which Learn lists as a higher privilege. Whether a plan the user can see needs group membership or further access is not confirmed from the pages read, so it must be tested in a tenant before an agent is assigned the tool.
 
+### Group membership permission (AGW-GRAPH-009)
+
+`m365_list_my_groups` uses one delegated permission and no application permission. It is assigned to no existing agent or policy, so the permission is requested only for an agent an administrator assigns the tool to.
+
+| Delegated permission | Tool | Graph request | Delegated admin consent | Evidence |
+|---|---|---|---|---|
+| `GroupMember.Read.All` | `m365_list_my_groups` | `GET /me/memberOf` | Not confirmed from the pages read | Microsoft Learn `user-list-memberof`: least privileged delegated permission `User.Read`; higher privileged `Directory.Read.All`, `Directory.ReadWrite.All` and `GroupMember.Read.All`; application permissions not supported. Microsoft Learn `permissions-overview`: when an app lacks permission to read an object type, `memberOf` returns only `@odata.type` and `id`; `GroupMember.Read.All` is named there as the least privileged permission for basic group properties |
+
+The gateway requests `GroupMember.Read.All` rather than the least privileged `User.Read`, so that group names are returned where Graph allows them. This is an inference from the limited-information rule and is not verified live. The permissions reference page was not retrieved in full, so the scope of `GroupMember.Read.All` is not described here. Tenant or user consent for `GroupMember.Read.All` must exist before an agent is assigned the tool. The gateway does not test that consent live.
+
 ## Validation boundaries and hardening before real use
 
 - Static checks: run `node scripts/verify-deploy.mjs` (after `pnpm --dir apps/admin-console install
