@@ -58,7 +58,7 @@ public sealed class WorkIqMcpClient
             throw new WorkIqException("workiq_validation_error", $"The question must be 1 to {MaxQuestionCharacters} characters.");
         }
 
-        var result = await CallToolAsync("ask", new { question }, cancellationToken);
+        var result = await CallToolAsync(WorkIqToolCatalog.Ask, new { question }, cancellationToken);
         var text = FirstTextContent(result);
         JsonDocument answer;
         try
@@ -90,8 +90,13 @@ public sealed class WorkIqMcpClient
         }
     }
 
-    private async Task<JsonElement> CallToolAsync(string toolName, object arguments, CancellationToken cancellationToken)
+    internal async Task<JsonElement> CallToolAsync(string toolName, object arguments, CancellationToken cancellationToken)
     {
+        if (!WorkIqToolCatalog.IsCallable(toolName))
+        {
+            throw new WorkIqException("workiq_tool_not_allowlisted", "That Work IQ tool is not on the reviewed allowlist.");
+        }
+
         var token = await _tokens.GetAccessTokenAsync(Scope, cancellationToken);
         if (string.IsNullOrWhiteSpace(token))
         {
