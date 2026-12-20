@@ -13,6 +13,7 @@ paths = [
   '''^scripts/test/''',
   '''^examples/''',
   '''^docs/''',
+  '''^AUTHENTICATION\.md$''',
   '''^deploy/docker-compose\.demo\.yml$''',
 ]
 regexes = [

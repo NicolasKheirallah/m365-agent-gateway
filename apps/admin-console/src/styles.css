@@ -4346,7 +4346,8 @@ textarea.mono-input,
   .wizard-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .wizard-mobile-progress { display: block; }
   .template-grid { grid-template-columns: 1fr; }
-  .content { padding: var(--s4) var(--s3) var(--s7); }
+  .content { padding: var(--s4) var(--s3) var(--s7); max-width: 100%; overflow-x: clip; }
+  .page, .context-bar, .page-header, .connections-layout { min-width: 0; max-width: 100%; overflow-x: clip; }
   .page-title { font-size: var(--z5); line-height: var(--h5); }
   .panel { padding: var(--s3); min-width: 0; max-width: 100%; overflow-x: clip; }
   .panel code { overflow-wrap: anywhere; word-break: break-word; }
