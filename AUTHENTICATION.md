@@ -280,7 +280,9 @@ sinks remain deployment work.
   in-memory per-connection cache, shared process-wide via a singleton MSAL client factory. On-behalf-of
   tokens use one MSAL application per user assertion, held in a least-recently-used set bounded by
   `Gateway:Entra:OboMaxPartitions` (default 512, AGW-AUTH-008); an evicted entry costs one token exchange
-  on its next use. No persistent distributed token cache.
+  on its next use. No persistent distributed token cache. The credential is read on every token request, so
+  a rotated secret or certificate applies without a restart (AGW-AUTH-009). A configured credential that
+  cannot be read fails the request rather than falling back to the previous application.
 - The Admin API `POST /connections/{id}/test` for Application connections checks credential
   presence and may acquire a token for `Sites.Read.All`; it **does not call Graph** and does not
   prove tenant app-role consent. OBO test is non-interactive and reports `unverified`.

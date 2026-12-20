@@ -234,8 +234,9 @@ upgrade of a populated install.
   `Gateway:Entra:AllowedTenants` tenant. Do not place keys in URLs, logs, or screenshots.
 - Graph credentials belong in `Gateway:ConnectionCredentials:<connectionId>`: choose an explicit
   `Kind` and configure the matching secret/certificate/assertion or managed identity. The admin API
-  only reports configured/not configured and never returns the credential. Rotate by updating
-  configuration out of band and restarting/reloading; there is no UI credential-entry flow.
+  only reports configured/not configured and never returns the credential. Rotate by updating the
+  configured secret or certificate out of band; the next token request uses it, with no restart (AGW-AUTH-009).
+  There is no UI credential-entry flow.
 - **Check tool readiness before the first agent call.** On an application connection, run the connection
   test (Connections page, "Test configuration", or `POST /api/admin/connections/{id}/test`). Its
   `toolReadiness` lists each catalog tool with `ready`, `missing_permission` (naming the missing application

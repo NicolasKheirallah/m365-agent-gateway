@@ -7,6 +7,8 @@ using M365Gateway.Infrastructure;
 using M365Gateway.Infrastructure.Configuration;
 using M365Gateway.Infrastructure.Data;
 using M365Gateway.Infrastructure.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Xunit;
 
@@ -168,6 +170,100 @@ public sealed class MsalApplicationTokenTests
 
         Assert.Throws<MsalClientException>(() => factory.GetOrCreateForOnBehalfOf(OnBehalfOfConnection("conn_obo_unconfigured"), "fixture-assertion"));
         Assert.Equal(0, factory.OnBehalfOfPartitionCount);
+    }
+
+    [Fact]
+    public void Rotated_client_secret_is_used_on_the_next_token_request_without_a_restart()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["Gateway:ConnectionCredentials:conn_rotate_secret:Kind"] = "ClientSecret",
+            ["Gateway:ConnectionCredentials:conn_rotate_secret:ClientSecret"] = "fixture-only-not-a-real-secret-one",
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var factory = new MsalClientApplicationFactory(configuration, Options.Create(new GatewaySettings()));
+        var connection = OnBehalfOfConnection("conn_rotate_secret");
+        var before = factory.GetOrCreate(connection);
+        Assert.Same(before, factory.GetOrCreate(connection));
+        var onBehalfOf = factory.GetOrCreateForOnBehalfOf(connection, "fixture-assertion");
+
+        configuration["Gateway:ConnectionCredentials:conn_rotate_secret:ClientSecret"] = "fixture-only-not-a-real-secret-two";
+
+        var after = factory.GetOrCreate(connection);
+        Assert.NotSame(before, after);
+        Assert.Same(after, factory.GetOrCreate(connection));
+        Assert.NotSame(onBehalfOf, factory.GetOrCreateForOnBehalfOf(connection, "fixture-assertion"));
+    }
+
+    [Fact]
+    public void Rotated_certificate_file_is_loaded_on_the_next_token_request_without_a_restart()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "m365-cert-rotation-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "client.pfx");
+            const string password = "fixture-certificate-password";
+            WriteSelfSignedPfx(path, password, "CN=M365GatewayRotationOne");
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gateway:ConnectionCredentials:conn_rotate_cert:Kind"] = "ClientCertificate",
+                ["Gateway:ConnectionCredentials:conn_rotate_cert:CertificatePath"] = path,
+                ["Gateway:ConnectionCredentials:conn_rotate_cert:CertificatePassword"] = password,
+            }).Build();
+            var factory = new MsalClientApplicationFactory(configuration, Options.Create(new GatewaySettings()));
+            var connection = OnBehalfOfConnection("conn_rotate_cert");
+            var before = factory.GetOrCreate(connection);
+            Assert.Same(before, factory.GetOrCreate(connection));
+
+            WriteSelfSignedPfx(path, password, "CN=M365GatewayRotationTwo");
+
+            var after = factory.GetOrCreate(connection);
+            Assert.NotSame(before, after);
+            Assert.Same(after, factory.GetOrCreate(connection));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Rotated_secret_reference_that_cannot_be_read_fails_closed_instead_of_reusing_the_old_application()
+    {
+        var present = "M365GW_TEST_ROTATE_" + Guid.NewGuid().ToString("N");
+        var missing = "M365GW_TEST_ROTATE_MISSING_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(present, "fixture-rotate-secret");
+        try
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gateway:ConnectionCredentials:conn_rotate_bad:Kind"] = "ClientSecret",
+                ["Gateway:ConnectionCredentials:conn_rotate_bad:ClientSecretReference"] = "env:" + present,
+            }).Build();
+            var factory = new MsalClientApplicationFactory(configuration, Options.Create(new GatewaySettings()));
+            var connection = OnBehalfOfConnection("conn_rotate_bad");
+            var before = factory.GetOrCreate(connection);
+
+            configuration["Gateway:ConnectionCredentials:conn_rotate_bad:ClientSecretReference"] = "env:" + missing;
+            var error = Assert.Throws<MsalClientException>(() => factory.GetOrCreate(connection));
+            Assert.Equal("secret_reference_unavailable", error.ErrorCode);
+
+            configuration["Gateway:ConnectionCredentials:conn_rotate_bad:ClientSecretReference"] = "env:" + present;
+            Assert.Same(before, factory.GetOrCreate(connection));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(present, null);
+        }
+    }
+
+    private static void WriteSelfSignedPfx(string path, string password, string subject)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(2));
+        File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx, password));
     }
 
     private static MsalClientApplicationFactory FactoryWith(GatewaySettings settings, params string[] connectionIds)

@@ -17,20 +17,20 @@ Blockers: **code** (repository work outside the console), **console** (needs adm
 
 | State | Count |
 |---|---|
-| Implemented | 71 |
+| Implemented | 72 |
 | Partial | 46 |
-| Not implemented | 39 |
+| Not implemented | 38 |
 | Won't | 14 |
 | **Assessed (not Done)** | **170** |
 | Done in inventory (excluded) | 27 |
 | Total features in inventory | 197 |
 
-Open rows (Partial or Not implemented): 85. Open rows whose only blocker is code: 22. Rows naming each blocker (a row can name several): code 64, console 25, live tenant 18, infrastructure 11, decision 25.
+Open rows (Partial or Not implemented): 84. Open rows whose only blocker is code: 21. Rows naming each blocker (a row can name several): code 63, console 25, live tenant 18, infrastructure 11, decision 25.
 
 | Domain | Implemented | Partial | Not implemented | Won't | Total |
 |---|---|---|---|---|---|
 | Foundation (FND) | 4 | 4 | 0 | 0 | 8 |
-| Authentication and identity (AUTH) | 1 | 9 | 5 | 0 | 15 |
+| Authentication and identity (AUTH) | 2 | 9 | 4 | 0 | 15 |
 | Agents (AGT) | 5 | 3 | 1 | 0 | 9 |
 | MCP protocol (MCP) | 2 | 1 | 4 | 0 | 7 |
 | Tool contracts (TOOL) | 6 | 2 | 1 | 0 | 9 |
@@ -65,7 +65,7 @@ Checked and not found:
 
 ## Open rows blocked only by code
 
-FND-009, FND-010, AUTH-009, MCP-005, MCP-006, MCP-007, TOOL-002, GRAPH-005, GRAPH-010, SPO-008, TMO-003, TMO-008, OBS-005, PERF-003, PERF-006, DX-001, DX-003, DX-004, DX-005, DX-006, OSS-005, OSS-006.
+FND-009, FND-010, MCP-005, MCP-006, MCP-007, TOOL-002, GRAPH-005, GRAPH-010, SPO-008, TMO-003, TMO-008, OBS-005, PERF-003, PERF-006, DX-001, DX-003, DX-004, DX-005, DX-006, OSS-005, OSS-006.
 
 ## Items
 
@@ -94,7 +94,7 @@ FND-009, FND-010, AUTH-009, MCP-005, MCP-006, MCP-007, TOOL-002, GRAPH-005, GRAP
 | AGW-AUTH-006 | Agent client authentication with private_key_jwt or mTLS | Partial | src/M365Gateway.Infrastructure/Security/AgentAssertionVerifier.cs; tests/M365Gateway.Tests/AgentAssertionEndToEndTests.cs; commit 24e0152 | private_key_jwt works. mTLS client authentication is absent. | code, infrastructure |
 | AGW-AUTH-007 | Mode A: per-agent allowed users/groups and assignment-required check | Partial | src/M365Gateway.Infrastructure/Security/AgentUserAssignments.cs; tests/M365Gateway.Tests/DelegatedAgentAssignmentTests.cs; commits ba4234e, 366dcd7 | Per-agent user lists work; requiring a list is opt-in (RequireAgentUserAssignment, default false). No Entra group assignment, and no warning when the enterprise app lacks "Assignment required". | code, live tenant |
 | AGW-AUTH-008 | Bounded, partitioned OBO token cache | Implemented | src/M365Gateway.Infrastructure/Security/MsalClientApplicationFactory.cs (GetOrCreateForOnBehalfOf: one application per user assertion in a least-recently-used set); src/M365Gateway.Infrastructure/Security/MsalConnectionTokenService.cs (OBO calls use it); tests/M365Gateway.Tests/MsalApplicationTokenTests.cs; tests/M365Gateway.Tests/GatewayConfigurationValidatorTests.cs | Bounded by Gateway:Entra:OboMaxPartitions (default 512, range 1 to 10000). An evicted partition costs one token exchange on its next use. Application-only tokens are not partitioned. |  |
-| AGW-AUTH-009 | Credential hot reload (secret/cert rotation without restart) | Not implemented | src/M365Gateway.Infrastructure/Security/MsalClientApplicationFactory.cs (application cached per connection for the process lifetime) | Secret and certificate rotation need a restart. Only a client assertion file is re-read. | code |
+| AGW-AUTH-009 | Credential hot reload (secret/cert rotation without restart) | Implemented | src/M365Gateway.Infrastructure/Security/MsalClientApplicationFactory.cs (ReadSnapshot and Fingerprint: the credential is read per request, and an application is rebuilt only when the fingerprint changes); tests/M365Gateway.Tests/MsalApplicationTokenTests.cs (rotated secret, rotated certificate file, unreadable rotated reference); DEPLOYMENT.md; docs/OPERATIONS.md | Applies to the MSAL factory (OBO, application and client-assertion tokens). A rotated credential that cannot be read fails the request. Delegated sign-in builds its own application per call and was not affected. |  |
 | AGW-AUTH-010 | Secret references to Key Vault and external secret stores | Partial | src/M365Gateway.Infrastructure/Configuration/ClientSecretReferences.cs; tests/M365Gateway.Tests/ClientSecretReferenceTests.cs; commit a7dc184 | env: and file: references work. Key Vault and other stores are refused with secret_store_not_supported; adding one needs a cloud SDK package. | code, decision, infrastructure |
 | AGW-AUTH-011 | Consistent sovereign-cloud profile (authority, Graph host, scope prefix) | Partial | src/M365Gateway.Infrastructure/Providers/GraphMicrosoft365Provider.cs (AllowedGraphHosts holds only graph.microsoft.com); commit 3d7250d | The mismatch the inventory describes is closed: sovereign Graph hosts are refused. No sovereign-cloud profile exists. | code, decision, live tenant |
 | AGW-AUTH-016 | Microsoft Entra Agent ID identities as agent credentials | Not implemented | src/M365Gateway.Infrastructure/Data/Entities.cs (AgentEntity has no Entra Agent ID field) | Entra Agent ID identities as agent credentials. | code, live tenant, decision |

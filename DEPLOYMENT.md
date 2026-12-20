@@ -360,8 +360,9 @@ Startup also refuses an expired certificate, so plan its renewal.
 - **Graph credentials:** `Gateway__ConnectionCredentials__<connectionId>__Kind` plus matching
   value. Kinds: `ClientSecret`, `ClientCertificate`, `ClientAssertionFile`, `ManagedIdentity`
   (managed identity supported for Application connections only; OBO requires an MSAL client
-  credential). Keep credential out of the database/admin UI; rotation requires updating config and
-  reloading/restarting per your host.
+  credential). Keep credential out of the database/admin UI. To rotate a client secret or certificate, update
+  the configured value or file; the next token request uses it, without a restart (AGW-AUTH-009). A changed
+  credential that cannot be read fails the request and is not replaced by the previous one.
 - **Mode A interactive delegated OAuth (optional, disabled by default):**
   `Gateway__DelegatedOAuth__Enabled=true` with exact
   `Gateway__DelegatedOAuth__RedirectUri=https://<gateway-host>/oauth/delegated/callback` (HTTPS
