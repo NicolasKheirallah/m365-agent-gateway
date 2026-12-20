@@ -259,7 +259,7 @@ public sealed class PolicyImpactService(
     /// The example arguments of a catalog tool. A tool without examples is evaluated with an empty object only when it
     /// needs no argument values; otherwise the comparison would be meaningless, so it is skipped.
     /// </summary>
-    private static JsonElement? ExampleArguments(ToolDefinition tool)
+    internal static JsonElement? ExampleArguments(ToolDefinition tool)
     {
         if (tool.ExampleArguments is null)
         {

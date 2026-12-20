@@ -176,6 +176,56 @@ export interface ToolReadinessEntry {
   reason: string;
 }
 
+/** AGW-ADM-005. The policy decision for one tool on example arguments. `allowed` is null when no decision was made. */
+export interface AgentEffectiveAccessPolicy {
+  outcome: string;
+  allowed: boolean | null;
+  reasonCode: string;
+  reason: string;
+  matchedRuleId?: string | null;
+  /** True when a policy rule that applies to the tool constrains its arguments, so other arguments can change the decision. */
+  argumentDependent: boolean;
+}
+
+/** Permission readiness from stored configuration only. It is never "ready" unless consent was read. */
+export interface AgentEffectiveAccessPermission {
+  status: string;
+  reasonCode: string;
+  reason: string;
+  requiredPermissions: string[];
+}
+
+export interface AgentEffectiveAccessTool {
+  name: string;
+  title: string;
+  operation: string;
+  risk: string;
+  assigned: boolean;
+  policy: AgentEffectiveAccessPolicy;
+  requiresApproval: boolean;
+  permission: AgentEffectiveAccessPermission;
+  /** The single reason a call is blocked, or null when nothing blocks it. */
+  blockingReason: { code: string; message: string } | null;
+}
+
+/** AGW-ADM-005 and AGW-AGT-010. GET /api/admin/agents/{id}/effective-access. Read-only; no provider call. */
+export interface AgentEffectiveAccessView {
+  basis: string;
+  evaluatedAt: string;
+  agent: {
+    id: string;
+    name: string;
+    status: AgentStatus;
+    authenticationMode?: string | null;
+    connectionId: string;
+    connectionName?: string | null;
+    policyId: string;
+    policyName?: string | null;
+    policyVersion?: number | null;
+  };
+  tools: AgentEffectiveAccessTool[];
+}
+
 export interface ToolView {
   name: string;
   title: string;

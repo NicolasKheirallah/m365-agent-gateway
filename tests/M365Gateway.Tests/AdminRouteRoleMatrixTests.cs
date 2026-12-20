@@ -48,6 +48,7 @@ public sealed class AdminRouteRoleMatrixTests : IDisposable
         ["GET /api/admin/agents"] = AdministratorAndOperator,
         ["POST /api/admin/agents"] = AdministratorOnly,
         ["GET /api/admin/agents/{id}"] = AdministratorAndOperator,
+        ["GET /api/admin/agents/{id}/effective-access"] = AdministratorAndOperator,
         ["PUT /api/admin/agents/{id}"] = AdministratorOnly,
         ["POST /api/admin/agents/{id}/disable"] = AdministratorAndOperator,
         ["POST /api/admin/agents/{id}/enable"] = AdministratorAndOperator,

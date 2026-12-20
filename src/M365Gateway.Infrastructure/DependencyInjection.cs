@@ -162,6 +162,7 @@ public static class DependencyInjection
         services.AddScoped<PolicySimulationService>();
         services.AddSingleton<PolicyDocumentCache>();
         services.AddScoped<PolicyImpactService>();
+        services.AddScoped<AgentEffectiveAccessService>();
 
         return services;
     }

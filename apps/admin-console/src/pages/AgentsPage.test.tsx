@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentsPage } from './AgentsPage';
 import { AccessContext, OPERATOR_ROLE } from '../lib/access';
-import type { AgentKeyLifetimeView, AgentView, ConnectionView, PolicyView, ToolView } from '../lib/types';
+import type { AgentEffectiveAccessView, AgentKeyLifetimeView, AgentView, ConnectionView, PolicyView, ToolView } from '../lib/types';
 
 const TENANT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const USER_A = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
@@ -154,6 +154,7 @@ function stubAdminApi(agent: AgentView, respondToPut: (body: Record<string, unkn
         return jsonResponse({ catalogVersion: 'test', liveValidation: 'none', tools: [readTool] });
       }
       if (method === 'GET' && url === '/api/admin/settings') return jsonResponse({ agentKeyLifetime: keyLifetimeSettings });
+      if (method === 'GET' && url === `/api/admin/agents/${agent.id}/effective-access`) return jsonResponse(effectiveAccessFixture(agent.id));
       if (method === 'POST' && url === `/api/admin/agents/${agent.id}/rotate-key`) {
         return jsonResponse({
           agent: agentView({ ...agent, keyRotatedAt: inDays(0), keyExpiresAt: inDays(90) }),
@@ -457,4 +458,107 @@ describe('AgentsPage key lifetime (AGW-AUTH-005)', () => {
     renderPage();
     expect(await screen.findByText('No per-key expiry', undefined, UI_TIMEOUT)).toBeTruthy();
   });
+});
+
+/** Effective access for one assigned tool that can run and one unassigned write that needs approval (AGW-ADM-005). */
+function effectiveAccessFixture(agentId: string): AgentEffectiveAccessView {
+  return {
+    basis: 'example_arguments',
+    evaluatedAt: '2026-12-20T10:00:00Z',
+    agent: {
+      id: agentId,
+      name: 'Mail reader',
+      status: 'active',
+      authenticationMode: 'delegated',
+      connectionId: connection.id,
+      connectionName: connection.name,
+      policyId: policy.id,
+      policyName: policy.name,
+      policyVersion: policy.version,
+    },
+    tools: [
+      {
+        name: 'm365_mail_read',
+        title: 'Read mail',
+        operation: 'read',
+        risk: 'low',
+        assigned: true,
+        policy: { outcome: 'allow', allowed: true, reasonCode: 'allowed', reason: 'Allowed by the read rule.', matchedRuleId: 'allow-reads', argumentDependent: false },
+        requiresApproval: false,
+        permission: { status: 'unknown', reasonCode: 'user_consent_not_verifiable', reason: 'Delegated consent is given per signed-in user and is not stored here.', requiredPermissions: ['Mail.Read'] },
+        blockingReason: null,
+      },
+      {
+        name: 'm365_send_email',
+        title: 'Send email',
+        operation: 'write',
+        risk: 'high',
+        assigned: false,
+        policy: { outcome: 'require_approval', allowed: true, reasonCode: 'approval_required', reason: 'Approval is required.', matchedRuleId: 'allow-approval-bound-writes', argumentDependent: true },
+        requiresApproval: true,
+        permission: { status: 'unknown', reasonCode: 'user_consent_not_verifiable', reason: 'Delegated consent is given per signed-in user and is not stored here.', requiredPermissions: ['Mail.Send'] },
+        blockingReason: { code: 'tool_not_assigned_to_agent', message: "The tool is not in this agent's allowed tools." },
+      },
+    ],
+  };
+}
+
+async function openAgentDetails(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('button', { name: `View details for ${name}` }, UI_TIMEOUT));
+}
+
+describe('AgentsPage effective access (AGW-ADM-005, AGW-AGT-010)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lists each tool with its assignment, policy decision, approval, permission and the blocking reason', async () => {
+    const user = userEvent.setup();
+    const requests = stubAdminApi(agentView());
+    renderPage();
+    await openAgentDetails(user, 'Mail reader');
+
+    const section = await screen.findByRole('region', { name: 'Effective access' }, UI_TIMEOUT);
+    expect(requests.map((request) => request.url)).toContain('/api/admin/agents/agt_fixture/effective-access');
+    expect(within(section).getByText(/1 of 1 assigned tools are allowed by policy; 0 blocked/)).toBeTruthy();
+
+    const readRow = within(section).getByRole('row', { name: /m365_mail_read/ });
+    expect(within(readRow).getByText('Assigned')).toBeTruthy();
+    expect(within(readRow).getByText('Allowed')).toBeTruthy();
+    expect(within(readRow).getByText('No approval')).toBeTruthy();
+
+    const sendRow = within(section).getByRole('row', { name: /m365_send_email/ });
+    expect(within(sendRow).getByText('Not assigned')).toBeTruthy();
+    expect(within(sendRow).getByText('Allowed with approval')).toBeTruthy();
+    expect(within(sendRow).getByText('Approval required')).toBeTruthy();
+    expect(within(sendRow).getByText(/depends on arguments/i)).toBeTruthy();
+    expect(within(sendRow).getByText("The tool is not in this agent's allowed tools.")).toBeTruthy();
+  }, PAGE_TEST_TIMEOUT);
+
+  it('never shows a permission as ready when consent cannot be known', async () => {
+    const user = userEvent.setup();
+    stubAdminApi(agentView());
+    renderPage();
+    await openAgentDetails(user, 'Mail reader');
+
+    const section = await screen.findByRole('region', { name: 'Effective access' }, UI_TIMEOUT);
+    expect(within(section).queryByText('Ready')).toBeNull();
+    expect(within(section).getAllByText('Unknown').length).toBeGreaterThan(0);
+  }, PAGE_TEST_TIMEOUT);
+
+  it('reports a failed effective-access read as unavailable instead of showing an empty table', async () => {
+    const user = userEvent.setup();
+    stubAdminApi(agentView());
+    const serve = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/effective-access')) return jsonResponse({ error: 'request_rejected', code: 'internal_error', message: 'Failed.' }, 500);
+      return serve(input, init);
+    }));
+    renderPage();
+    await openAgentDetails(user, 'Mail reader');
+
+    expect(await screen.findByText('Effective access unavailable', undefined, UI_TIMEOUT)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Effective access' })).toBeTruthy();
+    expect(screen.queryByRole('row', { name: /m365_mail_read/ })).toBeNull();
+  }, PAGE_TEST_TIMEOUT);
 });

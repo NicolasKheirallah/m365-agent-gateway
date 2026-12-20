@@ -434,6 +434,31 @@ on-behalf-of tokens.
 - **Manual check before you rely on it for a Windows customer.** On Windows 11, turn on a High contrast theme (Settings > Accessibility > Contrast themes), open the console in Edge, and confirm on each main view: the focus ring, the selected agent row, the severity tiles, the sidebar status dot, the warning and danger banners, badges and the emergency-control switches are all visible; text is readable; nothing relies on colour alone. Record the Windows build and theme with the result.
 - **Not in scope of this change.** Hard-coded colours in `styles.css` and the Fluent token migration (AGW-UX-001) are unchanged.
 
+## Agent effective access (AGW-ADM-005, AGW-AGT-010)
+
+Open an agent and read **Effective access** to see every catalog tool for that agent in one table. The API is in
+[docs/API.md](API.md#agent-effective-access-agw-adm-005-agw-agt-010).
+
+- **Reading the summary.** The line above the table counts assigned tools, the ones the policy allows with nothing
+  blocking them, and the ones a blocking reason stops. Unassigned tools are never counted as allowed.
+- **Example arguments.** Each policy decision uses the catalog's example arguments. A row marked "Depends on arguments"
+  has a policy rule that constrains that tool's arguments, so a real call with other arguments can be decided
+  differently. Run a policy simulation with the real arguments before relying on the row.
+- **Permission is never "Ready" here.** This view reads stored configuration and the policy only. It acquires no token,
+  so it cannot see consent: delegated and On-Behalf-Of consent is per user, and granted application roles are checked
+  only by the connection test. A permission shows as unknown, with the reason beside it, until that check is run.
+  Unknown is not a failure. To confirm application roles, run the connection test from the Connections page.
+- **Blocking reason.** The reason shown is the first check that fails, in the same order as the policy simulation.
+  Fix that one and the next reason, if any, shows on the next read. A blocking reason covers assignment and policy only;
+  it says nothing about Microsoft 365 permission, which is shown separately.
+- **Cost.** Each read makes one policy evaluation per catalog tool. With the built-in engine that runs in process. With
+  `Gateway:Policy:Engine` set to `Opa`, each read sends 15 decision requests to the OPA endpoint, so check OPA latency
+  before opening this view on a busy gateway. Explanations are not available under OPA, and this view does not need them.
+- **Unavailable, not empty.** If the read fails, the section shows "Effective access unavailable" with a retry. It never
+  shows an empty table as if the agent had no tools.
+- **Not in this view.** Delegated sign-in sessions and each user's consent are not shown. The recent activity list on
+  the same agent view shows the agent's events.
+
 ## Incident response (high level)
 
 1. Preserve evidence: snapshot database/key ring, container logs, OTel traces.

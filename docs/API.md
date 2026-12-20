@@ -223,7 +223,7 @@ All routes are under `/api/admin`. The minimum accepted Entra role depends on th
 | `GET /audit`, `/audit/export`, `/audit/export/stream`, `/audit/verify` | Yes | No (`403`) | Yes | No (`403`) |
 | `GET /openapi.json` (generated OpenAPI document, AGW-DX-002) | Yes | No (`403`) | No (`403`) | No (`403`) |
 | `GET /controls` (emergency control state) | Yes | No (`403`) | Yes | No (`403`) |
-| `GET /agents`, `GET /agents/{id}`, `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
+| `GET /agents`, `GET /agents/{id}`, `GET /agents/{id}/effective-access` (AGW-ADM-005), `POST /agents/{id}/disable`, `/enable` | Yes | No (`403`) | No (`403`) | Yes |
 | `GET /policy-changes`, `GET /policy-changes/{id}`, `POST /policy-changes/{id}/approve`, `/reject`, `/withdraw` (AGW-POL-004) | Yes | No (`403`) | No (`403`) |
 | All other `/api/admin/*` reads and all mutations (policies, agent create/update/revoke/rotate-key, connections, security, settings, diagnostics, delegated sessions) | Yes | No (`403`) | No (`403`) | No (`403`) |
 
@@ -245,6 +245,7 @@ Agent request bodies do not reject unknown JSON properties. The `enhancedAudit` 
 | `GET /agents` | Agent views (no raw keys) |
 | `POST /agents` | Create agent; response includes one-time `apiKey` and warning. Optional `allowedUserObjectIds` (Entra user object IDs only; empty keeps the tenant-wide behaviour). Optional `keyLifetimeDays` (see [Agent key expiry](#agent-key-expiry)) |
 | `GET /agents/{id}` | Agent detail |
+| `GET /agents/{id}/effective-access` | Each catalog tool for this agent: assignment, policy decision, approval, permission readiness and the one blocking reason (AGW-ADM-005, AGW-AGT-010). Read-only; see [Agent effective access](#agent-effective-access-agw-adm-005-agw-agt-010) |
 | `PUT /agents/{id}` | Update policy, tools, owner/description, Entra binding. Omitting `allowedUserObjectIds` keeps the stored list; an explicit `[]` clears it |
 | `POST /agents/{id}/disable` / `enable` / `revoke` | Transition status; `revoke` is terminal |
 | `POST /agents/{id}/rotate-key` | Rotate and return new key once. Optional JSON body `{ "keyLifetimeDays": n }`; omitted or an empty body uses the default. A refused lifetime is `400` and the current key stays valid |
@@ -541,6 +542,59 @@ What the test does per mode:
 A granted app role is not proof that Conditional Access, a resource-specific policy or a Graph call will succeed. This
 test is configuration and consent readiness only. Live verification stays `false`. An end-to-end check still needs a
 read-only tool run through a registered agent.
+
+### Agent effective access (AGW-ADM-005, AGW-AGT-010)
+
+`GET /api/admin/agents/{id}/effective-access` answers what one agent can actually do. It returns one entry per
+catalog tool, sorted by name, so every tool appears exactly once. Administrator and operator tokens may read it, as
+they may read `GET /agents/{id}`. An unknown agent is `404` with the error code `agent_not_found`.
+
+The read is strictly read-only. It calls no Microsoft 365 or provider endpoint, acquires no token, writes nothing and
+records no audit event. Its only cost is the policy engine: one policy evaluation per catalog tool (15 in this release).
+
+Top-level fields:
+
+| Field | Meaning |
+|---|---|
+| `basis` | Always `example_arguments`. Each policy decision uses the catalog's example arguments for that tool. |
+| `evaluatedAt` | UTC time the read ran. |
+| `agent` | `id`, `name`, `status`, `authenticationMode`, `connectionId`, `connectionName`, `policyId`, `policyName`, `policyVersion`. |
+| `tools` | One entry per catalog tool. |
+
+Each entry in `tools`:
+
+- `name`, `title`, `operation`, `risk`: the catalog fields for the tool.
+- `assigned`: the tool is in the agent's allowed tools.
+- `policy`: the decision on the example arguments. `outcome` is `allow`, `deny`, `require_approval` or `not_evaluated`.
+  `allowed` is `true` or `false`, or `null` when no decision was made. `reasonCode`, `reason` and `matchedRuleId` are
+  the policy simulation's values for that decision. `argumentDependent` is `true` when a rule that applies to the tool
+  constrains its arguments (an argument constraint, or a resource prefix on a tool with a resource argument). Another
+  argument value can then produce a different decision from the one shown.
+- `requiresApproval`: the call needs a person's approval. True for write tools, for tools the catalog marks as needing
+  approval, and whenever the decision is `require_approval`.
+- `permission`: readiness for the tool on this connection, described below. `requiredPermissions` lists what the tool
+  declares for the connection's mode.
+- `blockingReason`: `{ "code", "message" }` for the single check that stops a call, or `null` when nothing does. The
+  checks run in the order the policy simulation uses: a disabled agent (`agent_inactive`) or an unavailable connection
+  (`connection_unavailable`) first, then assignment (`tool_not_assigned_to_agent`), then the policy's own reasons. Only
+  the first failing check is reported. `connection_not_found`, `policy_not_found` and `policy_invalid` stop every tool
+  and are reported as the blocking reason for each.
+
+Readiness (`permission.status`) comes from stored configuration only. It is never `ready` in this view, because the
+granted application roles are read only by the connection test, which acquires a token. The `status` values are:
+
+| `status` | Meaning |
+|---|---|
+| `unknown` | Readiness cannot be known from stored data. `reasonCode` says why: `user_consent_not_verifiable` (delegated or On-Behalf-Of consent is per signed-in user), `application_roles_not_stored` (application roles are checked only by the connection test), `sites_selected_grants_unverified` (per-site grants are not stored), `no_application_permission_contract` (the tool declares no application permission), `connection_disabled`, `connection_not_found`, or `mode_not_testable`. |
+| `synthetic` | Mock connection. `reasonCode` is `synthetic_provider`. No Microsoft 365 permission is checked. |
+| `not_supported` | The tool has no contract for this connection's mode: `auth_mode_not_supported`, or `sites_selected_not_supported` for a Sites.Selected connection. No permission can make it ready there. |
+
+`blockingReason` covers assignment and policy only. Permission is reported separately, so a tool can be allowed with no
+blocking reason while its `permission.status` is `unknown`. Read the permission before relying on the tool. The
+connection test is the place to check application roles.
+
+Not covered: the agent's delegated sign-in sessions and each user's consent. The recent activity list on the same agent
+view shows the agent's events.
 
 ### OpenAPI document (AGW-DX-002)
 

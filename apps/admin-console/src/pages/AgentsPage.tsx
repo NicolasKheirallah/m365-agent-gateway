@@ -71,8 +71,15 @@ import {
   initials,
   sentenceCase,
 } from '../lib/format';
-import { useAsync, type AsyncState } from '../lib/hooks';
+import { type AsyncState, useAsync, useRefreshEvent } from '../lib/hooks';
 import { policyAllowsTool } from '../lib/policyTools';
+import {
+  permissionStatusLabel,
+  permissionStatusTone,
+  policyDecisionLabel,
+  policyDecisionTone,
+  summarizeEffectiveAccess,
+} from '../lib/effectiveAccess';
 import {
   FALLBACK_KEY_LIFETIME,
   KEY_EXPIRY_WARNING_DAYS,
@@ -81,6 +88,7 @@ import {
   parseKeyLifetimeDays,
 } from '../lib/agentKeys';
 import type {
+  AgentEffectiveAccessView,
   AgentKeyLifetimeView,
   AgentSecretResponse,
   AgentView,
@@ -1606,6 +1614,8 @@ function AgentDetails({
         )}
       </section>
 
+      <EffectiveAccessSection agent={agent} />
+
       {canReadActivity && (
       <section className="detail-section">
         <div className="section-heading-row">
@@ -1684,6 +1694,87 @@ function AgentDetails({
       </section>
       )}
     </div>
+  );
+}
+
+/**
+ * AGW-ADM-005 and AGW-AGT-010: what this agent can do, one row per catalog tool. The server reads stored configuration and the
+ * policy only, so this section never reports a permission as ready unless its consent was read (it never is here).
+ */
+function EffectiveAccessSection({ agent }: { agent: AgentView }) {
+  const access = useAsync<AgentEffectiveAccessView>(
+    (signal) => apiGet<AgentEffectiveAccessView>(`/api/admin/agents/${encodeURIComponent(agent.id)}/effective-access`, signal),
+    [agent.id, agent.updatedAt, agent.status],
+  );
+  useRefreshEvent(access.reload);
+
+  const summary = access.data ? summarizeEffectiveAccess(access.data.tools) : null;
+  return (
+    <section className="detail-section" aria-labelledby="effective-access-heading">
+      <h3 id="effective-access-heading" className="detail-section-title">
+        Effective access
+      </h3>
+      <p className="field-help">
+        Each catalog tool for this agent, decided on example arguments. Permission readiness comes from stored configuration only, so a
+        permission is shown as unknown until its consent is read. Read-only: no Microsoft 365 call is made.
+      </p>
+      {access.loading && !access.data ? (
+        <InlineLoader label="Loading effective access…" />
+      ) : access.error && !access.data ? (
+        <ErrorPanel title="Effective access unavailable" message={access.error} onRetry={access.reload} />
+      ) : access.data && summary ? (
+        <>
+          <p className="field-help">
+            {summary.allowedByPolicy} of {summary.assigned} assigned tools are allowed by policy; {summary.blocked} blocked. Permission is shown per tool.
+          </p>
+          <div className="table-scroll">
+            <Table className="data-table data-table-compact" aria-label="Effective access by tool">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Tool</TableHeaderCell>
+                  <TableHeaderCell>Assignment</TableHeaderCell>
+                  <TableHeaderCell>Policy</TableHeaderCell>
+                  <TableHeaderCell>Approval</TableHeaderCell>
+                  <TableHeaderCell>Permission</TableHeaderCell>
+                  <TableHeaderCell>Blocked by</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {access.data.tools.map((tool) => (
+                  <TableRow key={tool.name}>
+                    <TableCell>
+                      <strong>{tool.title}</strong>
+                      <code className="block-code">{tool.name}</code>
+                    </TableCell>
+                    <TableCell>
+                      {tool.assigned ? (
+                        <Badge appearance="tint" color="success">Assigned</Badge>
+                      ) : (
+                        <Badge appearance="outline" color="subtle">Not assigned</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge appearance="tint" color={policyDecisionTone(tool.policy)}>{policyDecisionLabel(tool.policy)}</Badge>
+                      {tool.policy.argumentDependent && <span className="cell-secondary">Depends on arguments</span>}
+                    </TableCell>
+                    <TableCell>{tool.requiresApproval ? 'Approval required' : 'No approval'}</TableCell>
+                    <TableCell>
+                      <Badge appearance="tint" color={permissionStatusTone(tool.permission.status)}>
+                        {permissionStatusLabel(tool.permission.status)}
+                      </Badge>
+                      <span className="cell-secondary">{tool.permission.reason}</span>
+                    </TableCell>
+                    <TableCell>
+                      {tool.blockingReason ? <span>{tool.blockingReason.message}</span> : <span className="muted">None</span>}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </>
+      ) : null}
+    </section>
   );
 }
 

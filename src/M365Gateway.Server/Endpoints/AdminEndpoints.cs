@@ -70,6 +70,8 @@ public static class AdminEndpoints
         operators.MapGet("/agents", ListAgents);
         admin.MapPost("/agents", CreateAgent);
         operators.MapGet("/agents/{id}", GetAgent);
+        // AGW-ADM-005. Read-only effective access for one agent; the same roles as GET /agents/{id}.
+        operators.MapGet("/agents/{id}/effective-access", GetAgentEffectiveAccess);
         admin.MapPut("/agents/{id}", UpdateAgent);
         operators.MapPost("/agents/{id}/disable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "disable", http, db, registry, time, ct));
         operators.MapPost("/agents/{id}/enable", (string id, HttpContext http, GatewayDbContext db, RegistryService registry, TimeProvider time, CancellationToken ct) => ChangeAgentStatus(id, "enable", http, db, registry, time, ct));
@@ -320,6 +322,12 @@ public static class AdminEndpoints
         var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == agent.ConnectionId, ct);
         var policy = await db.Policies.AsNoTracking().FirstOrDefaultAsync(p => p.Id == agent.PolicyId, ct);
         return Results.Ok(ToAgentView(agent, connection, policy));
+    }
+
+    private static async Task<IResult> GetAgentEffectiveAccess(string id, AgentEffectiveAccessService access, CancellationToken ct)
+    {
+        var result = await access.GetAsync(id, ct);
+        return result is null ? Error("agent_not_found", "Agent not found.", StatusCodes.Status404NotFound) : Results.Ok(result);
     }
 
     private static async Task<IResult> CreateAgent(
