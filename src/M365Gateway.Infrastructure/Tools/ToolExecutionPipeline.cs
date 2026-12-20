@@ -59,6 +59,7 @@ public sealed class ToolExecutionPipeline(
     GatewayControlStateService controlState,
     PolicyDocumentCache policyDocuments,
     GatewayShutdownCoordinator shutdown,
+    GraphCircuitBreaker graphCircuits,
     ILogger<ToolExecutionPipeline> logger) : IToolExecutionPipeline
 {
     public async Task<IReadOnlyList<ToolDefinition>> ListVisibleToolsAsync(GatewayPrincipal principal, CancellationToken cancellationToken)
@@ -783,6 +784,23 @@ public sealed class ToolExecutionPipeline(
         var lateControlRefusal = await EnforceEmergencyControlsAsync(requiresApproval ? "require_approval" : "not_evaluated");
         if (lateControlRefusal is not null) return lateControlRefusal;
 
+        // 9a2. Outage breaker for real provider calls (AGW-PERF-005). Checked before the quota is reserved and before the
+        // approval is consumed, so a refusal reserves nothing and leaves the approval usable. Step 10 reports the outcome;
+        // a permit that ends without a report counts as neutral when this method returns.
+        using var circuitPermit = provider.IsSynthetic ? null : graphCircuits.TryAcquire(connection.Id);
+        if (circuitPermit is { Allowed: false })
+        {
+            reasonCode = "graph_circuit_open";
+            return await FinishAsync(
+                ToolResultStatuses.ProviderError,
+                new ToolError(
+                    "provider_circuit_open",
+                    "Microsoft Graph has failed repeatedly for this connection, so the call was not sent. Retry after the period in retryAfterSeconds.",
+                    "provider",
+                    new Dictionary<string, string> { ["retryAfterSeconds"] = circuitPermit.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture) }),
+                null, null, "gateway", false, provider.ProviderId, "provider_error");
+        }
+
         // 9b. Reserve one call from each configured budget immediately before the provider can run (AGW-AGT-005).
         // Done before the approval is consumed, so a refused call leaves the approval usable.
         var quotaReservedAt = timeProvider.GetUtcNow();
@@ -861,6 +879,7 @@ public sealed class ToolExecutionPipeline(
         }
         catch (OperationCanceledException)
         {
+            circuitPermit?.RecordOutageFailure();
             await HandleExecutionFailureAsync(markIndeterminate: true, "timeout");
             reasonCode = "provider_timeout";
             return await FinishAsync(ToolResultStatuses.Timeout, new ToolError("provider_timeout", "The Microsoft 365 operation timed out. Writes are never retried automatically.", "timeout"), null, null, "gateway", false, provider.ProviderId, "timeout", bestEffortAudit: approvedToConsume is not null);
@@ -870,6 +889,7 @@ public sealed class ToolExecutionPipeline(
             providerCall = ex.CallTrace;
             logger.LogWarning("Provider {Provider} failed for tool {Tool}: {ErrorCode}", provider.ProviderId, tool.Name, ex.Code);
             var uncertain = tool.Operation == ToolOperation.Write && ex.Transient;
+            if (GraphCircuitBreaker.IsOutageCode(ex.Code)) circuitPermit?.RecordOutageFailure();
             await HandleExecutionFailureAsync(markIndeterminate: uncertain, ex.Code);
             var (status, errorCode, message) = MapProviderError(ex, tool.Operation == ToolOperation.Write);
             reasonCode = errorCode;
@@ -884,6 +904,9 @@ public sealed class ToolExecutionPipeline(
             reasonCode = "internal_provider_error";
             return await FinishAsync(status, new ToolError("internal_provider_error", uncertain ? "The write may or may not have completed. Do not retry automatically; verify the target resource first." : "The provider failed unexpectedly."), null, null, "gateway", false, provider.ProviderId, uncertain ? "indeterminate" : "provider_error", bestEffortAudit: approvedToConsume is not null);
         }
+
+        // The provider answered, so the outage breaker sees a success. A response that fails validation below is not an outage.
+        circuitPermit?.RecordSuccess();
 
         // 11. Output contract validation, defense-in-depth sanitization, then success commit.
         providerCall = providerResult?.CallTrace;

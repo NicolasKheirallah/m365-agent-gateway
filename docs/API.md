@@ -155,6 +155,14 @@ approval was consumed ends `cancelled` and the approval stays `approved`. An app
 recorded `indeterminate` with failure code `interrupted_by_restart` at the next start. None of these is re-executed. See
 [OPERATIONS.md](OPERATIONS.md#graceful-shutdown-agw-fnd-003).
 
+### Microsoft Graph outage refusal (AGW-PERF-005)
+
+After repeated outage failures on a connection, the gateway refuses further calls to it for a short period
+without contacting Microsoft Graph. The envelope has `"ok": false`, `"status": "provider_error"`, error code
+`provider_circuit_open`, category `provider`, and `details.retryAfterSeconds`. The call was not sent, so a
+refused write keeps its approval. Retry after the period. The refusal is audited with reason code
+`graph_circuit_open`. See docs/OPERATIONS.md, "Graph outage circuit breaker".
+
 ### Tool catalog highlights
 
 Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_files`, `m365_get_file_metadata`, `m365_list_sites`,

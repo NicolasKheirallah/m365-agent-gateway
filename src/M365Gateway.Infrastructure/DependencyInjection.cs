@@ -187,6 +187,8 @@ public static class DependencyInjection
         services.AddSingleton<GraphMicrosoft365Provider>();
         services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<MockMicrosoft365Provider>());
         services.AddSingleton<IMicrosoft365Provider>(sp => sp.GetRequiredService<GraphMicrosoft365Provider>());
+        // Per-connection outage breaker for real provider calls (AGW-PERF-005). Its state is per process.
+        services.AddSingleton(sp => new GraphCircuitBreaker(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IProviderRegistry, ProviderRegistry>();
         services.AddScoped<IToolExecutionPipeline, ToolExecutionPipeline>();
         services.AddScoped<RegistryService>();

@@ -593,6 +593,28 @@ Open an agent and read **Effective access** to see every catalog tool for that a
 - **Not in this view.** Delegated sign-in sessions and each user's consent are not shown. The recent activity list on
   the same agent view shows the agent's events.
 
+## Graph outage circuit breaker (AGW-PERF-005)
+
+Each real provider connection (Microsoft Graph) has its own circuit. Five consecutive outage failures
+(`provider_unavailable` or `provider_timeout` after the gateway's own retries) open it for 30 seconds.
+While it is open, a call is refused before anything is sent: the envelope has status `provider_error`,
+error code `provider_circuit_open` and `retryAfterSeconds`, and the audit event has reason code
+`graph_circuit_open`. When the period ends, one probe call is admitted. Its success closes the circuit;
+its outage failure opens it for another 30 seconds. A probe with no verdict within 60 seconds is abandoned.
+
+- **Healthy connections are unaffected.** A circuit only opens after consecutive outage failures. A
+  success clears the count. Throttling (`throttled`), cancellation and other errors are neutral.
+- **Writes are never retried** by the breaker. A refused write is not sent, and an approved write keeps
+  its approval, so the identical call can run after the circuit closes. A write that was sent and failed
+  is still `indeterminate` and is handled as before (AGW-APR-009).
+- **Approvals and quotas are untouched by a refusal.** The check runs before the quota is reserved and
+  before the approval is consumed.
+- **Per process.** Each replica keeps its own circuit. The state is in memory and resets on restart.
+- **Not configurable in this change.** The thresholds are the defaults above. Entra token-acquisition
+  outages are not counted; they fail as before.
+- **Not covered:** the breaker does not make a whole-gateway outage faster to detect, does not replace
+  the bounded read retries in `GraphRetryPolicy`, and has no metric yet. Verify a live outage behaviour before relying on it.
+
 ## Graceful shutdown (AGW-FND-003)
 
 On `SIGTERM` (`docker stop`, a Kubernetes rollout, `systemctl stop`) the gateway does this, in order:
