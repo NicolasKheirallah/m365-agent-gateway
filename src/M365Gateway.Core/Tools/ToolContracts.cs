@@ -159,6 +159,13 @@ public sealed class ToolDefinition
     public int? MaxOutputStringCharacters { get; init; }
 
     /// <summary>
+    /// Deprecation and sunset metadata (AGW-TOOL-007). Null for a tool that is not deprecated. It describes the tool and
+    /// changes nothing else: a deprecated tool keeps its contract, policy and approval behaviour, and the gateway does
+    /// not refuse a tool on its sunset date.
+    /// </summary>
+    public ToolDeprecation? Deprecation { get; init; }
+
+    /// <summary>
     /// The permissions the token must carry for this call. On an application connection that uses <c>Sites.Selected</c>,
     /// a supporting tool needs <c>Sites.Selected</c> in place of its declared application permissions. Per-site grants are
     /// set by an administrator in SharePoint Online and are not checked here.
@@ -172,6 +179,65 @@ public sealed class ToolDefinition
         ToolClassification.IsDelegatedMode(mode)
             ? RequiredDelegatedPermissions
             : RequiredApplicationPermissions;
+}
+
+/// <summary>Deprecation of one catalogue tool (AGW-TOOL-007). Metadata for clients and reviewers only.</summary>
+public sealed record ToolDeprecation
+{
+    /// <summary>The tool version that is deprecated. It must be the tool's current <see cref="ToolDefinition.Version"/>.</summary>
+    public required string DeprecatedInVersion { get; init; }
+
+    /// <summary>The planned removal date, when one has been set. Null means no sunset date is planned.</summary>
+    public DateOnly? SunsetOn { get; init; }
+
+    /// <summary>The catalogue tool that replaces this one. Null when no replacement exists.</summary>
+    public string? ReplacedBy { get; init; }
+
+    /// <summary>Why the tool is deprecated. Required.</summary>
+    public required string Reason { get; init; }
+
+    /// <summary>The metadata published in tools/list as <c>m365-gateway/deprecation</c>.</summary>
+    public IReadOnlyDictionary<string, object?> ToMetadata() => new Dictionary<string, object?>(StringComparer.Ordinal)
+    {
+        ["deprecatedInVersion"] = DeprecatedInVersion,
+        ["sunsetOn"] = SunsetOn?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+        ["replacedBy"] = ReplacedBy,
+        ["reason"] = Reason,
+    };
+
+    /// <summary>Errors in one tool's deprecation, checked against the whole catalogue. Empty when the tool is not deprecated.</summary>
+    public static IReadOnlyList<string> Validate(ToolDefinition tool, IReadOnlyCollection<ToolDefinition> catalog)
+    {
+        var deprecation = tool.Deprecation;
+        if (deprecation is null) return [];
+
+        var errors = new List<string>();
+        if (deprecation.DeprecatedInVersion != tool.Version)
+        {
+            errors.Add($"Deprecation of '{tool.Name}' must name its current version {tool.Version}.");
+        }
+        if (string.IsNullOrWhiteSpace(deprecation.Reason))
+        {
+            errors.Add($"Deprecation of '{tool.Name}' requires a reason.");
+        }
+        if (deprecation.ReplacedBy is { } replacement)
+        {
+            var target = catalog.FirstOrDefault(t => t.Name == replacement);
+            if (replacement == tool.Name)
+            {
+                errors.Add($"Deprecation of '{tool.Name}' cannot name the tool itself as its replacement.");
+            }
+            else if (target is null)
+            {
+                errors.Add($"Deprecation of '{tool.Name}' names replacement '{replacement}', which is not in the catalogue.");
+            }
+            else if (target.Deprecation is not null)
+            {
+                errors.Add($"Deprecation of '{tool.Name}' names replacement '{replacement}', which is itself deprecated.");
+            }
+        }
+        return errors;
+    }
 }
 
 public static class ToolResultStatuses

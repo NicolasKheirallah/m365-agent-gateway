@@ -175,6 +175,12 @@ Read tools: `m365_user_profile`, `m365_search_files`, `m365_search_sharepoint_fi
 provider enforces the same contract). Input/output schemas are exposed in `tools/list` annotations
 and in the admin Tools page.
 
+### Tool deprecation metadata (AGW-TOOL-007)
+
+A catalogue tool may carry a deprecation. When it does, `tools/list` adds `m365-gateway/deprecation` to the tool's `_meta`, with `deprecatedInVersion` (the tool's current version), `sunsetOn` (a `yyyy-MM-dd` date, or `null` when none is planned), `replacedBy` (a catalogue tool name, or `null`) and `reason`. No tool is deprecated in this release, so no tool carries the key today.
+
+The metadata describes the tool and changes nothing else. A deprecated tool keeps its contract, policy, approval behaviour and version, and the gateway does not refuse it on the sunset date. Catalogue validation refuses a deprecation whose version is not the tool's current version, whose reason is empty, or whose `replacedBy` is the tool itself, is not in the catalogue, or is itself deprecated.
+
 ### Lookup tools
 
 The lookup tools resolve a recipient or a Teams destination before a write tool is called. All three are

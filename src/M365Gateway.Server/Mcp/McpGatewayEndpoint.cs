@@ -187,6 +187,11 @@ public static class McpGatewayEndpoint
             ["m365-gateway/provider"] = tool.Provider,
             ["m365-gateway/toolVersion"] = tool.Version,
         };
+        if (tool.Deprecation is not null)
+        {
+            // AGW-TOOL-007: present only for a deprecated tool, so the tools/list output of every other tool is unchanged.
+            meta["m365-gateway/deprecation"] = ToNode(tool.Deprecation.ToMetadata());
+        }
         return new Tool
         {
             Name = tool.Name,
