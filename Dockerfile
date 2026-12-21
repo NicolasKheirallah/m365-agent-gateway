@@ -24,7 +24,7 @@ COPY src/ src/
 COPY --from=admin-console-build /src/src/M365Gateway.Server/wwwroot/admin /src/src/M365Gateway.Server/wwwroot/admin
 RUN dotnet publish src/M365Gateway.Server/M365Gateway.Server.csproj -c Release --no-restore -o /app/publish /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:5cc5fe85eb117efd296c76547c44d24ff2aea1e90000a881f0a1c15748efda60 AS runtime
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
