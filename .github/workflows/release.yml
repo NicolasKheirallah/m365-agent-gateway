@@ -175,7 +175,7 @@ jobs:
           cp "$sbom" "release/m365-agent-gateway-${VERSION}.cdx.json"
 
       - name: Upload SBOM
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: release/m365-agent-gateway-${{ needs.prepare.outputs.version }}.cdx.json
@@ -256,7 +256,7 @@ jobs:
           docker save m365-agent-gateway:release-candidate | gzip -1 > "$RUNNER_TEMP/release-image.tar.gz"
 
       - name: Upload tested image archive
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-image
           path: ${{ runner.temp }}/release-image.tar.gz
