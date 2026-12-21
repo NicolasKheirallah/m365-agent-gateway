@@ -33,7 +33,7 @@ check(froms.some((line) => /^FROM\s+node:22\b/.test(line) && /AS admin-console-b
 check(froms.some((line) => /^FROM\s+mcr\.microsoft\.com\/dotnet\/sdk:10\.0\b/.test(line) && /AS server-build/i.test(line)), 'Dockerfile must publish with dotnet/sdk:10.0 in stage server-build', 'Dockerfile multi-stage');
 check(froms.some((line) => /^FROM\s+mcr\.microsoft\.com\/dotnet\/aspnet:10\.0\b/.test(line) && /AS runtime/i.test(line)), 'Dockerfile must use dotnet/aspnet:10.0 runtime stage', 'Dockerfile multi-stage');
 check(!/FROM\s+\S+:latest\b/i.test(dockerfile), 'Dockerfile must not use :latest base images', 'Dockerfile base pin');
-check(/corepack prepare pnpm@12\.29\.0/.test(dockerfile), 'Dockerfile must activate the pinned pnpm version', 'Dockerfile pnpm');
+check(/corepack prepare pnpm@12\.30\.1/.test(dockerfile), 'Dockerfile must activate the pinned pnpm version', 'Dockerfile pnpm');
 check(/pnpm install --frozen-lockfile/.test(dockerfile), 'Dockerfile must install admin console dependencies from the lockfile', 'Dockerfile pnpm');
 check(/pnpm build/.test(dockerfile), 'Dockerfile must run pnpm build for the admin console', 'Dockerfile admin build');
 check(/COPY --from=admin-console-build\b/.test(dockerfile), 'Dockerfile must copy admin build output into the server publish stage', 'Dockerfile admin artifact');

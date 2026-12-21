@@ -1,6 +1,6 @@
 # Third-party notices
 
-This file summarizes third-party components and licenses observed on **2026-12-18** from the pinned
+This file summarizes third-party components and licenses observed on **2026-12-20** from the pinned
 manifests in this repository and package registry metadata. It is not legal advice. Before
 distributing a binary or container image, regenerate a complete SBOM and include the exact license
 texts shipped by each dependency.
@@ -17,6 +17,8 @@ Microsoft.
 |---|---|---|---|
 | .NET / ASP.NET Core runtime | .NET 10 (SDK 10.0.203 in `global.json`) | MIT | Includes `M365Gateway.*`, `Microsoft.AspNetCore.Mvc.Testing` packages |
 | Entity Framework Core / Microsoft.Data.Sqlite | 10.0.16 | MIT | SQLite itself is public domain (courtesy notice retained) |
+| Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.4 | PostgreSQL | PostgreSQL provider for EF Core; PostgreSQL server is not bundled |
+| StackExchange.Redis | 3.6.0 | MIT | Redis client library; Redis server is not bundled |
 | Microsoft.AspNetCore.OpenApi (with Microsoft.OpenApi 2.13.0) | 10.0.16 | MIT | Generates the admin OpenAPI document at `/api/admin/openapi.json` (AGW-DX-002) |
 | Microsoft.Identity.Client (MSAL.NET) | 4.94.0 | MIT | Token acquisition subject to Microsoft identity platform terms |
 | Microsoft.IdentityModel.JsonWebTokens / Protocols.OpenIdConnect | 8.25.0 | MIT | Token validation/metadata |
@@ -25,8 +27,8 @@ Microsoft.
 | NJsonSchema | 11.6.2 | MIT | Chosen instead of `JsonSchema.Net`; see licensing note below |
 | ModelContextProtocol / .NET SDK packages | 2.5.0 | Apache-2.0 | Official MCP C# SDK (transition from MIT to Apache-2.0 noted in its repository) |
 | OpenTelemetry .NET packages | 1.22.0 | Apache-2.0 | Traces/metrics and OTLP exporter |
-| xunit, xunit.runner.visualstudio | 2.9.3 / 3.1.5 | Apache-2.0 | Test-only |
-| Microsoft.NET.Test.Sdk | 17.14.2 | MIT | Test-only |
+| xunit, xunit.runner.visualstudio | 2.9.3 / 4.0.2 | Apache-2.0 | Test-only |
+| Microsoft.NET.Test.Sdk | 18.13.0 | MIT | Test-only |
 
 ### Deliberately excluded dependency
 
