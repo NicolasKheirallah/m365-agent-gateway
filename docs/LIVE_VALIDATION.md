@@ -524,3 +524,39 @@ audit table contained one `auth.failure` row with `reasonCode=token_version_unsu
 removed. No Microsoft tenant resource was changed. This confirms the local v1-version rejection
 path with a real Entra token; MFA/Conditional Access, genuine second-tenant and wrong-issuer v2
 tokens remain unverified.
+
+## Fifteenth run: live Azure infrastructure validation (2026-12-20–21)
+
+- **Scope:** ephemeral Azure resource group provisioned in an operator-authorized Pay-As-You-Go
+  subscription (`swedencentral` and `northeurope`), exercising live Azure Key Vault secret
+  resolution, live Azure Database for PostgreSQL Flexible Server (PostgreSQL 16 over TLS), live
+  Azure Container Registry build from the repository `Dockerfile`, and live Azure Container Apps
+  hosting over managed HTTPS. No secrets, connection strings, passwords, or tenant identifiers are
+  reproduced here.
+- **Azure Key Vault (`AzureKeyVaultSecretResolver`):** provisioned an RBAC-enabled Key Vault in
+  `swedencentral`, assigned `Key Vault Secrets Officer` to the operator identity, stored a synthetic
+  test secret, and resolved `kv:<vault>/<secret>` over HTTPS using `AzureCliCredential` via
+  opt-in test `LiveAzureValidationTests` (skipped in offline CI unless `M365GW_LIVE_KV_REF` is set).
+- **Azure Database for PostgreSQL 16 (`Npgsql.EntityFrameworkCore.PostgreSQL`):** provisioned a
+  Flexible Server (`Standard_B1ms`, `northeurope`, TLS `SSL Mode=Require`). Initial schema creation
+  exposed a real PostgreSQL defect in `GatewayDbContext`: the unquoted check constraint `"Id = 1"`
+  folded to lowercase `id` in PostgreSQL (`42703: column "id" does not exist`). Fixed to ANSI
+  double-quoted `"\"Id\" = 1"` (compatible with both SQLite and PostgreSQL). Re-running
+  `LiveAzureValidationTests` against live Azure PostgreSQL 16 confirmed `EnsureCreatedAsync`,
+  `AuditService.AppendAsync`, and hash-chain verification (`AuditService.VerifyChainAsync() == true`).
+- **Azure Container Registry & Azure Container Apps:** built the repository `Dockerfile` remotely
+  in ACR and deployed the resulting image to Azure Container Apps (`swedencentral`, managed TLS,
+  system-assigned managed identity enabled). Verified live over HTTPS:
+  - `GET /health/ready` → HTTP `200` (`database=ok`, `policyEngine=ok`)
+  - `GET /admin/` → HTTP `200` (Admin Console SPA)
+  - `GET /api/admin/security/posture` → HTTP `200` (`7` Zero Trust posture checks)
+  - `GET /api/admin/diagnostics/mcp-selftest` → HTTP `200` (`allPassed=true`, `31` tools, `4` checks)
+  - `GET /api/admin/audit/verify` → HTTP `200` (`valid=true`)
+- **Cleanup:** the ephemeral resource group (`rg-m365gw-live-val`) and all contained resources
+  (Key Vault, PostgreSQL Flexible Server, ACR, Container Apps Environment, Container App, and Log
+  Analytics workspace) were deleted immediately after verification (`az group delete --yes`), and
+  temporary local credential files were removed.
+- **Coverage:** live Azure Key Vault secret resolution, live Azure PostgreSQL 16 schema + audit
+  chain, and live Azure Container Apps container runtime are now validated. Multi-replica Redis
+  soak testing, live Managed Identity Graph token exchange end-to-end, MFA/Conditional Access
+  denial, and independent penetration testing remain live-unverified.

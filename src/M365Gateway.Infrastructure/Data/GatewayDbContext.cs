@@ -24,7 +24,13 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     {
         modelBuilder.Entity<GatewayControlStateEntity>(e =>
         {
-            e.ToTable("GatewayControlState", t => t.HasCheckConstraint("CK_GatewayControlState_Singleton", "Id = 1"));
+            var singletonCheck = string.Equals(
+                Database.ProviderName,
+                "Npgsql.EntityFrameworkCore.PostgreSQL",
+                StringComparison.Ordinal)
+                ? "\"Id\" = 1"
+                : "Id = 1";
+            e.ToTable("GatewayControlState", t => t.HasCheckConstraint("CK_GatewayControlState_Singleton", singletonCheck));
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.DisabledToolsJson).HasMaxLength(4000);
