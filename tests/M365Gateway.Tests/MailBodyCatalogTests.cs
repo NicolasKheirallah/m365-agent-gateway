@@ -55,7 +55,7 @@ public sealed class MailBodyCatalogTests
     {
         var tool = ToolCatalog.Get(Body);
 
-        var result = JsonSchemaValidation.Validate(tool.InputSchema, JsonDocument.Parse(arguments).RootElement.Clone());
+        var result = JsonSchemaValidation.Validate(tool.InputSchema, JsonElement.Parse(arguments));
 
         Assert.Equal(valid, result.IsValid);
     }

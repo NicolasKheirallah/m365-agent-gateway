@@ -52,11 +52,11 @@ public sealed class AgentQuotaService(GatewayDbContext db)
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         foreach (var period in PeriodsFor(limits, nowUtc))
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO AgentQuotaCounters (AgentId, Period, PeriodKey, CallCount) VALUES ({agentId}, {period.Name}, {period.Key}, 0) ON CONFLICT (AgentId, Period, PeriodKey) DO NOTHING",
                 cancellationToken);
             // The limit is checked in the same statement as the increment, so no read-then-write race is possible.
-            var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+            var updated = await db.Database.ExecuteSqlAsync(
                 $"UPDATE AgentQuotaCounters SET CallCount = CallCount + 1 WHERE AgentId = {agentId} AND Period = {period.Name} AND PeriodKey = {period.Key} AND CallCount < {period.Limit}",
                 cancellationToken);
             if (updated != 1)
@@ -79,7 +79,7 @@ public sealed class AgentQuotaService(GatewayDbContext db)
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         foreach (var period in PeriodsFor(limits, reservedAtUtc))
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"UPDATE AgentQuotaCounters SET CallCount = CallCount - 1 WHERE AgentId = {agentId} AND Period = {period.Name} AND PeriodKey = {period.Key} AND CallCount > 0",
                 cancellationToken);
         }

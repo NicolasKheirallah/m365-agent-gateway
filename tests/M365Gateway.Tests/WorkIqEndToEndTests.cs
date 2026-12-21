@@ -222,7 +222,7 @@ public sealed class WorkIqEndToEndTests
         });
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Created, text);
-        return JsonDocument.Parse(text).RootElement.GetProperty("id").GetString()!;
+        return JsonElement.Parse(text).GetProperty("id").GetString()!;
     }
 
     private static async Task<string> CreatePolicyAsync(HttpClient admin, string authMode, string[] tools)
@@ -264,7 +264,7 @@ public sealed class WorkIqEndToEndTests
         });
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Created, text);
-        return JsonDocument.Parse(text).RootElement.GetProperty("policy").GetProperty("id").GetString()!;
+        return JsonElement.Parse(text).GetProperty("policy").GetProperty("id").GetString()!;
     }
 
     private static async Task<(string AgentId, string ApiKey)> CreateAgentAsync(HttpClient admin, string connectionId, string policyId, string[] tools, string entraClientId)
@@ -304,7 +304,7 @@ public sealed class WorkIqEndToEndTests
         var arguments = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(args, JsonOptions), JsonOptions);
         var raw = await client.CallToolAsync(tool, arguments);
         var text = string.Join("", raw.Content.OfType<TextContentBlock>().Select(c => c.Text));
-        return JsonDocument.Parse(text).RootElement.Clone();
+        return JsonElement.Parse(text);
     }
 
     private static async Task<HttpResponseMessage> PostMcpRawAsync(TestGatewayFactory factory, string bearer)

@@ -437,7 +437,7 @@ public sealed class AuditAndApprovalUnitTests
     [Fact]
     public void Canonical_approval_arguments_are_order_independent_but_value_and_array_order_sensitive()
     {
-        static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
+        static JsonElement J(string json) => JsonElement.Parse(json);
         var a = ApprovalCanonicalizer.Canonicalize(J("""{"to":["a@example.com","b@example.com"],"subject":"Hello \u00e5","nested":{"z":1,"a":true},"top":2}"""));
         var b = ApprovalCanonicalizer.Canonicalize(J("""{"top":2,"nested":{"a":true,"z":1},"subject":"Hello \u00e5","to":["a@example.com","b@example.com"]}"""));
         Assert.Equal(a.Json, b.Json);

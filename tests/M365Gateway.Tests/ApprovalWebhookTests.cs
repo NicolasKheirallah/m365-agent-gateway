@@ -437,7 +437,7 @@ public sealed class ApprovalWebhookTests
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal("approval.requested", handler.Requests[0].Headers["X-Gateway-Event"]);
         Assert.Equal("approval.escalated", handler.Requests[1].Headers["X-Gateway-Event"]);
-        var body = JsonDocument.Parse(handler.Requests[1].Body).RootElement;
+        var body = JsonElement.Parse(handler.Requests[1].Body);
         Assert.Equal("approval.escalated", body.GetProperty("event").GetString());
         Assert.Equal(id, body.GetProperty("approvalId").GetString());
     }

@@ -261,5 +261,5 @@ public sealed class GroupMembershipToolTests
         return Json(node.ToJsonString());
     }
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

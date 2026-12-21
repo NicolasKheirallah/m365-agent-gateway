@@ -31,7 +31,7 @@ export const repoRoot = path.resolve(here, '../..');
 export const DEFAULTS = Object.freeze({ mode: 'tools-list', seconds: 10, warmup: 1, concurrency: 4 });
 export const LIMITS = Object.freeze({ maxSeconds: 3600, maxConcurrency: 32, requestTimeoutMs: 30_000, startupSeconds: 60 });
 export const MODES = Object.freeze(['tools-list', 'tool-call', 'auth-failure']);
-const DEFAULT_DLL = path.join(repoRoot, 'src/M365Gateway.Server/bin/Release/net10.0/M365Gateway.Server.dll');
+const DEFAULT_DLL = path.join(repoRoot, 'src/M365Gateway.Server/bin/Release/net11.0/M365Gateway.Server.dll');
 const MCP_HEADERS = {
   'Content-Type': 'application/json',
   Accept: 'application/json, text/event-stream',

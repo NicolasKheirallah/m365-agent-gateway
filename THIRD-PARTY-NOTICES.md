@@ -15,11 +15,11 @@ Microsoft.
 
 | Component | Version (pinned / observed) | License | Notes |
 |---|---|---|---|
-| .NET / ASP.NET Core runtime | .NET 10 (SDK 10.0.203 in `global.json`) | MIT | Includes `M365Gateway.*`, `Microsoft.AspNetCore.Mvc.Testing` packages |
-| Entity Framework Core / Microsoft.Data.Sqlite | 10.0.16 | MIT | SQLite itself is public domain (courtesy notice retained) |
-| Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.4 | PostgreSQL | PostgreSQL provider for EF Core; PostgreSQL server is not bundled |
+| .NET / ASP.NET Core runtime | .NET 11 (SDK 11.0.101 in `global.json`) | MIT | Includes `M365Gateway.*`, `Microsoft.AspNetCore.Mvc.Testing` packages |
+| Entity Framework Core / Microsoft.Data.Sqlite | 11.0.1 | MIT | SQLite itself is public domain (courtesy notice retained) |
+| Npgsql.EntityFrameworkCore.PostgreSQL | 11.0.0 | PostgreSQL | PostgreSQL provider for EF Core; PostgreSQL server is not bundled |
 | StackExchange.Redis | 3.6.0 | MIT | Redis client library; Redis server is not bundled |
-| Microsoft.AspNetCore.OpenApi (with Microsoft.OpenApi 2.13.0) | 10.0.16 | MIT | Generates the admin OpenAPI document at `/api/admin/openapi.json` (AGW-DX-002) |
+| Microsoft.AspNetCore.OpenApi (with Microsoft.OpenApi 2.13.0) | 11.0.1 | MIT | Generates the admin OpenAPI document at `/api/admin/openapi.json` (AGW-DX-002) |
 | Microsoft.Identity.Client (MSAL.NET) | 4.94.0 | MIT | Token acquisition subject to Microsoft identity platform terms |
 | Microsoft.IdentityModel.JsonWebTokens / Protocols.OpenIdConnect | 8.25.0 | MIT | Token validation/metadata |
 | Microsoft.Graph | 6.13.0 | MIT | SDK license; Graph API use governed by Microsoft API terms |
@@ -68,8 +68,8 @@ axe-core files, comply with MPL-2.0 for those files.
 | Component | Version | License / terms | Distribution |
 |---|---|---|---|
 | Open Policy Agent (OPA) | 1.23.3 (downloaded by `scripts/bootstrap-tools.sh`; Compose/Helm pin 1.23.3) | Apache-2.0 | Not checked into git; fetched at setup/deployment. OPA/Rego are CNCF project marks; no trademark rights granted. |
-| Node.js | 22.23.2 local / `node:22` Docker build stage | MIT-style Node license | Build stage only; not in runtime image |
-| Docker base images | `mcr.microsoft.com/dotnet/sdk:10.0`, `mcr.microsoft.com/dotnet/aspnet:10.0`, `node:22-bookworm-slim`, `openpolicyagent/opa:1.23.3` | Respective image licenses | Pulled from registries; pin digests for production; Debian packages in runtime include `curl` and its dependencies |
+| Node.js | 25+ local / `node:25` Docker build stage | MIT-style Node license | Build stage only; not in runtime image |
+| Docker base images | `mcr.microsoft.com/dotnet/sdk:11.0`, `mcr.microsoft.com/dotnet/aspnet:11.0`, `node:25-bookworm-slim`, `openpolicyagent/opa:1.23.3` | Respective image licenses | Pulled from registries; pin digests for production; Debian packages in runtime include `curl` and its dependencies |
 | Chrome / Chromium | Playwright channel `chrome` | Google Chrome terms | Used for testing only; not bundled in gateway runtime |
 
 ## Microsoft services are not bundled software

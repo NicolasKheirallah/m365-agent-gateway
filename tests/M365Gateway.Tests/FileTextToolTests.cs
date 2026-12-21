@@ -439,5 +439,5 @@ public sealed class FileTextToolTests
 
     private static JsonElement Args() => Json("""{"drive_id":"drv-1","item_id":"itm-1"}""");
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

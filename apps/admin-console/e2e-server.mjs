@@ -11,7 +11,7 @@ const READONLY_KEY = 'm365agt_e2e_readonly_fixture_not_a_real_credential_0123456
 
 const root = path.resolve(import.meta.dirname, '../..');
 const serverDir = path.join(root, 'src/M365Gateway.Server');
-const dll = path.join(serverDir, 'bin/Release/net10.0/M365Gateway.Server.dll');
+const dll = path.join(serverDir, 'bin/Release/net11.0/M365Gateway.Server.dll');
 const port = process.env.M365_E2E_PORT ?? '5091';
 const baseUrl = `http://127.0.0.1:${port}`;
 

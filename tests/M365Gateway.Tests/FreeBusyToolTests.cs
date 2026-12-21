@@ -396,5 +396,5 @@ public sealed class FreeBusyToolTests
         ExpiresOn = DateTimeOffset.UtcNow.AddMinutes(5),
     };
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

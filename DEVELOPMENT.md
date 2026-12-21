@@ -4,8 +4,8 @@
 
 | Tool | Version used here | Notes |
 |---|---|---|
-| .NET SDK | 10.0.203 (runtime 10.0.7) | Pinned in `global.json` (`rollForward: latestFeature`); tests use xUnit 2.9.3, Test SDK 18.13.0 |
-| Node.js / pnpm | 22.23.2 / 12.30.1 | Corepack can activate pnpm; admin console lockfile is `apps/admin-console/pnpm-lock.yaml` |
+| .NET SDK | 11.0.101 (runtime 11.0.1) | Pinned in `global.json` (`rollForward: latestFeature`); tests use xUnit 2.9.3, Test SDK 18.13.0 |
+| Node.js / pnpm | 25+ / 12.30.1 | Corepack can activate pnpm; admin console lockfile is `apps/admin-console/pnpm-lock.yaml` |
 | Chrome | stable | Playwright config uses channel `chrome` (no bundled browser download needed for local E2E) |
 | OPA | 1.23.3 | Required for policy checks and C# OPA parity/fail-closed tests; `bash scripts/bootstrap-tools.sh` downloads to `.tools/opa` |
 | Helm | 3.19.0 | Required by `verify-deploy.mjs` for chart lint/render/schema checks (no cluster); `bootstrap-tools.sh` downloads/checksums to `.tools/helm` |

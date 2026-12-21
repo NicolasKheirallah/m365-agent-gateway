@@ -132,7 +132,7 @@ jobs:
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       # Resolved against the upstream repository: v4 -> v4.3.0. The pin already in ci.yml and
       # security.yml (f40ffcd9...) returned "No commit found" from the GitHub API; see docs/RELEASING.md.
@@ -144,7 +144,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 25
           cache: pnpm
           cache-dependency-path: |
             apps/admin-console/pnpm-lock.yaml

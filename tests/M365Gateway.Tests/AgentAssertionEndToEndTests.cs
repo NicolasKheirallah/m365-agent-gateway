@@ -66,7 +66,7 @@ public sealed class AgentAssertionEndToEndTests
         var replayBody = await replayed.Content.ReadAsStringAsync();
         var forgedBody = await wrongSignature.Content.ReadAsStringAsync();
         Assert.Equal(forgedBody, replayBody);
-        Assert.Equal("unauthorized", JsonDocument.Parse(replayBody).RootElement.GetProperty("error").GetString());
+        Assert.Equal("unauthorized", JsonElement.Parse(replayBody).GetProperty("error").GetString());
     }
 
     [Fact]

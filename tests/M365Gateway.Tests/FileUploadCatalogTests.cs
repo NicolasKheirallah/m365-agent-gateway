@@ -87,5 +87,5 @@ public sealed class FileUploadCatalogTests
         Assert.Equal(new[] { "accepted", "byteCount", "itemId", "submittedAt" }, properties);
     }
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

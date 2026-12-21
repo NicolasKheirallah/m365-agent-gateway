@@ -190,5 +190,5 @@ public sealed class PaginationCursorTests
         JsonElement? arguments = null) =>
         new(tool, agentId, tenantId, userObjectId, PaginationBinding.HashArguments(arguments ?? Arguments));
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

@@ -94,7 +94,7 @@ public sealed class DelegatedAgentAssignmentTests
         });
         var connectionText = await connectionResponse.Content.ReadAsStringAsync();
         Assert.True(connectionResponse.StatusCode == HttpStatusCode.Created, connectionText);
-        var connectionId = JsonDocument.Parse(connectionText).RootElement.GetProperty("id").GetString()!;
+        var connectionId = JsonElement.Parse(connectionText).GetProperty("id").GetString()!;
 
         var document = new
         {
@@ -133,7 +133,7 @@ public sealed class DelegatedAgentAssignmentTests
         });
         var policyText = await policyResponse.Content.ReadAsStringAsync();
         Assert.True(policyResponse.StatusCode == HttpStatusCode.Created, policyText);
-        var policyId = JsonDocument.Parse(policyText).RootElement.GetProperty("policy").GetProperty("id").GetString()!;
+        var policyId = JsonElement.Parse(policyText).GetProperty("policy").GetProperty("id").GetString()!;
 
         using var agentResponse = await admin.PostAsJsonAsync("/api/admin/agents", new
         {
@@ -150,7 +150,7 @@ public sealed class DelegatedAgentAssignmentTests
         });
         var agentText = await agentResponse.Content.ReadAsStringAsync();
         Assert.True(agentResponse.StatusCode == HttpStatusCode.Created, agentText);
-        return JsonDocument.Parse(agentText).RootElement.GetProperty("agent").GetProperty("id").GetString()!;
+        return JsonElement.Parse(agentText).GetProperty("agent").GetProperty("id").GetString()!;
     }
 
     /// <summary>Sends an update. Omitting the list leaves the stored assignments unchanged.</summary>

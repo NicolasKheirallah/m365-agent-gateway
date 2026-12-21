@@ -90,7 +90,7 @@ public sealed class AgentEffectiveAccessTests : IDisposable
         using var response = await admin.GetAsync($"/api/admin/agents/{agentId}");
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text);
-        return JsonDocument.Parse(text).RootElement.Clone();
+        return JsonElement.Parse(text);
     }
 
     private async Task<string> CreateGraphConnectionAsync(HttpClient admin, string authenticationMode)

@@ -558,7 +558,7 @@ public sealed class DelegatedOAuthModeATests
         using var details = await admin.GetAsync($"/api/admin/approvals/{approvalId}");
         var detailsText = await details.Content.ReadAsStringAsync();
         Assert.Contains(RecordingDelegatedOAuthClient.DefaultUserId, detailsText);
-        Assert.Equal("delegated", JsonDocument.Parse(detailsText).RootElement.GetProperty("approval").GetProperty("authenticationMode").GetString());
+        Assert.Equal("delegated", JsonElement.Parse(detailsText).GetProperty("approval").GetProperty("authenticationMode").GetString());
 
         var retry = await CallAsync(client, "m365_send_email", new
         {

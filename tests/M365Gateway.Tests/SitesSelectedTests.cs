@@ -167,12 +167,12 @@ public sealed class SitesSelectedTests
         using var accepted = await admin.PostAsJsonAsync("/api/admin/connections", ConnectionBody("Application", sitesSelected: true));
         var acceptedText = await accepted.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
-        Assert.True(JsonDocument.Parse(acceptedText).RootElement.GetProperty("sitesSelected").GetBoolean(), acceptedText);
+        Assert.True(JsonElement.Parse(acceptedText).GetProperty("sitesSelected").GetBoolean(), acceptedText);
 
         using var defaulted = await admin.PostAsJsonAsync("/api/admin/connections", ConnectionBody("Application", sitesSelected: null));
         var defaultedText = await defaulted.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.Created, defaulted.StatusCode);
-        Assert.False(JsonDocument.Parse(defaultedText).RootElement.GetProperty("sitesSelected").GetBoolean(), defaultedText);
+        Assert.False(JsonElement.Parse(defaultedText).GetProperty("sitesSelected").GetBoolean(), defaultedText);
     }
 
     [Fact]

@@ -199,5 +199,5 @@ public sealed class MailBodyToolTests
     private static string[] PropertyNames(JsonElement element) =>
         element.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

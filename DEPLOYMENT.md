@@ -22,16 +22,16 @@ therefore pin one replica and `Recreate` strategy.
 
 `Dockerfile` is a multi-stage build:
 
-1. `node:22-bookworm-slim` installs admin-console dependencies from the lockfile and runs
+1. `node:25-bookworm-slim` installs admin-console dependencies from the lockfile and runs
    `pnpm build`.
-2. `mcr.microsoft.com/dotnet/sdk:10.0` restores/publishes `M365Gateway.Server` in Release with the
+2. `mcr.microsoft.com/dotnet/sdk:11.0` restores/publishes `M365Gateway.Server` in Release with the
    admin UI copied into its web root.
-3. `mcr.microsoft.com/dotnet/aspnet:10.0` runs as the built-in non-root `$APP_UID` (1654), with
+3. `mcr.microsoft.com/dotnet/aspnet:11.0` runs as the built-in non-root `$APP_UID` (1654), with
    `/data` owned by that user, `readOnlyRootFilesystem` support, `/tmp` tmpfs, healthcheck against
    `/health/ready` on port 8080, and `Gateway__DataDirectory=/data`.
 
-Base images are pinned to multi-architecture registry digests (`node:22-bookworm-slim`,
-`dotnet/sdk:10.0`, `dotnet/aspnet:10.0`) for reproducible builds. The runtime adds `curl` for the
+Base images are pinned to multi-architecture registry digests (`node:25-bookworm-slim`,
+`dotnet/sdk:11.0`, `dotnet/aspnet:11.0`) for reproducible builds. The runtime adds `curl` for the
 healthcheck. The
 image contains no credentials, `.env`, source database, OPA binary, or admin-console node_modules.
 

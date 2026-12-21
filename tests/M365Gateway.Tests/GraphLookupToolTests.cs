@@ -315,5 +315,5 @@ public sealed partial class GraphLookupToolTests
         return Json(node.ToJsonString());
     }
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

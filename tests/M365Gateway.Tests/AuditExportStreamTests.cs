@@ -244,7 +244,7 @@ public sealed class AuditExportStreamTests : IDisposable
 
     private static List<JsonElement> ParseLines(string body) =>
         body.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => JsonDocument.Parse(line).RootElement.Clone())
+            .Select(line => JsonElement.Parse(line))
             .ToList();
 
     private static async Task<string> StreamBodyAsync(HttpClient admin, string query)

@@ -29,9 +29,9 @@ function parseYamlFile(rel, label) {
 const dockerfile = read('Dockerfile');
 const instructions = dockerfile.split('\n').filter((line) => line.trim() && !line.trim().startsWith('#'));
 const froms = instructions.filter((line) => /^FROM\s+/i.test(line));
-check(froms.some((line) => /^FROM\s+node:22\b/.test(line) && /AS admin-console-build/i.test(line)), 'Dockerfile must build the admin console from node:22 in stage admin-console-build', 'Dockerfile multi-stage');
-check(froms.some((line) => /^FROM\s+mcr\.microsoft\.com\/dotnet\/sdk:10\.0\b/.test(line) && /AS server-build/i.test(line)), 'Dockerfile must publish with dotnet/sdk:10.0 in stage server-build', 'Dockerfile multi-stage');
-check(froms.some((line) => /^FROM\s+mcr\.microsoft\.com\/dotnet\/aspnet:10\.0\b/.test(line) && /AS runtime/i.test(line)), 'Dockerfile must use dotnet/aspnet:10.0 runtime stage', 'Dockerfile multi-stage');
+check(froms.some((line) => /^FROM\s+node:25\b/.test(line) && /AS admin-console-build/i.test(line)), 'Dockerfile must build the admin console from node:25 in stage admin-console-build', 'Dockerfile multi-stage');
+check(froms.some((line) => /^FROM\s+mcr\.microsoft\.com\/dotnet\/sdk:11\.0\b/.test(line) && /AS server-build/i.test(line)), 'Dockerfile must publish with dotnet/sdk:11.0 in stage server-build', 'Dockerfile multi-stage');
+check(froms.some((line) => /^FROM\s+mcr\.microsoft\.com\/dotnet\/aspnet:11\.0\b/.test(line) && /AS runtime/i.test(line)), 'Dockerfile must use dotnet/aspnet:11.0 runtime stage', 'Dockerfile multi-stage');
 check(!/FROM\s+\S+:latest\b/i.test(dockerfile), 'Dockerfile must not use :latest base images', 'Dockerfile base pin');
 check(/corepack prepare pnpm@12\.30\.1/.test(dockerfile), 'Dockerfile must activate the pinned pnpm version', 'Dockerfile pnpm');
 check(/pnpm install --frozen-lockfile/.test(dockerfile), 'Dockerfile must install admin console dependencies from the lockfile', 'Dockerfile pnpm');

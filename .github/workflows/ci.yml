@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Bootstrap pinned OPA binary
         run: bash scripts/bootstrap-tools.sh
       - name: Restore
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Bootstrap pinned OPA binary
         run: bash scripts/bootstrap-tools.sh
       - name: Verify OPA/Rego, built-in policy cases, and parity
@@ -58,14 +58,14 @@ jobs:
           version: 12.30.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 25
           cache: pnpm
           cache-dependency-path: |
             apps/admin-console/pnpm-lock.yaml
             apps/mcp-stdio-bridge/pnpm-lock.yaml
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Install locked admin console dependencies
         run: pnpm --dir apps/admin-console install --frozen-lockfile
       - name: Install locked stdio bridge dependencies
@@ -106,7 +106,7 @@ jobs:
           version: 12.30.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 25
           cache: pnpm
           cache-dependency-path: apps/admin-console/pnpm-lock.yaml
       - name: Install validation dependencies

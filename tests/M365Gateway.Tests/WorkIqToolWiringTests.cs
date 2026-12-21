@@ -166,5 +166,5 @@ public sealed class WorkIqToolWiringTests
         Assert.False(JsonSchemaValidation.Validate(retrieve.OutputSchema!, Json("""{"results":[{"id":"a"}],"withheldCount":0}""")).IsValid);
     }
 
-    private static System.Text.Json.JsonElement Json(string text) => System.Text.Json.JsonDocument.Parse(text).RootElement.Clone();
+    private static System.Text.Json.JsonElement Json(string text) => System.Text.Json.JsonElement.Parse(text);
 }

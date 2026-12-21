@@ -193,7 +193,7 @@ public sealed class PolicyChangeReviewTests
             row.ReasonCode,
             row.Outcome,
             row.PolicyId,
-            Metadata = JsonDocument.Parse(row.MetadataJson).RootElement.Clone(),
+            Metadata = JsonElement.Parse(row.MetadataJson),
         })).ToList();
     }
 

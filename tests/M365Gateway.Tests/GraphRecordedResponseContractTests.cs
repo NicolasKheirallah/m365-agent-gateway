@@ -63,7 +63,7 @@ public sealed class GraphRecordedResponseContractTests
             new FileWriteSettings { Enabled = true },
             new MailBodySettings { Enabled = true });
 
-        var arguments = JsonDocument.Parse(tool.ExampleArguments ?? "{}").RootElement.Clone();
+        var arguments = JsonElement.Parse(tool.ExampleArguments ?? "{}");
         var result = await provider.ExecuteAsync(Identity(tool), arguments, Credential(), CancellationToken.None);
 
         Assert.Equal(recording.ExpectedRequests, transport.Requests.Select(r => $"{r.Method.Method} {r.Uri.AbsolutePath}").ToArray());
@@ -82,8 +82,8 @@ public sealed class GraphRecordedResponseContractTests
     {
         var tool = ToolCatalog.Get("m365_user_profile");
 
-        var missingId = JsonDocument.Parse("""{"displayName":"Synthetic Adele Vance","userPrincipalName":"adele.vance@contoso.example","mail":null,"jobTitle":null,"officeLocation":null}""").RootElement;
-        var complete = JsonDocument.Parse("""{"id":"user-contract-0001","displayName":"Synthetic Adele Vance","userPrincipalName":"adele.vance@contoso.example","mail":null,"jobTitle":null,"officeLocation":null}""").RootElement;
+        var missingId = JsonElement.Parse("""{"displayName":"Synthetic Adele Vance","userPrincipalName":"adele.vance@contoso.example","mail":null,"jobTitle":null,"officeLocation":null}""");
+        var complete = JsonElement.Parse("""{"id":"user-contract-0001","displayName":"Synthetic Adele Vance","userPrincipalName":"adele.vance@contoso.example","mail":null,"jobTitle":null,"officeLocation":null}""");
 
         Assert.False(JsonSchemaValidation.Validate(tool.OutputSchema!, missingId).IsValid);
         Assert.True(JsonSchemaValidation.Validate(tool.OutputSchema!, complete).IsValid);

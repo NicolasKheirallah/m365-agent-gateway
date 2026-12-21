@@ -76,7 +76,7 @@ Every tool is reviewed, schema-validated, and least-privilege scoped. Full contr
 
 ### Local Development (Synthetic Demo Mode)
 
-Prerequisites: [.NET 10 SDK](https://dotnet.microsoft.com/) (`10.0.203+`), Node.js 22+, and `pnpm` (or Corepack).
+Prerequisites: [.NET 11 SDK](https://dotnet.microsoft.com/) (`11.0.101+`), Node.js 25+, and `pnpm` (or Corepack).
 
 ```bash
 # 1. Build and test the gateway backend

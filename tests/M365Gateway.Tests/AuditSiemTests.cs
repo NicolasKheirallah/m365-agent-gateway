@@ -124,7 +124,7 @@ public sealed class AuditSiemTests
 
         var body = LogRecords(sink.Bodies[0]).Single().GetProperty("body").GetProperty("stringValue").GetString()!;
         Assert.Equal(JsonSerializer.Serialize(AuditEventRecord.From(entity), AuditEventRecord.JsonOptions), body);
-        var parsed = JsonDocument.Parse(body).RootElement;
+        var parsed = JsonElement.Parse(body);
         Assert.Equal("visible", parsed.GetProperty("metadata").GetProperty("note").GetString());
         Assert.Equal("fixture.redaction", parsed.GetProperty("eventType").GetString());
         Assert.DoesNotContain("argumentsJson", body, StringComparison.OrdinalIgnoreCase);
