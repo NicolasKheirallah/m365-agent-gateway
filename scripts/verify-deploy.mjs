@@ -387,7 +387,7 @@ check(productionStartupGaps(defaultEnvEntries).length > 0, 'Default Helm values 
 const ciWorkflow = read('.github/workflows/ci.yml');
 const kindJob = parseYamlFile('.github/workflows/ci.yml', 'GitHub Actions')?.jobs?.['helm-kind-install'];
 check(Boolean(kindJob), 'ci.yml must define the helm-kind-install job (AGW-OPS-002)', 'CI kind install');
-check(/helm\/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1\.12\.0/.test(ciWorkflow) && /azure\/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4\.3\.0/.test(ciWorkflow), 'ci.yml must pin helm/kind-action v1.12.0 and azure/setup-helm v4.3.0 to the commit SHAs verified with gh api', 'CI kind install');
+check(/helm\/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1\.12\.0/.test(ciWorkflow) && /azure\/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5\.1\.0/.test(ciWorkflow), 'ci.yml must pin helm/kind-action v1.12.0 and azure/setup-helm v5.1.0 to the commit SHAs verified with gh api', 'CI kind install');
 check(ciWorkflow.includes('helm upgrade --install gateway deploy/helm/m365-agent-gateway') && ciWorkflow.includes('-f deploy/helm/ci/kind-values.yaml'), 'ci.yml must install the chart with deploy/helm/ci/kind-values.yaml', 'CI kind install');
 check(ciWorkflow.includes('kubectl -n m365-gateway exec deploy/gateway-m365-agent-gateway -c gateway -- curl -fsS http://127.0.0.1:8080/health/ready'), 'ci.yml must probe /health/ready inside the gateway container', 'CI kind install');
 check(/RUNNER_TEMP[\s\S]*openssl pkcs12 -export/.test(ciWorkflow) && !existsSync(path.join(root, 'deploy/helm/ci/keyring.pfx')), 'The CI key ring must be generated under RUNNER_TEMP and never committed', 'CI kind install');
