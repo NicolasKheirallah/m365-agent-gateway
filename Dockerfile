@@ -5,7 +5,7 @@
 FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS admin-console-build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@12.30.1 --activate
+RUN npm install -g pnpm@12.30.1
 WORKDIR /src/apps/admin-console
 COPY apps/admin-console/package.json apps/admin-console/pnpm-lock.yaml apps/admin-console/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
