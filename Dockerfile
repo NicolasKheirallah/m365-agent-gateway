@@ -13,7 +13,7 @@ COPY apps/admin-console/ ./
 # Vite writes to ../../src/M365Gateway.Server/wwwroot/admin relative to this workdir.
 RUN pnpm build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS server-build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS server-build
 WORKDIR /src
 COPY .editorconfig Directory.Build.props Directory.Packages.props global.json ./
 COPY src/M365Gateway.Core/M365Gateway.Core.csproj src/M365Gateway.Core/
