@@ -2,7 +2,7 @@
 # Multi-stage build: Fluent admin console -> self-contained server publish -> non-root runtime.
 # Base images are pinned to multi-architecture manifest digests resolved from their registries.
 
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS admin-console-build
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS admin-console-build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN npm install -g pnpm@12.30.1
